@@ -17,6 +17,7 @@ fn main()
   let shown = page.address
   let title = ""
   let bar = false
+  let about = false
   while noice.next_frame(window, ui, [-1.0, 0.0, -1.0])
     nofu.hear(web, window)
     if page.address != shown
@@ -31,7 +32,7 @@ fn main()
       nofu.go(page, page.wants[0])
       page.wants = []
 
-    noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0])
+    noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0, 70.0])
     if noice.button(ui, "Back")
       nofu.go_back(page)
     if noice.button(ui, "Forward")
@@ -52,7 +53,16 @@ fn main()
       if address != ""
         nofu.go(page, address)
         nofu.give_keys(page)
+    let chosen = noice.menu(ui, "Menu", ["Example", "Wikipedia", "-", "About"])
     noice.end_row(ui)
+    if chosen == 0
+      nofu.go(page, "https://example.com")
+    else if chosen == 1
+      nofu.go(page, "https://en.wikipedia.org/wiki/Tofu")
+    else if chosen == 3
+      about = true
+    if about and noice.ask(ui, "Nofu", "A small browser made with Noice.", ["Close"]) == 0
+      about = false
 
     nofu.show_page(web, window, ui, page)
     let said = web.problem

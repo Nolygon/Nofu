@@ -177,8 +177,6 @@ fn shortcut(web: Web, ui: noice.Ui, keys: text) -> bool
   if platform() == "windows"
     let key = key_number(keys)
     want_key(web, key)
-    if length(web.pressed) > 0
-      print(f"DEBUG {key} {web.pressed[0]} {ui.modal}")
     return ui.modal < 0 and contains(web.pressed, key)
   return false
 

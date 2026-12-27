@@ -229,6 +229,8 @@ fn click(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.
 
 # Presses these keys together, by their numbers in Windows.
 fn press(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, keys: [int])
+  # A shortcut counts from the frame on that asks for it.
+  pause(t, window, ui, web, page, 100)
   for key in keys
     move_key(key, place_of_key(key, 0), 0, 0)
   for i in 0..length(keys)

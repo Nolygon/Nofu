@@ -39,7 +39,7 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
 - `hear(web, window)`: once in every frame, before the pages. It brings what is in each `Page` up to date
 - `show_page(web, window, ui, page)`: shows a page in the next part of the layout
-- `show_page_at(web, window, page, place: [number])`: the same at a left, top, width and height
+- `show_page_at(web, window, ui, page, place: [number])`: the same at a left, top, width and height
 - `go(page, address: text)`, `go_back(page)`, `go_forward(page)`, `reload(page)` and `stop(page)`
 - `give_keys(page)`: gives the keyboard to the page, as a click on it does. `noice.take_back_keys(window)` takes it back
 - `shortcut(web, ui, keys: text) -> bool`: whether keys such as `Ctrl+L` were pressed, also while somebody types in a page, which doesn't get them then. Ask in every frame, in place of `noice.shortcut`
@@ -52,7 +52,7 @@ A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`,
 
 ## What to know
 
-- A page lies above everything that Noice draws in the same place. Leave `show_page` out while a menu or a dialog has to cover it.
+- Menus, dialogs, tips and messages of Noice are above the page. The page goes on around them, and doesn't react while a dialog is open. What else you draw in the place of the page is behind it. For a menu of your own, call `noice.put_above` between `noice.start_top` and `noice.end_top`.
 - While somebody types in a page, the app only sees the keys that it asks for with `nofu.shortcut`. Everything else goes to the page, with the shortcuts of WebView2, such as Ctrl+F and F5.
 - Google doesn't allow signing in to its accounts inside of apps like this one.
 - Files that a page downloads go to the usual folder of the person, and WebView2 shows them in a window of its own.
