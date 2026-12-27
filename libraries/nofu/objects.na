@@ -29,7 +29,7 @@ library "ole32.dll"
   fn end_words(place: int) = "CoTaskMemFree"
 
 # What a listener can hear. The names of the interfaces are in webview2.na.
-enum Told engine_made view_made starts ends address_changes title_changes history_changes new_page closes breaks keys_leave key_comes
+enum Told engine_made view_made starts ends address_changes title_changes history_changes new_page closes breaks keys_leave keys_arrive key_comes
 
 # Where things are in a room: the number of the window, or 0 once it is over, then the list of functions, and the first and the last note.
 const room_window = 0

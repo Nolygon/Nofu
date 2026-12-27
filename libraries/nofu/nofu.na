@@ -1,4 +1,4 @@
-# Needs Noira 0.3.157 or newer, and Noice 0.1.128 or newer.
+# Needs Noira 0.3.157 or newer, and Noice 0.1.131 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
@@ -44,6 +44,9 @@ record Page
   placed=false
   shown=false
   place:[int]
+  holes:[int]
+  blocked=false
+  got_keys=false
   view:View
 
 # Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
@@ -97,21 +100,44 @@ fn hear(web: Web, window: noice.Window)
 
 # Shows a page in the next part of a layout, as large as that is.
 fn show_page(web: Web, window: noice.Window, ui: noice.Ui, page: Page)
-  show_page_at(web, window, page, noice.next_place(ui, 0.0, 0.0))
+  show_page_at(web, window, ui, page, noice.next_place(ui, 0.0, 0.0))
 
-# The same at a left, top, width and height. Nothing of Noice can be above it, so leave this call out while a menu or a dialog has to
-# cover the page.
-fn show_page_at(web: Web, window: noice.Window, page: Page, place: [number])
+# The same at a left, top, width and height. The menus, dialogs, tips and messages of Noice are above the page, which gets a hole for
+# each of them. While a dialog is open, the page doesn't react.
+fn show_page_at(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [number])
   if web.engine == ""
     return
   let at = noice.lend_place(window, place)
   if length(at) < 4 or at[2] == 0 or at[3] == 0
     return
   page.placed = true
-  if at != page.place
+  let holes: [int] = []
+  let above = noice.above(ui)
+  for i in 0..length(above) // 4
+    let hole = noice.lend_place(window, slice(above, i * 4, i * 4 + 4))
+    if length(hole) == 4 and hole[0] < at[0] + at[2] and hole[1] < at[1] + at[3] and hole[0] + hole[2] > at[0] and hole[1] + hole[3] > at[1]
+      push(holes, hole[0] - at[0], hole[1] - at[1], hole[2], hole[3])
+  if at != page.place or holes != page.holes
+    let moved = at != page.place
     page.place = at
+    page.holes = holes
     if platform() == "windows"
-      move_view(page)
+      if moved
+        move_view(page)
+      cut_view(page)
+  if page.blocked != (ui.modal >= 0)
+    page.blocked = ui.modal >= 0
+    if platform() == "windows"
+      block_view(page)
+    if page.blocked
+      # Or Enter and Escape would go to the page.
+      noice.take_back_keys(window)
+  if page.got_keys
+    page.got_keys = false
+    if ui.open >= 0
+      # A click beside a menu closes it, also one on a page, of which Noice doesn't know.
+      ui.open = -1
+      ui.soon = 1
   if not page.shown
     page.shown = true
     if platform() == "windows"

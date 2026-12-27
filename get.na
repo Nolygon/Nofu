@@ -3,7 +3,7 @@
 #   noira run get.na
 #
 # To use a Noice with changes of your own, name its folder in the environment variable NOICE.
-const noice = "e2252de60e8f243144c6a83689b04aa5cf1640fe88391f248b76b58690cb4b4b"
+const noice = "a844a197168d7b8ece5bcae3d5638073620b05f1db9425df4d0e09321f768f1a"
 
 fn main()
   get() else problem

@@ -10,6 +10,8 @@ library "user32.dll"
   fn next_inside(inside: int, after: int, kind: int, title: int) -> int = "FindWindowExW"
   fn is_seen(window: int) -> bool = "IsWindowVisible"
   fn area_of(window: int, area: bytes) -> bool = "GetWindowRect"
+  fn put_mouse(x: int32, y: int32) -> int32 = "SetCursorPos"
+  fn move_hand(how: int32, x: int32, y: int32, more: int32, extra: int) = "mouse_event"
   fn front_there() -> int = "GetForegroundWindow"
   fn place_of_key(key: int32, how: int32) -> int32 = "MapVirtualKeyW"
   fn move_key(key: int32, place: int32, how: int32, extra: int) = "keybd_event"
@@ -17,7 +19,7 @@ library "user32.dll"
 library "gdi32.dll"
   fn dot_at(dots: int, x: int32, y: int32) -> int32 = "GetPixel"
 
-record Test failed=0 shows=true asks="" heard=0
+record Test failed=0 shows=true asks="" heard=0 cover=false dialog=false
 
 fn main()
   let window = noice.open_app("Nofu test", 800, 600)
@@ -27,7 +29,7 @@ fn main()
     exit(1)
   let from = "file:///" + replace(folder, " ", "%20") + "/"
   write_page(folder + "/one.html", "One – môt", "background:#00ff00", "<a id=a href='two.html'>two</a>")
-  write_page(folder + "/two.html", "Two", "background:#0000ff", "<script>setTimeout(() => window.open('one.html?new'), 300)</script>")
+  write_page(folder + "/two.html", "Two", "background:#0000ff", "<script>setTimeout(() => window.open('one.html?new'), 300); onkeydown = e => document.title = 'Key ' + e.key; onmousedown = () => document.title = 'Mouse'</script>")
   let t = Test()
   let ui = noice.Ui()
   let web = nofu.open_web(window, folder + "/kept")
@@ -108,10 +110,14 @@ fn main()
   if last
     pause(t, window, ui, web, last, 1000)
     same(t, "a problem at the end", web.problem, "")
+    if front_there() == window.handle
+      covered(t, window, ui, web, last)
     nofu.give_keys(last)
     pause(t, window, ui, web, last, 300)
     if front_there() == window.handle
       same(t, "whether Noice has the keys of the page", text(window.has_keys), "false")
+      press(t, window, ui, web, last, [65])
+      same(t, "a key in the page", last.title, "Key a")
       t.asks = "Ctrl+Shift+K"
       press(t, window, ui, web, last, [17, 16, 75])
       same(t, "how often a shortcut came from the page", text(t.heard), "1")
@@ -163,6 +169,12 @@ fn turn(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.P
     nofu.show_page(web, window, ui, page)
   else
     noice.skip(ui)
+  if t.cover
+    noice.start_top(ui)
+    noice.frame(ui, 100.0, 200.0, 120.0, 80.0, ui.main, noice.rgb(255, 0, 0))
+    noice.end_top(ui)
+  if t.dialog
+    noice.ask(ui, "A question", "Is this above the page?", ["Yes"])
 
 fn pause(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, time: int)
   let until = clock() + time * 1000
@@ -176,6 +188,44 @@ fn wait_for(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: no
     if web.problem != ""
       print("FAILED: " + web.problem)
       exit(1)
+
+# Something of Noice above the page: a menu, and then a dialog, which also keeps the mouse from the page.
+fn covered(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page)
+  let blue = "16711680"
+  same(t, "the page before a menu", text(color_there(window, 160.0, 240.0)), blue)
+  t.cover = true
+  pause(t, window, ui, web, page, 400)
+  same(t, "a menu above the page", text(color_there(window, 160.0, 240.0)), "255")
+  same(t, "the page beside the menu", text(color_there(window, 90.0, 240.0)), blue)
+  noice.resize_window(window, 700, 500)
+  pause(t, window, ui, web, page, 500)
+  same(t, "the menu in another size", text(color_there(window, 160.0, 240.0)), "255")
+  t.cover = false
+  pause(t, window, ui, web, page, 400)
+  same(t, "the page after the menu", text(color_there(window, 160.0, 240.0)), blue)
+  click(t, window, ui, web, page, 160.0, 240.0)
+  same(t, "a click in the page", page.title, "Mouse")
+  press(t, window, ui, web, page, [66])
+  t.dialog = true
+  pause(t, window, ui, web, page, 400)
+  let middle = color_there(window, number(window.w) / 2.0, number(window.h) / 2.0)
+  same(t, "whether a dialog covers the page", text(middle != 16711680), "true")
+  same(t, "the page beside the dialog", text(color_there(window, 20.0, 240.0)), blue)
+  let before = page.title
+  click(t, window, ui, web, page, 20.0, 240.0)
+  same(t, "a click beside a dialog", page.title, before)
+  t.dialog = false
+  pause(t, window, ui, web, page, 400)
+  click(t, window, ui, web, page, 20.0, 240.0)
+  same(t, "a click after the dialog", page.title, "Mouse")
+
+fn click(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, x: number, y: number)
+  let spot = spot_there(window, x, y)
+  put_mouse(get_int32(spot, 0), get_int32(spot, 4))
+  pause(t, window, ui, web, page, 100)
+  move_hand(2, 0, 0, 0, 0)
+  move_hand(4, 0, 0, 0, 0)
+  pause(t, window, ui, web, page, 400)
 
 # Presses these keys together, by their numbers in Windows.
 fn press(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, keys: [int])
@@ -191,7 +241,22 @@ fn wait_until_loaded(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web,
   while page.loading and clock() < until
     turn(t, window, ui, web, page)
 
-# The color in the middle of the page, as Windows shows it.
+fn spot_there(window: noice.Window, x: number, y: number) -> bytes
+  let spot = bytes(8)
+  put_int32(spot, 0, int(x * window.scale))
+  put_int32(spot, 4, int(y * window.scale))
+  on_screen(window.handle, spot)
+  return spot
+
+# The color at a place of Noice, as Windows shows it.
+fn color_there(window: noice.Window, x: number, y: number) -> int
+  let spot = spot_there(window, x, y)
+  let dots = shown_dots(0)
+  let out = dot_at(dots, get_int32(spot, 0), get_int32(spot, 4))
+  end_dots(0, dots)
+  return out
+
+# The same in the middle of the page.
 fn color_in_page(window: noice.Window, page: nofu.Page) -> int
   let spot = bytes(8)
   put_int32(spot, 0, page.place[0] + page.place[2] // 2)

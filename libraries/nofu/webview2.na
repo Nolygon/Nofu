@@ -22,14 +22,23 @@ library "ole32.dll"
 
 library "user32.dll"
   fn key_for(letter: int32) -> int32 = "VkKeyScanW"
+  fn next_inside(inside: int, after: int, kind: int, title: int) -> int = "FindWindowExW"
+  fn cut_window(window: int, area: int, draws: int32) -> int32 = "SetWindowRgn"
+  fn let_work(window: int, yes: int32) -> int32 = "EnableWindow"
   fn on_screen(window: int, spot: bytes) -> int32 = "ClientToScreen"
+
+library "gdi32.dll"
+  fn new_area(left: int32, top: int32, right: int32, bottom: int32) -> int = "CreateRectRgn"
+  fn join_areas(to: int, a: int, b: int, how: int32) -> int32 = "CombineRgn"
+  fn end_area(area: int) -> int32 = "DeleteObject"
 
 # The engine of one window: its room for notes, the object that makes pages, where the window was in the last frame, and
 # whether the engine ended.
 record Edge room=0 maker=0 spot=0 over=false
 
-# One page there: the object that moves and hides it, the page itself, and the number of what it loads.
-record View frame=0 page=0 loads=0
+# One page there: the object that moves and hides it, the page itself, the number of what it loads, and
+# its window.
+record View frame=0 page=0 loads=0 window=0
 
 const engine_file = "\\EBWebView\\x64\\EmbeddedBrowserWebView.dll"
 const engine_setting = "SOFTWARE\\Microsoft\\EdgeUpdate\\ClientState\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -207,9 +216,24 @@ fn view_is_made(web: Web, page: Page, note: Note)
   listen(web, page, view.page, 59, Told.closes, "5c19e9e0-092f-486b-affa-ca8231913039")
   listen(web, page, view.frame, 13, Told.keys_leave, "69035451-6dc7-4cb8-9bce-b2bd70ad289f")
   listen(web, page, view.frame, 19, Told.key_comes, "b29c7e28-fa79-41a8-8e44-65811c76dcb2")
+  listen(web, page, view.frame, 15, Told.keys_arrive, "05ea24bd-6452-4926-9014-4b82b498135d")
+  view.window = window_of_new(web)
   move_view(page)
+  cut_view(page)
+  block_view(page)
   show_view(page, page.shown)
   go_view(page)
+
+# WebView2 doesn't say which window it made. It is the one inside of ours that no other page has.
+fn window_of_new(web: Web) -> int
+  let known: [int] = []
+  for page in web.pages
+    if page.view
+      push(known, page.view.window)
+  let at = next_inside(web.window, 0, 0, 0)
+  while at != 0 and contains(known, at)
+    at = next_inside(web.window, at, 0, 0)
+  return at
 
 fn listen(web: Web, page: Page, object: int, which: int, kind: Told, name: text)
   let edge = web.edge
@@ -248,6 +272,8 @@ fn view_says(page: Page, note: Note)
   else if kind == int(Told.new_page)
     push(page.wants, words_at(note.value))
     end_words(note.value)
+  else if kind == int(Told.keys_arrive)
+    page.got_keys = true
   else if kind == int(Told.closes)
     page.closes = true
   else if kind == int(Told.breaks) and note.value <= 2
@@ -296,6 +322,32 @@ fn move_view(page: Page)
   put_int32(area, 12, page.place[1] + page.place[3])
   # Something larger than 8 bytes goes over by its address.
   call(view.frame, 6, [place_of(area, area, 0)])
+
+# Leaves the places of `page.holes` out of the window of the page, so that Noice draws there and gets the mouse.
+fn cut_view(page: Page)
+  let view = page.view
+  if not view or view.window == 0 or length(page.place) < 4
+    return
+  if length(page.holes) == 0
+    cut_window(view.window, 0, 1)
+    return
+  let all = new_area(0, 0, page.place[2], page.place[3])
+  for i in 0..length(page.holes) // 4
+    let left = page.holes[i * 4]
+    let top = page.holes[i * 4 + 1]
+    let hole = new_area(left, top, left + page.holes[i * 4 + 2], top + page.holes[i * 4 + 3])
+    # 4 takes the second out of the first.
+    join_areas(all, all, hole, 4)
+    end_area(hole)
+  # The area belongs to Windows from now on.
+  cut_window(view.window, all, 1)
+
+fn block_view(page: Page)
+  if page.view and page.view.window != 0
+    let works = 1
+    if page.blocked
+      works = 0
+    let_work(page.view.window, works)
 
 fn show_view(page: Page, shows: bool)
   if page.view and page.view.frame != 0
