@@ -29,7 +29,9 @@ fn main()
   nofu.close_web(web)
 ```
 
-The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar.
+The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar:
+
+<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and the page example.com below them" width="640"></p>
 
 ## Functions
 
@@ -66,7 +68,7 @@ noira build main.na --window --out build/nofu.exe
 
 `get.na` puts [Noice](https://github.com/Noiraverse/Noice) into `libraries/noice`, in the version that Nofu was tested with. An app of your own needs both folders, `libraries/noice` and `libraries/nofu`, next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window. `web_test.na` opens real pages on Windows.
+`noira test tests.na` runs the tests that need no window. `web_test.na` opens real pages on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 
