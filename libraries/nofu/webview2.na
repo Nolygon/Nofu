@@ -242,7 +242,7 @@ fn listen(web: Web, page: Page, object: int, which: int, kind: Told, name: text)
   let listener = make_listener(edge.room, kind, name, page.number)
   # It gives back a number for not listening any more, which nobody needs.
   let number_there = bytes(8)
-  call(object, which, [listener, place_of(number_there, number_there, 0)])
+  print(f"DEBUG listen {which} {call(object, which, [listener, place_of(number_there, number_there, 0)])}")
   let_go(listener)
 
 fn view_says(page: Page, note: Note)
