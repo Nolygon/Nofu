@@ -11,6 +11,7 @@ library "user32.dll"
   fn is_seen(window: int) -> bool = "IsWindowVisible"
   fn area_of(window: int, area: bytes) -> bool = "GetWindowRect"
   fn front_there() -> int = "GetForegroundWindow"
+  fn place_of_key(key: int32, how: int32) -> int32 = "MapVirtualKeyW"
   fn move_key(key: int32, place: int32, how: int32, extra: int) = "keybd_event"
 
 library "gdi32.dll"
@@ -179,9 +180,10 @@ fn wait_for(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: no
 # Presses these keys together, by their numbers in Windows.
 fn press(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, keys: [int])
   for key in keys
-    move_key(key, 0, 0, 0)
+    move_key(key, place_of_key(key, 0), 0, 0)
   for i in 0..length(keys)
-    move_key(keys[length(keys) - 1 - i], 0, 2, 0)
+    let key = keys[length(keys) - 1 - i]
+    move_key(key, place_of_key(key, 0), 2, 0)
   pause(t, window, ui, web, page, 400)
 
 fn wait_until_loaded(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page)
