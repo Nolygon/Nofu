@@ -1,0 +1,311 @@
+# Pages through WebView2, the browser engine that comes with Windows 11 and that most computers with Windows 10 have too.
+#
+# Microsoft gives programs a file for starting it, WebView2Loader.dll. Nofu does without it, so an app stays one file: it looks up where
+# the engine is and calls the function there that this file calls. Microsoft doesn't describe that function, but every app with their
+# loader built into it depends on it staying as it is.
+#
+# The numbers behind `call` and `asked` are the places of functions in the lists of WebView2.h.
+use noice
+use nofu
+use objects
+
+library "kernel32.dll"
+  fn load(path: bytes) -> int = "LoadLibraryW"
+  fn function_in(library: int, name: text) -> int = "GetProcAddress"
+  fn kind_of_file(path: bytes) -> int32 = "GetFileAttributesW"
+
+library "advapi32.dll"
+  fn read_setting(root: int, path: bytes, name: bytes, kinds: int32, kind: int, value: bytes, size: bytes) -> int32 = "RegGetValueW"
+
+library "ole32.dll"
+  fn start_objects(zero: int) -> int32 = "OleInitialize"
+
+library "user32.dll"
+  fn on_screen(window: int, spot: bytes) -> int32 = "ClientToScreen"
+
+# The engine of one window: its room for notes, the object that makes pages, where the window was in the last frame, and
+# whether the engine ended.
+record Edge room=0 maker=0 spot=0 over=false
+
+# One page there: the object that moves and hides it, the page itself, and the number of what it loads.
+record View frame=0 page=0 loads=0
+
+const engine_file = "\\EBWebView\\x64\\EmbeddedBrowserWebView.dll"
+const engine_setting = "SOFTWARE\\Microsoft\\EdgeUpdate\\ClientState\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+# The file of the engine, or "" when this computer has none.
+fn find_engine() -> text
+  # For all people on the computer, and then for this one.
+  for root in [-2147483646, -2147483647]
+    let value = bytes(2048)
+    let size = bytes(4)
+    put_int32(size, 0, 2048)
+    # 2 is for a text, and 131072 for the settings of programs with 32 bits, where the engine writes it.
+    if read_setting(root, wide(engine_setting), wide("EBWebView"), 131074, 0, value, size) == 0
+      let file = words_at(place_of(value, value, 0)) + engine_file
+      if kind_of_file(wide(file)) != -1
+        return file
+  return ""
+
+fn start_engine(web: Web, folder: text)
+  let edge = Edge()
+  if start_objects(0) < 0
+    web.problem = "Something else in this program keeps web pages from starting."
+    return
+  let file = find_engine()
+  if file == ""
+    web.problem = "This computer doesn't have WebView2, which shows web pages. Microsoft offers it at https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+    return
+  let library_there = load(wide(file))
+  let start = 0
+  if library_there != 0
+    start = function_in(library_there, "CreateWebViewEnvironmentWithOptionsInternal")
+  if start == 0
+    web.problem = "WebView2 is there but doesn't start: " + file
+    return
+  edge.room = make_listening_room(web.window)
+  let listener = make_listener(edge.room, Told.engine_made, "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d", 0)
+  let place = wide(replace(folder, "/", "\\"))
+  # Whether to look for one that runs already, the kind that is installed, where to keep things, and no further wishes.
+  let out = call_by(0, start, [1, 0, place_of(place, place, 0), 0, listener])
+  let_go(listener)
+  if out < 0
+    web.problem = f"WebView2 doesn't start ({out})."
+  web.edge = edge
+
+fn end_engine(web: Web)
+  let edge = web.edge
+  if not edge
+    return
+  # What comes from now on is thrown away by `told`.
+  write_at(edge.room + room_window, 0)
+  let note = next_told(edge.room)
+  while note
+    if note.kind == int(Told.engine_made)
+      let_go(note.more)
+    else if note.kind == int(Told.view_made)
+      close_frame(note.more)
+    else if note.kind == int(Told.new_page)
+      end_words(note.value)
+    note = next_told(edge.room)
+  let_go(edge.maker)
+  web.edge = none
+
+fn make_view(web: Web, page: Page)
+  page.view = View()
+  let edge = web.edge
+  if not edge or edge.maker == 0
+    # `hear_engine` comes back for it.
+    return
+  let listener = make_listener(edge.room, Told.view_made, "6c4819f3-c9b7-4260-8127-c9f5bde7f68c", page.number)
+  let out = call(edge.maker, 3, [web.window, listener])
+  let_go(listener)
+  if out < 0
+    page.problem = f"WebView2 can't open a page ({out})."
+    page.loading = false
+
+fn hear_engine(web: Web, window: noice.Window)
+  let edge = web.edge
+  if not edge
+    return
+  let note = next_told(edge.room)
+  while note
+    let kind = note.kind
+    let page = page_with(web, note.page)
+    if kind == int(Told.engine_made)
+      engine_is_made(web, note)
+    else if page and kind == int(Told.view_made)
+      view_is_made(web, page, note)
+    else if page and kind == int(Told.keys_leave)
+      noice.take_back_keys(window)
+    else if page and kind == int(Told.breaks) and note.value == 0
+      edge.over = true
+    else if page
+      view_says(page, note)
+    else if kind == int(Told.view_made)
+      # The program closed the page before it was there.
+      close_frame(note.more)
+    else if kind == int(Told.new_page)
+      end_words(note.value)
+    note = next_told(edge.room)
+  if not edge.over
+    watch_place(web, edge)
+    return
+  # The whole engine ended, and all pages with it.
+  web.problem = "WebView2 stopped working."
+  for page in web.pages
+    page.loading = false
+    close_view(page)
+  end_engine(web)
+
+fn engine_is_made(web: Web, note: Note)
+  let edge = web.edge
+  if not edge
+    return
+  if note.value < 0 or note.more == 0
+    web.problem = f"WebView2 doesn't start ({note.value})."
+    for page in web.pages
+      page.loading = false
+    return
+  edge.maker = note.more
+  for page in web.pages
+    make_view(web, page)
+
+fn view_is_made(web: Web, page: Page, note: Note)
+  let view = page.view
+  if not view
+    return
+  if note.value < 0 or note.more == 0
+    page.problem = f"WebView2 can't open a page ({note.value})."
+    page.loading = false
+    return
+  view.frame = note.more
+  view.page = asked(view.frame, 25)
+  listen(web, page, view.page, 7, Told.starts, "9adbe429-f36d-432b-9ddc-f8881fbd76e3")
+  listen(web, page, view.page, 11, Told.address_changes, "3c067f9f-5388-4772-8b48-79f7ef1ab37c")
+  listen(web, page, view.page, 13, Told.history_changes, "c79a420c-efd9-4058-9295-3e8b4bcab645")
+  listen(web, page, view.page, 15, Told.ends, "d33a35bf-1c49-4f98-93ab-006e0533fe1c")
+  listen(web, page, view.page, 25, Told.breaks, "79e0aea4-990b-42d9-aa1d-0fcc2e5bc7f1")
+  listen(web, page, view.page, 44, Told.new_page, "d4c185fe-c81c-4989-97af-2d3fa7ab5651")
+  listen(web, page, view.page, 46, Told.title_changes, "f5f2b923-953e-4042-9f95-f3a118e1afd4")
+  listen(web, page, view.page, 59, Told.closes, "5c19e9e0-092f-486b-affa-ca8231913039")
+  listen(web, page, view.frame, 13, Told.keys_leave, "69035451-6dc7-4cb8-9bce-b2bd70ad289f")
+  move_view(page)
+  show_view(page, page.shown)
+  go_view(page)
+
+fn listen(web: Web, page: Page, object: int, which: int, kind: Told, name: text)
+  let edge = web.edge
+  if not edge
+    return
+  let listener = make_listener(edge.room, kind, name, page.number)
+  # It gives back a number for not listening any more, which nobody needs.
+  let number_there = bytes(8)
+  call(object, which, [listener, place_of(number_there, number_there, 0)])
+  let_go(listener)
+
+fn view_says(page: Page, note: Note)
+  let view = page.view
+  if not view
+    return
+  let kind = note.kind
+  if kind == int(Told.starts)
+    view.loads = note.which
+    page.loading = true
+    page.problem = ""
+  else if kind == int(Told.ends)
+    if note.which != view.loads
+      # Something newer loads already.
+      return
+    page.loading = false
+    # 14 is for one that was stopped.
+    if note.value == 0 and note.more != 14
+      page.problem = trouble_with(note.more)
+  else if kind == int(Told.address_changes)
+    page.address = asked_words(view.page, 4)
+  else if kind == int(Told.title_changes)
+    page.title = asked_words(view.page, 48)
+  else if kind == int(Told.history_changes)
+    page.can_go_back = bit_and(asked(view.page, 38), 4294967295) != 0
+    page.can_go_forward = bit_and(asked(view.page, 39), 4294967295) != 0
+  else if kind == int(Told.new_page)
+    push(page.wants, words_at(note.value))
+    end_words(note.value)
+  else if kind == int(Told.closes)
+    page.closes = true
+  else if kind == int(Told.breaks) and note.value <= 2
+    page.loading = false
+    page.problem = "The page stopped working. Loading it again can help."
+
+fn trouble_with(status: int) -> text
+  if status >= 1 and status <= 5
+    return "The website can't prove that it is the right one."
+  if status == 6 or status == 12
+    return "The website can't be reached."
+  if status == 7
+    return "The website took too long to answer."
+  if status == 8
+    return "The website gave an answer that makes no sense."
+  if status >= 9 and status <= 11
+    return "The connection ended too early."
+  if status == 13
+    return "There is no website with this name."
+  if status == 15
+    return "The website sends the browser in circles."
+  if status == 17 or status == 18
+    return "The website wants a name and a password."
+  return "The page didn't load."
+
+# The engine has to know when the window moves, for its own menus and lists.
+fn watch_place(web: Web, edge: Edge)
+  let spot = bytes(8)
+  on_screen(web.window, spot)
+  let now = whole_in(spot, 0)
+  if now == edge.spot
+    return
+  edge.spot = now
+  for page in web.pages
+    if page.view and page.view.frame != 0
+      call(page.view.frame, 23, [])
+
+fn move_view(page: Page)
+  let view = page.view
+  if not view or view.frame == 0 or length(page.place) < 4
+    return
+  let area = bytes(16)
+  put_int32(area, 0, page.place[0])
+  put_int32(area, 4, page.place[1])
+  put_int32(area, 8, page.place[0] + page.place[2])
+  put_int32(area, 12, page.place[1] + page.place[3])
+  # Something larger than 8 bytes goes over by its address.
+  call(view.frame, 6, [place_of(area, area, 0)])
+
+fn show_view(page: Page, shows: bool)
+  if page.view and page.view.frame != 0
+    let yes = 0
+    if shows
+      yes = 1
+    call(page.view.frame, 4, [yes])
+
+# Goes to `page.wanted`, or leaves that to `view_is_made` while the page isn't there yet.
+fn go_view(page: Page)
+  let view = page.view
+  if page.wanted == "" or not view or view.page == 0
+    return
+  let address = wide(page.wanted)
+  if call(view.page, 5, [place_of(address, address, 0)]) < 0
+    page.problem = "This isn't an address: " + page.wanted
+    page.loading = false
+  page.wanted = ""
+
+fn tell_view(page: Page, which: int)
+  if page.view and page.view.page != 0
+    call(page.view.page, which, [])
+
+fn back_view(page: Page)
+  tell_view(page, 40)
+
+fn forward_view(page: Page)
+  tell_view(page, 41)
+
+fn reload_view(page: Page)
+  tell_view(page, 31)
+
+fn stop_view(page: Page)
+  tell_view(page, 43)
+
+fn keys_to_view(page: Page)
+  if page.view and page.view.frame != 0
+    call(page.view.frame, 12, [0])
+
+fn close_frame(frame: int)
+  if frame != 0
+    call(frame, 24, [])
+    let_go(frame)
+
+fn close_view(page: Page)
+  let view = page.view
+  if view
+    let_go(view.page)
+    close_frame(view.frame)
+  page.view = none

@@ -1,0 +1,277 @@
+# Objects of Windows' COM: calling their functions, and making those that Windows calls. An object is a place in memory that begins with
+# the address of a list of functions, and each of these gets the object first.
+#
+# Our own objects only listen. Windows calls `told` in the middle of a call or while Noice takes messages, so it only notes what happened
+# in the queue of its room, and `next_told` gives that to the program later. All of this is in memory of the system, because a function
+# that Windows calls gets nothing but numbers.
+use noice
+
+library "kernel32.dll"
+  fn copy_from(to: bytes, from: int, size: int) = "RtlMoveMemory"
+  fn copy_to(to: int, from: bytes, size: int) = "RtlMoveMemory"
+  fn process_heap() -> int = "GetProcessHeap"
+  fn take_room(heap: int, how: int32, size: int) -> int = "HeapAlloc"
+  fn end_room(heap: int, how: int32, place: int) -> int32 = "HeapFree"
+  fn to_wide(kind: int32, how: int32, from: text, size: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+  fn from_wide(kind: int32, how: int32, from: int, size: int32, to: bytes, room: int32, other: int, used: int) -> int32 = "WideCharToMultiByte"
+
+library "msvcrt.dll"
+  # It copies nothing with a size of 0, and gives back where `to` is.
+  fn place_of(to: bytes, from: bytes, size: int) -> int = "memmove"
+
+library "oleaut32.dll"
+  fn call_in(object: int, place: int, how: int32, gives: int32, count: int32, kinds: int, values: int, result: bytes) -> int32 = "DispCallFunc"
+
+library "ole32.dll"
+  fn end_words(place: int) = "CoTaskMemFree"
+
+# What a listener can hear. The names of the interfaces are in webview2.na.
+enum Told engine_made view_made starts ends address_changes title_changes history_changes new_page closes breaks keys_leave
+
+# Where things are in a room: the number of the window, or 0 once it is over, then the list of functions, and the first and the last note.
+const room_window = 0
+const room_functions = 8
+const room_first = 40
+const room_last = 48
+const room_size = 56
+
+# The same in a listener. Its name takes 16 bytes.
+const its_functions = 0
+const its_users = 8
+const its_kind = 16
+const its_page = 24
+const its_room = 32
+const its_name = 40
+const its_size = 56
+
+# And in a note.
+const note_next = 0
+const note_kind = 8
+const note_page = 16
+const note_value = 24
+const note_more = 32
+const note_which = 40
+const note_size = 48
+
+const no_such_interface = -2147467262
+
+# What happened. `value`, `more` and `which` depend on the kind.
+record Note kind=0 page=0 value=0 more=0 which=0
+
+fn put_whole(to: bytes, at: int, value: int)
+  put_int32(to, at, bit_and(value, 4294967295))
+  put_int32(to, at + 4, bit_and(shift_right(value, 32), 4294967295))
+
+fn whole_in(from: bytes, at: int) -> int
+  return bit_or(bit_and(get_int32(from, at), 4294967295), shift_left(get_int32(from, at + 4), 32))
+
+fn read_at(place: int) -> int
+  let out = bytes(8)
+  copy_from(out, place, 8)
+  return whole_in(out, 0)
+
+fn write_at(place: int, value: int)
+  let block = bytes(8)
+  put_whole(block, 0, value)
+  copy_to(place, block, 8)
+
+# Memory with zeros in it.
+fn new_room(size: int) -> int
+  let out = take_room(process_heap(), 8, size)
+  if out == 0
+    print_error("there is no memory left")
+    exit(1)
+  return out
+
+fn free_room(place: int)
+  end_room(process_heap(), 0, place)
+
+# A signed number from the lowest 32 bits, which is all that Windows promises to fill.
+fn low_half(value: int) -> int
+  let block = bytes(8)
+  put_whole(block, 0, value)
+  return get_int32(block, 0)
+
+# Calls the function with this number in the list of an object. Below 0, it went wrong.
+fn call(object: int, which: int, values: [int]) -> int
+  return call_by(object, which * 8, values)
+
+# The same for a function at an address, with 0 as the object.
+fn call_by(object: int, place: int, values: [int]) -> int
+  # Each value is in 24 bytes, with its kind first: 20 is a whole number with 64 bits. The lists of kinds and of addresses come before
+  # them. 4 is the usual way to call functions, and 3 a result with 32 bits.
+  let block = bytes(320)
+  let base = place_of(block, block, 0)
+  for i, value in values
+    put_byte(block, i * 2, 20)
+    put_whole(block, 16 + i * 8, base + 80 + i * 24)
+    put_byte(block, 80 + i * 24, 20)
+    put_whole(block, 88 + i * 24, value)
+  let result = bytes(24)
+  let done = call_in(object, place, 4, 3, length(values), base, base + 16, result)
+  if done != 0
+    return done
+  return get_int32(result, 8)
+
+# What a function writes to the address that it gets: a number, an object or a text.
+fn asked(object: int, which: int) -> int
+  let out = bytes(8)
+  if call(object, which, [place_of(out, out, 0)]) < 0
+    return 0
+  return whole_in(out, 0)
+
+fn asked_words(object: int, which: int) -> text
+  let place = asked(object, which)
+  let out = words_at(place)
+  end_words(place)
+  return out
+
+fn hold(object: int)
+  call(object, 1, [])
+
+fn let_go(object: int)
+  if object != 0
+    call(object, 2, [])
+
+# With two bytes for each letter and a zero at the end, as Windows takes texts.
+fn wide(what: text) -> bytes
+  let count = to_wide(65001, 0, what, -1, bytes(2), 0)
+  let out = bytes(max(count, 1) * 2)
+  to_wide(65001, 0, what, -1, out, count)
+  return out
+
+fn words_at(place: int) -> text
+  if place == 0
+    return ""
+  let count = from_wide(65001, 0, place, -1, bytes(1), 0, 0, 0)
+  if count <= 1
+    return ""
+  let out = bytes(count)
+  from_wide(65001, 0, place, -1, out, count, 0, 0)
+  let at = bytes(8)
+  put_whole(at, 0, place_of(out, out, 0))
+  return get_text(at, 0)
+
+# The 16 bytes of a name such as "4e8a3389-c9d8-4bd2-b6b5-124fee6cc14d". The first three parts are numbers, so their bytes are turned
+# around.
+fn name_bytes(name: text) -> bytes
+  let digits = replace(name, "-", "")
+  let out = bytes(16)
+  for i, from in [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+    put_byte(out, i, digit_at(digits, from * 2) * 16 + digit_at(digits, from * 2 + 1))
+  return out
+
+fn digit_at(what: text, at: int) -> int
+  if what[at] >= 97
+    return what[at] - 87
+  return what[at] - 48
+
+# A place for the notes of one window, which nobody frees, because Windows can still call a listener after everything was closed.
+fn make_listening_room(window: int) -> int
+  let room = new_room(room_size)
+  write_at(room + room_window, window)
+  write_at(room + room_functions, address_of(asked_for))
+  write_at(room + room_functions + 8, address_of(held))
+  write_at(room + room_functions + 16, address_of(left))
+  write_at(room + room_functions + 24, address_of(told))
+  return room
+
+# Makes an object that hears one kind of thing. It belongs to the caller, who gives it away with `let_go`.
+fn make_listener(room: int, kind: Told, name: text, page: int) -> int
+  let me = new_room(its_size)
+  write_at(me + its_functions, room + room_functions)
+  write_at(me + its_users, 1)
+  write_at(me + its_kind, int(kind))
+  write_at(me + its_page, page)
+  write_at(me + its_room, room)
+  copy_to(me + its_name, name_bytes(name), 16)
+  return me
+
+# Whether the object is of the kind with this name. Every object is of the first kind, whose name is nearly all zeros.
+callback fn asked_for(me: int, name: int, out: int) -> int32
+  if out == 0
+    return -2147467261
+  let first = read_at(name)
+  let second = read_at(name + 8)
+  if first == 0 and second == 5044031582654955712 or first == read_at(me + its_name) and second == read_at(me + its_name + 8)
+    write_at(out, me)
+    held(me)
+    return 0
+  write_at(out, 0)
+  return no_such_interface
+
+callback fn held(me: int) -> int32
+  let users = read_at(me + its_users) + 1
+  write_at(me + its_users, users)
+  return users
+
+callback fn left(me: int) -> int32
+  let users = read_at(me + its_users) - 1
+  write_at(me + its_users, users)
+  if users == 0
+    free_room(me)
+  return users
+
+# The one thing that a listener is for. `one` is who says it, or how it went for the first two kinds, and `two` has the details.
+callback fn told(me: int, one: int, two: int) -> int32
+  let room = read_at(me + its_room)
+  let kind = read_at(me + its_kind)
+  let window = read_at(room + room_window)
+  let value = 0
+  let more = 0
+  let which = 0
+  if kind == int(Told.engine_made) or kind == int(Told.view_made)
+    value = low_half(one)
+    more = two
+    if window == 0
+      # Nobody waits for it any more. 24 closes a view.
+      if more != 0 and kind == int(Told.view_made)
+        call(more, 24, [])
+      return 0
+    if more != 0
+      hold(more)
+  else if kind == int(Told.starts)
+    which = asked(two, 9)
+  else if kind == int(Told.ends)
+    value = bit_and(asked(two, 3), 4294967295)
+    more = bit_and(asked(two, 4), 4294967295)
+    which = asked(two, 5)
+  else if kind == int(Told.new_page)
+    # Or WebView2 opens a window of its own.
+    call(two, 6, [1])
+    value = asked(two, 3)
+  else if kind == int(Told.breaks)
+    value = bit_and(asked(two, 3), 4294967295)
+  else if kind == int(Told.keys_leave)
+    call(two, 5, [1])
+  if window == 0
+    if kind == int(Told.new_page)
+      end_words(value)
+    return 0
+  let note = new_room(note_size)
+  write_at(note + note_kind, kind)
+  write_at(note + note_page, read_at(me + its_page))
+  write_at(note + note_value, value)
+  write_at(note + note_more, more)
+  write_at(note + note_which, which)
+  let last = read_at(room + room_last)
+  if last == 0
+    write_at(room + room_first, note)
+  else
+    write_at(last + note_next, note)
+  write_at(room + room_last, note)
+  noice.wake_window(window)
+  return 0
+
+# The oldest note, and takes it out.
+fn next_told(room: int) -> Note?
+  let at = read_at(room + room_first)
+  if at == 0
+    return none
+  let next = read_at(at + note_next)
+  write_at(room + room_first, next)
+  if next == 0
+    write_at(room + room_last, 0)
+  let out = Note(kind=read_at(at + note_kind), page=read_at(at + note_page), value=read_at(at + note_value), more=read_at(at + note_more), which=read_at(at + note_which))
+  free_room(at)
+  return out

@@ -1,0 +1,19 @@
+# What works without a window. `web_test.na` shows real pages.
+use nofu
+
+fn test_addresses()
+  expect(nofu.address_from("example.com") == "https://example.com")
+  expect(nofu.address_from(" example.com/a?b=c ") == "https://example.com/a?b=c")
+  expect(nofu.address_from("example.com:8080/a") == "https://example.com:8080/a")
+  expect(nofu.address_from("http://example.com") == "http://example.com")
+  expect(nofu.address_from("localhost:3000") == "http://localhost:3000")
+  expect(nofu.address_from("127.0.0.1") == "http://127.0.0.1")
+  expect(nofu.address_from("about:blank") == "about:blank")
+  expect(nofu.address_from("file:///C:/a.html") == "file:///C:/a.html")
+
+fn test_words_are_no_address()
+  expect(nofu.address_from("") == "")
+  expect(nofu.address_from("cats") == "")
+  expect(nofu.address_from("what is example.com") == "")
+  expect(nofu.address_from("the end.") == "")
+  expect(nofu.address_from("end.") == "")

@@ -1,0 +1,192 @@
+# Opens a real window on Windows, shows pages in it that it writes itself, and looks at what came out. `tests.na` has what works
+# without a window. With `stay` after its name, the window stays open at the end.
+use noice
+use nofu
+
+library "user32.dll"
+  fn shown_dots(window: int) -> int = "GetDC"
+  fn end_dots(window: int, dots: int) -> int32 = "ReleaseDC"
+  fn on_screen(window: int, spot: bytes) -> int32 = "ClientToScreen"
+  fn next_inside(inside: int, after: int, kind: int, title: int) -> int = "FindWindowExW"
+  fn is_seen(window: int) -> bool = "IsWindowVisible"
+  fn area_of(window: int, area: bytes) -> bool = "GetWindowRect"
+  fn front_there() -> int = "GetForegroundWindow"
+
+library "gdi32.dll"
+  fn dot_at(dots: int, x: int32, y: int32) -> int32 = "GetPixel"
+
+record Test failed=0 shows=true
+
+fn main()
+  let window = noice.open_app("Nofu test", 800, 600)
+  let folder = replace(environment("TEMP"), "\\", "/") + "/nofu-test"
+  create_folder(folder) else problem
+    print_error(problem.message)
+    exit(1)
+  let from = "file:///" + replace(folder, " ", "%20") + "/"
+  write_page(folder + "/one.html", "One – môt", "background:#00ff00", "<a id=a href='two.html'>two</a>")
+  write_page(folder + "/two.html", "Two", "background:#0000ff", "<script>setTimeout(() => window.open('one.html?new'), 300)</script>")
+  let t = Test()
+  let ui = noice.Ui()
+  let web = nofu.open_web(window, folder + "/kept")
+  let began = clock()
+  let page = nofu.open_page(web, from + "one.html")
+  wait_for(t, window, ui, web, page, "One – môt")
+  print(f"the first page took {(clock() - began) // 1000} ms")
+  same(t, "a problem with the engine", web.problem, "")
+  same(t, "the title", page.title, "One – môt")
+  same(t, "the address", page.address, from + "one.html")
+  same(t, "whether it can go back", text(page.can_go_back), "false")
+  pause(t, window, ui, web, page, 500)
+  let color = color_in_page(window, page)
+  if front_there() == window.handle
+    same(t, "the color on the screen", text(color), "65280")
+  else
+    print(f"the window isn't in front, and the color there is {color}")
+  let inner = next_inside(window.handle, 0, 0, 0)
+  same(t, "whether the page has a window", text(inner != 0), "true")
+  same(t, "where it is", place_inside(window, inner), join_numbers(page.place))
+  same(t, "whether it is seen", text(is_seen(inner)), "true")
+
+  # Hidden when a frame doesn't show it.
+  t.shows = false
+  pause(t, window, ui, web, page, 300)
+  same(t, "whether a hidden page is seen", text(is_seen(inner)), "false")
+  t.shows = true
+  pause(t, window, ui, web, page, 300)
+  same(t, "whether it is seen again", text(is_seen(inner)), "true")
+
+  # The place follows the window.
+  noice.resize_window(window, 640, 480)
+  pause(t, window, ui, web, page, 500)
+  same(t, "where it is in a smaller window", place_inside(window, inner), join_numbers(page.place))
+
+  nofu.go(page, from + "two.html")
+  wait_for(t, window, ui, web, page, "Two")
+  same(t, "the second title", page.title, "Two")
+  let until = clock() + 5000000
+  while length(page.wants) == 0 and clock() < until
+    turn(t, window, ui, web, page)
+  # Without a click, WebView2 can keep pages from opening others.
+  print(f"new pages that it wants: {join(page.wants, " ")}")
+  pause(t, window, ui, web, page, 200)
+  same(t, "whether it can go back now", text(page.can_go_back), "true")
+  nofu.go_back(page)
+  wait_for(t, window, ui, web, page, "One – môt")
+  same(t, "the title after going back", page.title, "One – môt")
+  same(t, "whether it can go forward", text(page.can_go_forward), "true")
+
+  # Several times, so that a mistake with the memory of the objects shows.
+  for i in 0..20
+    nofu.reload(page)
+    page.loading = true
+    wait_until_loaded(t, window, ui, web, page)
+  same(t, "the title after loading it again", page.title, "One – môt")
+
+  nofu.go(page, "https://nobody-has-this-name.invalid/")
+  wait_until_loaded(t, window, ui, web, page)
+  same(t, "what is wrong with a name that nobody has", page.problem, "There is no website with this name.")
+  nofu.go(page, "this is no address")
+  same(t, "what is wrong with words", page.problem, "This isn't an address: this is no address")
+  same(t, "whether it loads", text(page.loading), "false")
+
+  let number = page.number
+  let second = nofu.open_page(web, from + "two.html").number
+  nofu.close_page(web, number)
+  same(t, "how many pages are left", text(length(web.pages)), "1")
+  let other = nofu.page_with(web, second)
+  if other
+    wait_for(t, window, ui, web, other, "Two")
+    same(t, "the title of another page", other.title, "Two")
+    pause(t, window, ui, web, other, 300)
+  # Closed before it is there.
+  let quick = nofu.open_page(web, from + "one.html").number
+  nofu.close_page(web, quick)
+  let last = nofu.page_with(web, second)
+  if last
+    pause(t, window, ui, web, last, 1000)
+    same(t, "a problem at the end", web.problem, "")
+    nofu.give_keys(last)
+    pause(t, window, ui, web, last, 300)
+    if front_there() == window.handle
+      same(t, "whether Noice has the keys of the page", text(window.has_keys), "false")
+      noice.take_back_keys(window)
+      pause(t, window, ui, web, last, 100)
+      same(t, "whether it has them back", text(window.has_keys), "true")
+    while length(args()) > 0 and args()[0] == "stay" and noice.next_frame(window, ui, [0.0])
+      nofu.hear(web, window)
+      nofu.show_page(web, window, ui, last)
+  # Once more while a page is on its way.
+  nofu.open_page(web, from + "one.html")
+  nofu.close_web(web)
+  noice.wake_window(window.handle)
+  noice.next_frame(window, ui, [])
+  noice.close_window(window)
+  if t.failed > 0
+    exit(1)
+  print("web pages work")
+
+fn write_page(file: text, title: text, look: text, inside: text)
+  write_file(file, f"<!doctype html><meta charset=utf-8><title>{title}</title><body style='{look}'>{inside}") else problem
+    print_error(problem.message)
+    exit(1)
+
+fn same(t: Test, what: text, got: text, wanted: text)
+  if got != wanted
+    print("FAILED: " + what)
+    print("  expected: " + wanted)
+    print("  got: " + got)
+    t.failed += 1
+
+fn turn(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page)
+  window.wait = 50
+  if not noice.next_frame(window, ui, [-1.0, 0.0])
+    exit(1)
+  nofu.hear(web, window)
+  noice.words(ui, "A page that " + page.title + " shows", ui.front)
+  if t.shows
+    nofu.show_page(web, window, ui, page)
+  else
+    noice.skip(ui)
+
+fn pause(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, time: int)
+  let until = clock() + time * 1000
+  while clock() < until
+    turn(t, window, ui, web, page)
+
+fn wait_for(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, title: text)
+  let until = clock() + 30000000
+  while (page.title != title or page.loading) and clock() < until
+    turn(t, window, ui, web, page)
+    if web.problem != ""
+      print("FAILED: " + web.problem)
+      exit(1)
+
+fn wait_until_loaded(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page)
+  let until = clock() + 30000000
+  while page.loading and clock() < until
+    turn(t, window, ui, web, page)
+
+# The color in the middle of the page, as Windows shows it.
+fn color_in_page(window: noice.Window, page: nofu.Page) -> int
+  let spot = bytes(8)
+  put_int32(spot, 0, page.place[0] + page.place[2] // 2)
+  put_int32(spot, 4, page.place[1] + page.place[3] // 2)
+  on_screen(window.handle, spot)
+  let dots = shown_dots(0)
+  let out = dot_at(dots, get_int32(spot, 0), get_int32(spot, 4))
+  end_dots(0, dots)
+  return out
+
+fn place_inside(window: noice.Window, inner: int) -> text
+  let spot = bytes(8)
+  on_screen(window.handle, spot)
+  let area = bytes(16)
+  area_of(inner, area)
+  return join_numbers([get_int32(area, 0) - get_int32(spot, 0), get_int32(area, 4) - get_int32(spot, 4), get_int32(area, 8) - get_int32(area, 0), get_int32(area, 12) - get_int32(area, 4)])
+
+fn join_numbers(numbers: [int]) -> text
+  let out: [text] = []
+  for n in numbers
+    push(out, text(n))
+  return join(out, " ")

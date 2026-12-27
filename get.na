@@ -1,0 +1,30 @@
+# Puts Noice next to Nofu, in the version below, because everything here builds with it:
+#
+#   noira run get.na
+#
+# To use a Noice with changes of your own, name its folder in the environment variable NOICE.
+const noice = "e2252de60e8f243144c6a83689b04aa5cf1640fe88391f248b76b58690cb4b4b"
+
+fn main()
+  get() else problem
+    print_error(problem.message)
+    exit(1)
+
+fn get() or mistake
+  let from = replace(environment("NOICE"), "\\", "/")
+  if from == ""
+    from = "build/Noice"
+    if not exists(from)
+      try must_run("git", ["clone", "-q", "https://github.com/Noiraverse/Noice", from])
+    try must_run("git", ["-C", from, "fetch", "-q"])
+    try must_run("git", ["-C", from, "checkout", "-q", noice])
+  if platform() == "windows"
+    try must_run("xcopy", ["/E", "/I", "/Y", "/Q", replace(from, "/", "\\") + "\\libraries\\noice", "libraries\\noice"])
+  else
+    try create_folder("libraries/noice")
+    try must_run("cp", ["-r", from + "/libraries/noice/.", "libraries/noice"])
+  print("Noice is in libraries/noice.")
+
+fn must_run(program: text, words: [text]) or mistake
+  if try run(program, words) != 0
+    fail program + " " + join(words, " ") + " went wrong"

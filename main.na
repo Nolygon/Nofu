@@ -1,0 +1,59 @@
+# A small browser with one page: an address bar, the buttons next to it, and the page below them.
+#
+#   nofu.exe [address]
+use noice
+use nofu
+
+fn main()
+  let window = noice.open_app("Nofu", 1100, 760)
+  let ui = noice.Ui()
+  let folder = noice.app_folder("Nofu example") else ""
+  let web = nofu.open_web(window, folder)
+  let start = "https://example.com"
+  if length(args()) > 0
+    start = args()[0]
+  let page = nofu.open_page(web, start)
+  let typed = page.address
+  let shown = page.address
+  let title = ""
+  while noice.next_frame(window, ui, [-1.0, 0.0, -1.0])
+    nofu.hear(web, window)
+    if page.address != shown
+      # The page went somewhere else, so the bar follows.
+      shown = page.address
+      typed = shown
+    if page.title != title
+      title = page.title
+      noice.set_title(window, title + " - Nofu")
+    # Links that want a window of their own open here.
+    if length(page.wants) > 0
+      nofu.go(page, page.wants[0])
+      page.wants = []
+
+    noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0])
+    if noice.button(ui, "Back")
+      nofu.go_back(page)
+    if noice.button(ui, "Forward")
+      nofu.go_forward(page)
+    if page.loading
+      if noice.button(ui, "Stop")
+        nofu.stop(page)
+    else if noice.button(ui, "Reload")
+      nofu.reload(page)
+    typed = noice.edit(ui, typed, "Address")
+    noice.named(ui, "Address")
+    if noice.main_button(ui, "Go")
+      let address = nofu.address_from(typed)
+      if address != ""
+        nofu.go(page, address)
+        nofu.give_keys(page)
+    noice.end_row(ui)
+
+    nofu.show_page(web, window, ui, page)
+    let said = web.problem
+    if said == ""
+      said = page.problem
+    if said == "" and page.loading
+      said = "Loading"
+    noice.words(ui, said, ui.front)
+  nofu.close_web(web)

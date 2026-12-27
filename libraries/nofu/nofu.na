@@ -1,0 +1,181 @@
+# Needs Noira 0.3.157 or newer, and Noice 0.1.128 or newer.
+# Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
+# the other files.
+#
+# What a program calls here doesn't say who draws the pages. On Windows that is WebView2, in webview2.na. Another engine gets a file
+# like that one, and the functions here choose between them.
+use noice
+use webview2
+
+# Web pages for one window.
+#   pages     those that are open
+#   problem   why no page can be shown, or "" while all is well
+#   engine    what draws the pages, such as "WebView2", or "" where nothing does
+record Web
+  pages:[Page]
+  problem=""
+  engine=""
+  # The rest is for Nofu itself.
+  window=0
+  last=0
+  edge:Edge
+
+# One page. The program reads these fields, and `hear` keeps them right.
+#   address, title   what is there now
+#   loading          whether more of it is still on its way
+#   can_go_back, can_go_forward
+#   problem          why the last address didn't open, or ""
+#   wants            addresses that the page wants to open in another page. Take them out, or nothing happens
+#   closes           whether the page asked to be closed
+#   number           for `close_page` and `page_with`
+record Page
+  address=""
+  title=""
+  loading=false
+  can_go_back=false
+  can_go_forward=false
+  problem=""
+  wants:[text]
+  closes=false
+  number=0
+  # The rest is for Nofu itself.
+  wanted=""
+  placed=false
+  shown=false
+  place:[int]
+  view:View
+
+# Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
+# gives. Two programs that run at the same time need a folder each. It doesn't wait, and `problem` says when something went wrong.
+fn open_web(window: noice.Window, folder: text) -> Web
+  let web = Web()
+  web.window = window.handle
+  if platform() != "windows"
+    web.problem = "Nofu can only show web pages on Windows so far."
+    return web
+  if folder == ""
+    web.problem = "Web pages need a folder for what they keep."
+    return web
+  web.engine = "WebView2"
+  if platform() == "windows"
+    start_engine(web, folder)
+  return web
+
+# Opens a page. It can be shown right away, and loads as soon as the engine is ready. `address` can be "" for an empty page.
+fn open_page(web: Web, address: text) -> Page
+  web.last += 1
+  push(web.pages, Page(number=web.last, address=address, wanted=address, loading=address != "" and web.problem == ""))
+  let page = web.pages[length(web.pages) - 1]
+  if web.problem == ""
+    if platform() == "windows"
+      make_view(web, page)
+  return page
+
+# The page with this number, or `none` once it is closed. A program with several pages keeps their numbers, because Noira doesn't let it
+# use a page of before after `close_page`.
+fn page_with(web: Web, number: int) -> Page?
+  for page in web.pages
+    if page.number == number
+      return page
+  return none
+
+# Call it once in every frame, before the pages are shown and before the program reads what is in them. A page that wasn't shown since
+# the last call is hidden.
+fn hear(web: Web, window: noice.Window)
+  if web.engine == ""
+    return
+  if platform() == "windows"
+    hear_engine(web, window)
+  for page in web.pages
+    if page.shown and not page.placed
+      page.shown = false
+      if platform() == "windows"
+        show_view(page, false)
+    page.placed = false
+
+# Shows a page in the next part of a layout, as large as that is.
+fn show_page(web: Web, window: noice.Window, ui: noice.Ui, page: Page)
+  show_page_at(web, window, page, noice.next_place(ui, 0.0, 0.0))
+
+# The same at a left, top, width and height. Nothing of Noice can be above it, so leave this call out while a menu or a dialog has to
+# cover the page.
+fn show_page_at(web: Web, window: noice.Window, page: Page, place: [number])
+  if web.engine == ""
+    return
+  let at = noice.lend_place(window, place)
+  if length(at) < 4 or at[2] == 0 or at[3] == 0
+    return
+  page.placed = true
+  if at != page.place
+    page.place = at
+    if platform() == "windows"
+      move_view(page)
+  if not page.shown
+    page.shown = true
+    if platform() == "windows"
+      show_view(page, true)
+
+fn go(page: Page, address: text)
+  if address == ""
+    return
+  page.problem = ""
+  page.wanted = address
+  page.loading = true
+  if platform() == "windows"
+    go_view(page)
+
+fn go_back(page: Page)
+  if platform() == "windows"
+    back_view(page)
+
+fn go_forward(page: Page)
+  if platform() == "windows"
+    forward_view(page)
+
+fn reload(page: Page)
+  page.problem = ""
+  if platform() == "windows"
+    reload_view(page)
+
+fn stop(page: Page)
+  if platform() == "windows"
+    stop_view(page)
+
+# Gives the keyboard to the page, as a click on it does. `noice.take_back_keys` takes it back.
+fn give_keys(page: Page)
+  if platform() == "windows"
+    keys_to_view(page)
+
+# Closes the page with this `number`. The program can't use it after that.
+fn close_page(web: Web, number: int)
+  for i, page in web.pages
+    if page.number == number
+      if platform() == "windows"
+        close_view(page)
+      remove(web.pages, i)
+      return
+
+# Closes all pages. Call it before `noice.close_window` in a program that goes on after that.
+fn close_web(web: Web)
+  if platform() == "windows"
+    for page in web.pages
+      close_view(page)
+    end_engine(web)
+  web.pages = []
+  web.engine = ""
+
+# The address that somebody means who typed this into an address bar, such as https://example.com for "example.com". It is "" for
+# words, which the program can look up with a search engine.
+fn address_from(typed: text) -> text
+  let what = trim(typed)
+  if what == "" or length(split(what)) != 1
+    return ""
+  let kind = find(what, ":")
+  if find(what, "://") > 0 or kind > 0 and contains(["about", "data", "file", "mailto", "view-source"], lower(slice(what, 0, kind)))
+    return what
+  let host = split(split(what, "/")[0], ":")[0]
+  if lower(host) == "localhost" or host == "127.0.0.1"
+    return "http://" + what
+  if find(host, ".") > 0 and not ends_with(host, ".")
+    return "https://" + what
+  return ""
