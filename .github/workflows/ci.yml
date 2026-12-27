@@ -1,0 +1,47 @@
+# Runs the tests, also with real pages in a window on Windows, and builds the example.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Otherwise a mistake waits for somebody to click it away.
+  NOICE_QUIET: 1
+  # Noira 0.3.157, which has no release yet, so it is built first.
+  NOIRA_COMMIT: 2737fe41c72f0a88b2aa73203258aae16f6ed3360d496b1b295ad9e8b36ef364
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: test (windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: noira
+        with:
+          path: build/noira.exe
+          key: noira-${{ env.NOIRA_COMMIT }}
+      - name: Build Noira
+        if: steps.noira.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build
+          git clone -q https://github.com/Noiraverse/Noira build/Noira
+          git -C build/Noira checkout -q "$NOIRA_COMMIT"
+          build/Noira/bootstrap.bat
+          cp build/Noira/build/bootstrap/stage2.exe build/noira.exe
+      - run: build/noira.exe run get.na
+      - run: build/noira.exe test tests.na
+      - run: build/noira.exe build main.na --window --out build/nofu.exe
+      - run: build/noira.exe build web_test.na --out build/web_test.exe
+      - run: build/web_test.exe
