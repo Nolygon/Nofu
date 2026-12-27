@@ -11,11 +11,12 @@ library "user32.dll"
   fn is_seen(window: int) -> bool = "IsWindowVisible"
   fn area_of(window: int, area: bytes) -> bool = "GetWindowRect"
   fn front_there() -> int = "GetForegroundWindow"
+  fn move_key(key: int32, place: int32, how: int32, extra: int) = "keybd_event"
 
 library "gdi32.dll"
   fn dot_at(dots: int, x: int32, y: int32) -> int32 = "GetPixel"
 
-record Test failed=0 shows=true
+record Test failed=0 shows=true asks="" heard=0
 
 fn main()
   let window = noice.open_app("Nofu test", 800, 600)
@@ -110,7 +111,18 @@ fn main()
     pause(t, window, ui, web, last, 300)
     if front_there() == window.handle
       same(t, "whether Noice has the keys of the page", text(window.has_keys), "false")
+      t.asks = "Ctrl+Shift+K"
+      press(t, window, ui, web, last, [17, 16, 75])
+      same(t, "how often a shortcut came from the page", text(t.heard), "1")
+      press(t, window, ui, web, last, [17, 75])
+      same(t, "how often one with other keys came", text(t.heard), "1")
+      t.asks = "F6"
+      press(t, window, ui, web, last, [117])
+      same(t, "how often F6 came", text(t.heard), "2")
       noice.take_back_keys(window)
+      press(t, window, ui, web, last, [117])
+      same(t, "how often it came while Noice has the keys", text(t.heard), "3")
+      t.asks = ""
       pause(t, window, ui, web, last, 100)
       same(t, "whether it has them back", text(window.has_keys), "true")
     while length(args()) > 0 and args()[0] == "stay" and noice.next_frame(window, ui, [0.0])
@@ -143,6 +155,8 @@ fn turn(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.P
   if not noice.next_frame(window, ui, [-1.0, 0.0])
     exit(1)
   nofu.hear(web, window)
+  if t.asks != "" and nofu.shortcut(web, ui, t.asks)
+    t.heard += 1
   noice.words(ui, "A page that " + page.title + " shows", ui.front)
   if t.shows
     nofu.show_page(web, window, ui, page)
@@ -161,6 +175,14 @@ fn wait_for(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: no
     if web.problem != ""
       print("FAILED: " + web.problem)
       exit(1)
+
+# Presses these keys together, by their numbers in Windows.
+fn press(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, keys: [int])
+  for key in keys
+    move_key(key, 0, 0, 0)
+  for i in 0..length(keys)
+    move_key(keys[length(keys) - 1 - i], 0, 2, 0)
+  pause(t, window, ui, web, page, 400)
 
 fn wait_until_loaded(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page)
   let until = clock() + 30000000

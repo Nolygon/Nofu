@@ -21,6 +21,7 @@ library "ole32.dll"
   fn start_objects(zero: int) -> int32 = "OleInitialize"
 
 library "user32.dll"
+  fn key_for(letter: int32) -> int32 = "VkKeyScanW"
   fn on_screen(window: int, spot: bytes) -> int32 = "ClientToScreen"
 
 # The engine of one window: its room for notes, the object that makes pages, where the window was in the last frame, and
@@ -91,6 +92,37 @@ fn end_engine(web: Web)
   let_go(edge.maker)
   web.edge = none
 
+# Keeps the pages from getting this key, until the next frame.
+fn want_key(web: Web, key: int)
+  let edge = web.edge
+  if edge and key >= 0
+    let yes = bytes(1)
+    put_byte(yes, 0, 1)
+    copy_to(edge.room + room_keys + key, yes, 1)
+
+# The number that a listener gives a key with what is held, or -1.
+fn key_number(keys: text) -> int
+  let out = 0
+  let name = keys
+  for i, held in ["Ctrl+", "Alt+", "Shift+"]
+    if starts_with(name, held)
+      out += [256, 512, 1024][i]
+      name = slice(name, length(held), length(name))
+  let known = find(["Backspace", "Tab", "Enter", "Escape", "Space", "PageUp", "PageDown", "End", "Home", "Left", "Up", "Right", "Down", "Insert", "Delete"], name)
+  if known >= 0
+    return out + [8, 9, 13, 27, 32, 33, 34, 35, 36, 37, 38, 39, 40, 45, 46][known]
+  if length(name) > 1 and name[0] == 70
+    let which = int(slice(name, 1, length(name))) else 0
+    if which >= 1 and which <= 24
+      return out + 111 + which
+  if length(name) != 1
+    return -1
+  # The key that types it on this keyboard. Its upper half says what has to be held for that.
+  let key = bit_and(key_for(name[0]), 65535)
+  if key == 65535
+    return -1
+  return out + bit_and(key, 255)
+
 fn make_view(web: Web, page: Page)
   page.view = View()
   let edge = web.edge
@@ -108,6 +140,8 @@ fn hear_engine(web: Web, window: noice.Window)
   let edge = web.edge
   if not edge
     return
+  # Only the shortcuts that this frame asks for count until the next one.
+  copy_to(edge.room + room_keys, bytes(all_keys), all_keys)
   let note = next_told(edge.room)
   while note
     let kind = note.kind
@@ -118,6 +152,8 @@ fn hear_engine(web: Web, window: noice.Window)
       view_is_made(web, page, note)
     else if page and kind == int(Told.keys_leave)
       noice.take_back_keys(window)
+    else if kind == int(Told.key_comes)
+      push(web.pressed, note.value)
     else if page and kind == int(Told.breaks) and note.value == 0
       edge.over = true
     else if page
@@ -170,6 +206,7 @@ fn view_is_made(web: Web, page: Page, note: Note)
   listen(web, page, view.page, 46, Told.title_changes, "f5f2b923-953e-4042-9f95-f3a118e1afd4")
   listen(web, page, view.page, 59, Told.closes, "5c19e9e0-092f-486b-affa-ca8231913039")
   listen(web, page, view.frame, 13, Told.keys_leave, "69035451-6dc7-4cb8-9bce-b2bd70ad289f")
+  listen(web, page, view.frame, 19, Told.key_comes, "b29c7e28-fa79-41a8-8e44-65811c76dcb2")
   move_view(page)
   show_view(page, page.shown)
   go_view(page)

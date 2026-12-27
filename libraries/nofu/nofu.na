@@ -17,6 +17,7 @@ record Web
   engine=""
   # The rest is for Nofu itself.
   window=0
+  pressed:[int]
   last=0
   edge:Edge
 
@@ -82,6 +83,7 @@ fn page_with(web: Web, number: int) -> Page?
 # Call it once in every frame, before the pages are shown and before the program reads what is in them. A page that wasn't shown since
 # the last call is hidden.
 fn hear(web: Web, window: noice.Window)
+  web.pressed = []
   if web.engine == ""
     return
   if platform() == "windows"
@@ -140,6 +142,17 @@ fn reload(page: Page)
 fn stop(page: Page)
   if platform() == "windows"
     stop_view(page)
+
+# Whether these keys were pressed, as `noice.shortcut` says it, and also while somebody types in a page. The page doesn't get them then.
+# Ask in every frame, because the keys go to the page again after a frame that didn't.
+fn shortcut(web: Web, ui: noice.Ui, keys: text) -> bool
+  if noice.shortcut(ui, keys)
+    return true
+  if platform() == "windows"
+    let key = key_number(keys)
+    want_key(web, key)
+    return ui.modal < 0 and contains(web.pressed, key)
+  return false
 
 # Gives the keyboard to the page, as a click on it does. `noice.take_back_keys` takes it back.
 fn give_keys(page: Page)

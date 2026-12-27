@@ -16,6 +16,7 @@ fn main()
   let typed = page.address
   let shown = page.address
   let title = ""
+  let bar = false
   while noice.next_frame(window, ui, [-1.0, 0.0, -1.0])
     nofu.hear(web, window)
     if page.address != shown
@@ -40,6 +41,10 @@ fn main()
         nofu.stop(page)
     else if noice.button(ui, "Reload")
       nofu.reload(page)
+    if bar
+      # Ctrl+L goes to the address bar, also from the page.
+      noice.take_back_keys(window)
+      noice.focus_next(ui)
     typed = noice.edit(ui, typed, "Address")
     noice.named(ui, "Address")
     if noice.main_button(ui, "Go")
@@ -56,4 +61,12 @@ fn main()
     if said == "" and page.loading
       said = "Loading"
     noice.words(ui, said, ui.front)
+
+    bar = nofu.shortcut(web, ui, "Ctrl+L")
+    if bar
+      ui.soon = 1
+    if nofu.shortcut(web, ui, "Alt+Left")
+      nofu.go_back(page)
+    if nofu.shortcut(web, ui, "Alt+Right")
+      nofu.go_forward(page)
   nofu.close_web(web)

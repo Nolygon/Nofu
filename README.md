@@ -42,6 +42,7 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `show_page_at(web, window, page, place: [number])`: the same at a left, top, width and height
 - `go(page, address: text)`, `go_back(page)`, `go_forward(page)`, `reload(page)` and `stop(page)`
 - `give_keys(page)`: gives the keyboard to the page, as a click on it does. `noice.take_back_keys(window)` takes it back
+- `shortcut(web, ui, keys: text) -> bool`: whether keys such as `Ctrl+L` were pressed, also while somebody types in a page, which doesn't get them then. Ask in every frame, in place of `noice.shortcut`
 - `close_page(web, number: int)`: closes the page with this `number`
 - `page_with(web, number: int) -> Page?`: finds it again. Noira doesn't let a program use a page that it got before `close_page`, so an app with tabs keeps their numbers
 - `close_web(web)`: closes all pages
@@ -52,7 +53,7 @@ A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`,
 ## What to know
 
 - A page lies above everything that Noice draws in the same place. Leave `show_page` out while a menu or a dialog has to cover it.
-- While somebody types in a page, the app doesn't see the keys, so shortcuts of the app don't work there yet.
+- While somebody types in a page, the app only sees the keys that it asks for with `nofu.shortcut`. Everything else goes to the page, with the shortcuts of WebView2, such as Ctrl+F and F5.
 - Google doesn't allow signing in to its accounts inside of apps like this one.
 - Files that a page downloads go to the usual folder of the person, and WebView2 shows them in a window of its own.
 - Two apps that run at the same time need a folder each.
