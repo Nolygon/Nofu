@@ -31,7 +31,7 @@ fn main()
 
 The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar:
 
-<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and the page example.com below them" width="640"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above the page example.com" width="640"></p>
 
 ## Functions
 
