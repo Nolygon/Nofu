@@ -32,7 +32,7 @@ fn main()
       nofu.go(page, page.wants[0])
       page.wants = []
 
-    noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0, 70.0])
+    noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0, 90.0])
     if noice.button(ui, "Back")
       nofu.go_back(page)
     if noice.button(ui, "Forward")

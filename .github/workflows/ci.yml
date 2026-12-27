@@ -67,7 +67,7 @@ jobs:
           }
           $app = Start-Process build/nofu.exe -ArgumentList 'https://example.com' -PassThru
           Start-Sleep 10
-          Click 980 55
+          Click 950 55
           Show
-          Click 960 160
+          Click 950 134
           Show
