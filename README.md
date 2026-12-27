@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/logo/nofu_logo.png" alt="Nofu logo: a cream cat sitting on a grey block of tofu on a plate, with the three dots of a window on its front" width="320"></p>
+
 # Nofu
 
 An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/Noiraverse/Noice), for [Noira](https://github.com/Noiraverse/Noira).
