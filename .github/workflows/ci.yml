@@ -45,3 +45,18 @@ jobs:
       - run: build/noira.exe build main.na --window --out build/nofu.exe
       - run: build/noira.exe build web_test.na --out build/web_test.exe
       - run: build/web_test.exe
+      # The example with a page from the internet, as it looks on the screen. The picture is on the page of the run.
+      - name: Take a picture
+        shell: pwsh
+        run: |
+          Start-Process build/nofu.exe -ArgumentList 'https://en.wikipedia.org/wiki/Tofu'
+          Start-Sleep 12
+          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $picture.Save("$PWD/build/nofu.png")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: picture
+          path: build/nofu.png
