@@ -291,6 +291,10 @@ fn may_be_film(own: Own, trip: Trip, load: fetch.Load) -> bool
     if length(own.known_films) >= 200
       remove(own.known_films, 0)
     push(own.known_films, address)
+    # The page asks for the rest where the first load ended up.
+    let last = before_sign(load.address)
+    if last != address
+      push(own.known_films, last)
   return known
 
 fn clean_letters(what: text) -> text
