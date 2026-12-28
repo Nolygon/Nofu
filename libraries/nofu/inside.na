@@ -26,6 +26,16 @@ record Leaf
   over=0
   held=-1
   keys=0
+  # Frames of other websites, which the window has, by the number of the frame in the engine. Then the one under the last place that was
+  # looked up, and those that the mouse is over, that it was pressed in, and that have the keys, as the window calls them.
+  fars:{int: FarFrame}
+  hit=0
+  far_over=0
+  far_held=0
+  far_keys=0
+  # Whether this page is such a frame itself, and whether it can't be scrolled.
+  is_framed=false
+  still=false
   # Whether scripts have more to do right away, when the page began, and when it was last ready for a new picture.
   more=true
   begun=0
@@ -79,7 +89,11 @@ record Pane
 # The style sheets of one question, and the pane that they are for.
 record AskedFiles pane=0 names:[text]
 
-record FrameLoad frame=0 turn=0 address=""
+record FrameLoad frame=0 turn=0 address="" want:script.Want
+
+# A frame of another website: what the window calls it, which load of the frame it is, whether it's there, its size as the window knows it, and
+# how it was asked for.
+record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
   leaves:{int: Leaf}
@@ -206,6 +220,10 @@ fn hear_one(inside: Inside, message: text)
         else
           copy_of = nonion.frozen(p.documents[0], p.looks[0])
         tell(inside, Tell.frozen, words(without_zeros(copy_of)))
+  else if kind == int(Ask.framed)
+    far_is_there(inside, t)
+  else if kind == int(Ask.posted)
+    take_posted(inside, t)
   else if kind == int(Ask.letters)
     take_letters(inside, t)
   else if kind == int(Ask.forget)
@@ -407,7 +425,7 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         # The letters showed something that the styles or the drawings need.
         rounds += 1
         continue
-      if p.plans[0].height > pane.height and not pane.bar and pane.width > bar_wide * 4.0 and may_scroll(e, p)
+      if p.plans[0].height > pane.height and not pane.bar and pane.width > bar_wide * 4.0 and may_scroll(leaf, e, p)
         # The bar takes some of the room, so everything gets its place once more.
         pane.bar = true
         if pane.page > 0
@@ -563,15 +581,33 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
   if kind == int(Ask.moved)
     inside.x = next_far(t)
     inside.y = next_far(t)
+    let number = next_whole(t)
+    if leaf.far_held > 0
+      tell(inside, Tell.passes, whole(number) + whole(leaf.far_held))
+      return
     let page = leaf.held
+    let hit = 0
     if page < 0
       page = page_at(leaf, e, inside.x, inside.y - offset)
+      hit = leaf.hit
+    let before = leaf.far_over
+    if before > 0 and before != hit
+      tell(inside, Tell.passes, whole(0) + whole(before))
+    leaf.far_over = hit
+    if hit > 0
+      tell(inside, Tell.passes, whole(number) + whole(hit))
+      if before == hit
+        # The page around it only hears that the mouse went in.
+        return
     mouse_to(leaf, e, page)
     let corner = corner_of(e, page)
     script.enter_page(e, page)
     script.move_mouse(e, inside.x - corner[0], inside.y - offset - corner[1], script.Keys())
   else if kind == int(Ask.left)
     inside.x = -1.0
+    if leaf.far_over > 0
+      tell(inside, Tell.passes, whole(0) + whole(leaf.far_over))
+      leaf.far_over = 0
     script.enter_page(e, leaf.over)
     script.leave_mouse(e)
   else if kind == int(Ask.pressed)
@@ -579,22 +615,36 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let y = next_far(t) - offset
     let clicks = next_whole(t)
     let shift = next_yes(t)
+    let ctrl = next_yes(t)
     let page = page_at(leaf, e, x, y)
+    if leaf.hit > 0
+      tell(inside, Tell.passes, whole(next_whole(t)) + whole(leaf.hit))
+      leaf.far_held = leaf.hit
+      leaf.far_keys = leaf.hit
+      return
+    if leaf.far_keys > 0
+      tell(inside, Tell.takes_keys, "")
+      leaf.far_keys = 0
     let corner = corner_of(e, page)
     mouse_to(leaf, e, page)
     give_keys_to(inside, leaf, e, page)
     leaf.held = page
     script.enter_page(e, page)
-    script.press_mouse(e, x - corner[0], y - corner[1], 0, clicks, script.Keys(shift=shift, ctrl=next_yes(t)))
+    script.press_mouse(e, x - corner[0], y - corner[1], 0, clicks, script.Keys(shift=shift, ctrl=ctrl))
     leaf.clicks = clicks
   else if kind == int(Ask.released)
     let x = next_far(t)
     let y = next_far(t) - offset
+    let ctrl = next_yes(t)
+    if leaf.far_held > 0
+      tell(inside, Tell.passes, whole(next_whole(t)) + whole(leaf.far_held))
+      leaf.far_held = 0
+      return
     let page = max(leaf.held, 0)
     leaf.held = -1
     let corner = corner_of(e, page)
     script.enter_page(e, page)
-    script.release_mouse(e, x - corner[0], y - corner[1], 0, leaf.clicks, script.Keys(ctrl=next_yes(t)))
+    script.release_mouse(e, x - corner[0], y - corner[1], 0, leaf.clicks, script.Keys(ctrl=ctrl))
   else if kind == int(Ask.turned)
     let x = next_far(t)
     let y = next_far(t) - offset
@@ -602,6 +652,9 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let down = next_far(t)
     # A frame that is at its end leaves the rest to the page around it.
     let page = page_at(leaf, e, x, y)
+    if leaf.hit > 0
+      tell(inside, Tell.passes, whole(next_whole(t)) + whole(leaf.hit))
+      return
     while true
       let corner = corner_of(e, page)
       script.enter_page(e, page)
@@ -696,6 +749,7 @@ fn report(inside: Inside)
             send_surfaces(inside, leaf.panes[i], e.pages[i].documents[0], e.pages[i].plans[0])
             if i > 0 and leaf.panes[i].aims
               aim_frame(leaf, leaf.panes[i], e.pages[i])
+        report_fars(inside, leaf, e)
         report_page(inside, leaf, e, document, p.looks[0], p.plans[0])
 
 # What one page of the engine wants.
@@ -859,7 +913,10 @@ record Sheet count=0 parts="" from=0.0 deep=0 x=0.0 y=0.0 top=0.0 bottom=0.0 fad
 fn drawn(inside: Inside, leaf: Leaf, e: script.Engine) -> text
   let sheet = Sheet(from=leaf.from, top=leaf.from, bottom=leaf.to)
   draw_part(inside, leaf, e, 0, sheet)
-  return far(leaf.from) + far(leaf.to) + far(e.pages[0].plans[0].height) + far(room_of(leaf.panes[0])) + whole(sheet.count) + sheet.parts
+  let high = e.pages[0].plans[0].height
+  if not may_scroll(leaf, e, e.pages[0])
+    high = min(high, inside.height)
+  return far(leaf.from) + far(leaf.to) + far(high) + far(room_of(leaf.panes[0])) + whole(sheet.count) + sheet.parts
 
 fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: Sheet)
   let p = e.pages[page]
@@ -912,6 +969,12 @@ fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: She
         continue
       let next = p.inner[node]
       if not contains(leaf.panes, next) or not script.has_page(e, next)
+        let key = key_of(leaf, e.pages[next].frame)
+        if key > 0 and e.pages[next].is_elsewhere
+          let strong = int(number(one.color // 16777216) * sheet.fades)
+          parts += start_of_cut(sheet, one, x, y) + plain_part(nonion.Draw.picture, strong * 16777216 + 16777215, one.left + x, one.top + y - sheet.from, one.w, one.h, one.radius)
+          parts += whole(0) + whole(-key) + whole(0) + end_of_cut()
+          count += 3
         continue
       if not leaf.panes[next].is_placed or e.pages[next].parent != page or length(e.pages[next].plans) == 0
         continue

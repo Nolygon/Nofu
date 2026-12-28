@@ -65,12 +65,14 @@ fn pages_in_order(e: script.Engine) -> [int]
   return out
 
 # Whether a page gets a bar and moves with the wheel. A frame can say that it doesn't.
-fn may_scroll(e: script.Engine, p: script.Page) -> bool
-  if p.parent < 0
+fn may_scroll(leaf: Leaf, e: script.Engine, p: script.Page) -> bool
+  if p.parent < 0 and not leaf.is_framed
     return true
   if length(p.plans) > 0
     if nonion.holds_still(p.looks[0], p.plans[0])
       return false
+  if p.parent < 0
+    return not leaf.still
   return lower(nonion.attribute(e.pages[p.parent].documents[0], p.frame_node, "scrolling")) != "no"
 
 # Where the upper left corner of what a page shows is, in the window of the first one.
@@ -86,11 +88,18 @@ fn corner_of(e: script.Engine, page: int) -> [number]
     at = e.pages[at].parent
   return [x, y]
 
-# The innermost page at a place of the window.
+# The number that the window has for the frame of another website with this number in its engine, or 0.
+fn key_of(leaf: Leaf, frame: int) -> int
+  if contains(leaf.fars, frame)
+    return leaf.fars[frame].key
+  return 0
+
+# The innermost page at a place of the window. `leaf.hit` says which frame of another website is there, or 0.
 fn page_at(leaf: Leaf, e: script.Engine, x: number, y: number) -> int
   let at = 0
   let left = x
   let top = y
+  leaf.hit = 0
   while true
     let p = e.pages[at]
     if length(p.inner) == 0 or length(p.plans) == 0
@@ -99,14 +108,20 @@ fn page_at(leaf: Leaf, e: script.Engine, x: number, y: number) -> int
     if not contains(p.inner, node)
       return at
     let next = p.inner[node]
+    let key = 0
     if not contains(leaf.panes, next) or not script.has_page(e, next)
-      return at
-    if not leaf.panes[next].is_placed
+      key = key_of(leaf, e.pages[next].frame)
+      if key == 0
+        return at
+    else if not leaf.panes[next].is_placed
       return at
     let place = nonion.current_extent(p.documents[0], p.looks[0], p.plans[0], node)
     left -= place.left + place.line_left
     top -= place.top + place.line_top - p.documents[0].top
     if left < 0.0 or top < 0.0 or left >= place.inner_w or top >= place.inner_h
+      return at
+    if key > 0
+      leaf.hit = key
       return at
     at = next
   return at
@@ -115,7 +130,7 @@ fn page_at(leaf: Leaf, e: script.Engine, x: number, y: number) -> int
 fn scroll_frame(leaf: Leaf, e: script.Engine, page: int, down: number) -> bool
   let p = e.pages[page]
   let document = p.documents[0]
-  if length(p.plans) == 0 or not may_scroll(e, p)
+  if length(p.plans) == 0 or not may_scroll(leaf, e, p)
     return false
   let to = clamp(document.top + down, 0.0, max(p.plans[0].height - p.looks[0].height, 0.0))
   if to == document.top
@@ -158,7 +173,7 @@ fn share_store(e: script.Engine, from: int, want: script.Want)
       else if contains(p.session_store, want.address)
         remove(p.session_store, want.address)
 
-# Asks for the page of a frame. The window only gives it to us when it's from the same website.
+# Asks for the page of a frame. The window only gives it to us when it's from the same website, and begins a process for any other.
 fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: script.Want)
   let old: [int] = []
   for number, one in leaf.frame_loads
@@ -167,22 +182,173 @@ fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: scri
   for number in old
     remove(leaf.frame_loads, number)
     tell(inside, Tell.unloads, whole(number))
-  let p = e.pages[page]
-  if p.parent >= 0
-    let around = e.pages[p.parent].documents[0]
-    if nonion.has_attribute(around, p.frame_node, "sandbox")
-      let may = split(lower(nonion.attribute(around, p.frame_node, "sandbox")))
-      if not contains(may, "allow-scripts") or not contains(may, "allow-same-origin")
-        # Such a page has to be kept apart, and that can't be done yet.
-        no_frame(e, want.number, want.by)
-        return
-  inside.panes += 1
-  let number = inside.panes * numbers_of_pane
-  leaf.frame_loads[number] = FrameLoad(frame=want.number, turn=want.by, address=copy(want.address))
   let method = "GET"
   if want.method != ""
     method = want.method
+  inside.panes += 1
+  let number = inside.panes * numbers_of_pane
+  let words_of = want.words
+  let depth = 0
+  let still = false
+  let boxed = false
+  let size = ""
+  let at = page
+  for i in 0..length(e.pages)
+    let q = e.pages[i]
+    if q.in_use and q.frame == want.number and q.parent >= 0
+      # The page that has it says what holds for it.
+      at = q.parent
+      still = lower(nonion.attribute(e.pages[at].documents[0], q.frame_node, "scrolling")) == "no"
+      boxed = q.is_sandboxed
+      if length(q.looks) > 0
+        size = far(q.looks[0].width) + far(q.looks[0].height)
+  while e.pages[at].parent >= 0
+    at = e.pages[at].parent
+    depth += 1
+  let about = whole(number) + whole(depth) + whole(yes(still)) + whole(yes(want.is_alone)) + whole(yes(boxed)) + words(words_of) + words(without_zeros(want.window)) + words(want.base)
+  let one = FrameLoad(frame=want.number, turn=want.by, address=copy(want.address))
+  one.want = copy(want)
+  let start = lower(slice(want.address, 0, min(length(want.address), 5)))
+  if before_sign(want.address) == "about:srcdoc" or start == "data:"
+    # It's here already, but it counts as no website, so this process must not have it.
+    let source = want.body
+    let address = "about:srcdoc"
+    if start == "data:"
+      address = "data:,"
+      source = page_in_data(want.address)
+    leaf.frame_loads[number] = one
+    tell(inside, Tell.frame, about + whole(1) + words(address) + words(without_zeros(source)))
+    if size != ""
+      tell(inside, Tell.framed, whole(number) + size)
+    frame_is_far(inside, leaf, e, number)
+    return
+  leaf.frame_loads[number] = one
+  tell(inside, Tell.frame, about + whole(0) + words("") + words(""))
+  if size != ""
+    tell(inside, Tell.framed, whole(number) + size)
   tell(inside, Tell.loads, whole(number) + words("frame") + words(method) + words(want.address) + list_words(want.headers) + words(without_zeros(want.body)) + whole(1) + words("follow"))
+
+# The page that an address with `data:` has in it, for a frame. Only pages and plain words count.
+fn page_in_data(address: text) -> text
+  let kind = lower(slice(address, 5, max(find(address, ","), 5)))
+  let source = nonion.data_of(address)
+  if not are_letters(source)
+    return ""
+  if starts_with(kind, "text/html")
+    return source
+  if kind == "" or starts_with(kind, "text/plain") or starts_with(kind, ";")
+    return "<!doctype html><pre>" + replace(replace(source, "&", "&amp;"), "<", "&lt;") + "</pre>"
+  if starts_with(kind, "image/")
+    return "<!doctype html><body style='margin:0'><img src='" + replace(address, "'", "%27") + "'>"
+  return ""
+
+# A frame gets a page that only the window has. This side keeps its number, and never hears what became of it but that it's there.
+fn frame_is_far(inside: Inside, leaf: Leaf, e: script.Engine, number: int)
+  let one = copy(leaf.frame_loads[number])
+  remove(leaf.frame_loads, number)
+  drop_far(inside, leaf, one.frame)
+  let there = FarFrame(key=number, turn=one.turn)
+  there.want = copy(one.want)
+  leaf.fars[one.frame] = there
+  script.frame_elsewhere(e, one.frame, one.turn)
+  leaf.changed = true
+  leaf.more = true
+
+fn drop_far(inside: Inside, leaf: Leaf, frame: int)
+  if not contains(leaf.fars, frame)
+    return
+  let key = leaf.fars[frame].key
+  tell(inside, Tell.unframed, whole(key))
+  remove(leaf.fars, frame)
+  if leaf.far_over == key
+    leaf.far_over = 0
+  if leaf.far_held == key
+    leaf.far_held = 0
+  if leaf.far_keys == key
+    leaf.far_keys = 0
+  leaf.changed = true
+
+# The window says that such a page is there.
+fn far_is_there(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let key = next_whole(t)
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  for frame, one in leaf.fars
+    if one.key == key and not one.is_there
+      one.is_there = true
+      script.frame_loaded(e, frame, one.turn)
+      leaf.more = true
+
+# A message from a page in another process.
+fn take_posted(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let key = next_whole(t)
+  let first = next_yes(t)
+  let origin = next_words(t)
+  let body = next_words(t)
+  if t.bad or not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  let from = -1
+  let to = 0
+  if key > 0
+    from = 0
+    for frame, one in leaf.fars
+      if one.key == key
+        from = frame
+    if from == 0
+      return
+    if not first
+      for i in 0..length(e.pages)
+        if e.pages[i].in_use and e.pages[i].frame == from and e.pages[i].parent >= 0
+          to = e.pages[i].parent
+  if not script.has_page(e, to)
+    return
+  script.enter_page(e, to)
+  script.got_message(e, from, origin, body)
+  script.enter_page(e, 0)
+  leaf.more = true
+
+# Tells the window how large the frames of other websites are.
+fn report_fars(inside: Inside, leaf: Leaf, e: script.Engine)
+  if length(leaf.fars) == 0
+    return
+  for i in 0..length(e.pages)
+    let q = e.pages[i]
+    if not q.in_use or not q.is_elsewhere or q.parent < 0 or not contains(leaf.fars, q.frame)
+      continue
+    let around = e.pages[q.parent]
+    if length(around.plans) == 0 or around.documents[0].stale > 0
+      continue
+    let place = nonion.current_extent(around.documents[0], around.looks[0], around.plans[0], q.frame_node)
+    let one = leaf.fars[q.frame]
+    if one.w != place.inner_w or one.h != place.inner_h
+      one.w = place.inner_w
+      one.h = place.inner_h
+      tell(inside, Tell.framed, whole(one.key) + far(one.w) + far(one.h))
+
+# A page that comes back asks for them again, because the window ended them when it was left.
+fn ask_fars_again(inside: Inside, leaf: Leaf, e: script.Engine)
+  let wants: [script.Want] = []
+  for frame, one in leaf.fars
+    let want = one.want
+    if want
+      push(wants, copy(want))
+  leaf.fars = {}
+  leaf.far_over = 0
+  leaf.far_held = 0
+  leaf.far_keys = 0
+  for want in wants
+    if want.method == "" or want.method == "GET"
+      ask_frame(inside, leaf, e, 0, want)
 
 fn no_frame(e: script.Engine, frame: int, turn: int)
   script.frame_elsewhere(e, frame, turn)
@@ -190,11 +356,12 @@ fn no_frame(e: script.Engine, frame: int, turn: int)
 
 fn take_frame(inside: Inside, leaf: Leaf, e: script.Engine, number: int, there: bool, t: Talk)
   let one = copy(leaf.frame_loads[number])
-  remove(leaf.frame_loads, number)
   leaf.more = true
   if not there
-    no_frame(e, one.frame, one.turn)
+    frame_is_far(inside, leaf, e, number)
     return
+  remove(leaf.frame_loads, number)
+  drop_far(inside, leaf, one.frame)
   next_whole(t)
   next_words(t)
   let address = next_words(t)

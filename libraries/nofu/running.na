@@ -34,6 +34,15 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   let leaf = Leaf(aims=next_yes(t), begun=clock())
   let document = nonion.begin_reading(next_words(t))
   document.address = address
+  let around = script.PagesAround(depth=next_whole(t))
+  leaf.is_framed = around.depth > 0
+  if leaf.is_framed
+    around.name = with_zeros(next_words(t))
+    around.origins = next_list(t)
+    around.is_sandboxed = next_yes(t)
+    around.sandbox = next_words(t)
+    document.base_from = next_words(t)
+    leaf.still = next_yes(t)
   give_shelf(inside, document)
   let engine = script.new_engine()
   engine.most_time = most_time
@@ -44,7 +53,10 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   engine.zone_name = next_words(t)
   let looks = nonion.new_looks(max(inside.width, 1.0), max(inside.height, 1.0))
   looks.dots = inside.scale
-  script.begin_page(engine, document, looks)
+  if leaf.is_framed
+    script.begin_page_in_frame(engine, document, looks, around)
+  else
+    script.begin_page(engine, document, looks)
   script.give_chance(engine, from_bytes(chance))
   let p = engine.pages[0]
   p.agent = next_words(t)
@@ -201,7 +213,18 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
     script.Wants.picture
       want_picture(inside, pane, e, want.address, want.words)
     script.Wants.frame
-      ask_frame(inside, leaf, e, pane.page, want)
+      if want.number > 0
+        ask_frame(inside, leaf, e, pane.page, want)
+      else if want.number < 0
+        tell(inside, Tell.leads, whole(want.number) + words(want.address))
+      else if want.method == "POST"
+        let type = "application/x-www-form-urlencoded"
+        for i in 0..length(want.headers) // 2
+          if lower(want.headers[i * 2]) == "content-type"
+            type = want.headers[i * 2 + 1]
+        tell(inside, Tell.sends, words(want.address) + words(type) + words(want.body))
+      else
+        tell(inside, Tell.goes, words(want.address) + whole(0))
     script.Wants.open
       tell(inside, Tell.goes, words(want.address) + whole(yes(want.replaces)))
     script.Wants.address
@@ -227,9 +250,13 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
       if is_first
         tell(inside, Tell.done, "")
     script.Wants.message
-      return
+      let to = want.number
+      if to > 0
+        to = key_of(leaf, want.number)
+      if to != 0
+        tell(inside, Tell.posts, whole(to) + words(want.address) + words(want.body))
     script.Wants.frame_gone
-      return
+      drop_far(inside, leaf, want.number)
     script.Wants.print
       return
 
@@ -282,7 +309,8 @@ fn come_back(inside: Inside, leaf: Leaf)
   let frames = take leaf.frame_loads
   leaf.frame_loads = {}
   for number, one in frames
-    no_frame(e, one.frame, one.turn)
+    if one.want
+      ask_frame(inside, leaf, e, 0, one.want)
   for i, pane in leaf.panes
     script.enter_page(e, i)
     let loads = take pane.loads
@@ -298,6 +326,7 @@ fn come_back(inside: Inside, leaf: Leaf)
     for which, address in waited
       want_picture(inside, pane, e, address, address)
   script.enter_page(e, 0)
+  ask_fars_again(inside, leaf, e)
   leaf.more = true
 
 # A picture that a script or an `img` waits for, by the address that the page has for it and the one where it is.

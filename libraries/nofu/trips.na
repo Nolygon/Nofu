@@ -4,9 +4,11 @@ use noice
 use nofu
 use nonion
 use internet
+use far
 use own
 use pictures
 use safe
+use saving
 use talk
 
 # A load for a script: the number of the page, the one that the script has for it, and the one of `fetch`. `kind` says what it is for, as
@@ -49,8 +51,9 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
     t.bad = true
     return
   # Pages of other websites don't belong into the process of this one.
-  if trip.kind == "frame" and (is_other(stop.address, address) or not contains(["GET", "POST"], method))
+  if trip.kind == "frame" and not may_frame(own, stop, trip.number, address, method)
     lost(own, trip.page, trip.number)
+    frame_is_there(own, trip.number)
     return
   if is_file_address(address)
     file_trip(own, stop, trip, address)
@@ -66,7 +69,7 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
     lost(own, trip.page, trip.number)
     return
   trip.address = address
-  trip.other = is_other(stop.address, address)
+  trip.other = is_other(whose(stop), address)
   let clean = clean_headers(headers)
   let asks = fetch.Request(opens=false, method=method, body=body, headers=copy(clean), redirects=redirects)
   let wanted: {text: text} = {}
@@ -77,8 +80,10 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
   if trip.cookies
     # What a page sends to its own website with cookies doesn't take those of the next one along.
     asks.cookies = "all"
-    if not trip.other
+    if not trip.other or trip.kind == "frame"
       asks.cookies = "first"
+  if trip.kind == "frame" and not is_same_owner(own, stop, address)
+    asks.cookies = "none"
   if method == "OPTIONS" and contains(wanted, "access-control-request-method")
     # A question that browsers ask by themselves. It says what would come and nothing else.
     trip.asks_first = true
@@ -100,6 +105,8 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
   trip.id = begin_part_with(web, stop, address, asks)
   if trip.id == 0
     lost(own, trip.page, trip.number)
+    if trip.kind == "frame"
+      frame_is_there(own, trip.number)
     return
   push(own.trips, trip)
 
@@ -157,35 +164,69 @@ fn take_trips(web: Web, own: Own)
     let stop = stop_of_page(own, trip.page)
     let load = fetch.look(net, trip.id)
     if stop and load
-      say_to(own, Ask.loaded, answer_for(own, stop, trip, load))
       any = true
+      if trip.kind == "frame"
+        let number = trip.number
+        take_frame_load(own, stop, number, load)
+      else
+        say_to(own, Ask.loaded, answer_for(own, stop, trip, load))
     fetch.stop(net, trip.id)
     remove(own.trips, i)
   if any and own.at >= 0
     tell_cookies(web, own, own.stops[own.at])
+
+# Whether a page may ask for this in a frame. Which process it comes into is decided once it's there.
+fn may_frame(own: Own, stop: Stop, key: int, address: text, method: text) -> bool
+  if not contains(own.frames, key) or not is_web(address) or not contains(["GET", "POST"], method)
+    return false
+  let far = own.frames[key]
+  if far.which != stop.number or far.ended or far.asked
+    return false
+  far.asked = true
+  return is_for_page(far, stop, fetch.Load(address=address)) or has_room(own, far)
+
+# Whether a page at this address would be of the website in the address bar, in a frame of this page.
+fn is_same_owner(own: Own, stop: Stop, address: text) -> bool
+  let top = own.top_owner
+  if own.depth == 0
+    top = fetch.owner_of(stop.address)
+  return not stop.bare and not stop.alone and is_web(stop.address) and fetch.owner_of(address) == top
+
+# The page for a frame is there. One of the same website goes to the page that asked, and any other into a process of its own.
+fn take_frame_load(own: Own, stop: Stop, key: int, load: fetch.Load)
+  let head = whole(stop.number) + whole(key)
+  if not contains(own.frames, key)
+    say_to(own, Ask.loaded, head + whole(0))
+    return
+  let answer = Answer(problem="It's too large.")
+  if length(load.body) <= most_answer
+    answer = page_from(load)
+  let good = answer.problem == "" and are_letters(answer.source) and lets_frame(load, origins_around(own, stop)) and not is_file(load)
+  if good and is_for_page(own.frames[key], stop, load)
+    own.frames[key].ended = true
+    say_to(own, Ask.loaded, head + whole(1) + whole(load.status) + words("") + words(load.address) + whole(0) + words(without_zeros(answer.source)))
+    return
+  say_to(own, Ask.loaded, head + whole(0))
+  if good
+    push(own.fresh, Fresh(key=key, address=copy(load.address), answer=answer))
+  else
+    frame_is_there(own, key)
 
 # What a script gets to see of an answer.
 fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
   let head = whole(trip.page) + whole(trip.number)
   if load.problem != "" or length(load.body) > most_answer
     return head + whole(0)
-  let other = trip.other or load.crossed or is_other(stop.address, load.address)
-  if trip.kind == "frame"
-    if other or not lets_frame(load, stop.address)
-      return head + whole(0)
-    let page = page_from(load)
-    if page.problem != "" or not are_letters(page.source)
-      return head + whole(0)
-    return head + whole(1) + whole(load.status) + words("") + words(load.address) + whole(0) + words(without_zeros(page.source))
+  let other = trip.other or load.crossed or is_other(whose(stop), load.address)
   let about = head + whole(1) + whole(load.status) + words(clean_letters(load.words)) + words(load.address)
   if trip.asks_first
-    if lets_read(load, stop.address, false) and load.status >= 200 and load.status < 300
+    if lets_read(load, whose(stop), false) and load.status >= 200 and load.status < 300
       note_grant(own, trip, load)
     return about + list_words(shown_headers(load, true, false)) + words("")
   if trip.kind == "nothing"
     return head + whole(1) + whole(204) + words("") + words(trip.address) + whole(0) + words("")
   if other
-    let good = lets_read(load, stop.address, trip.cookies)
+    let good = lets_read(load, whose(stop), trip.cookies)
     if trip.kind == "script" and not good and not may_be_script(load)
       return head + whole(0)
     if trip.kind != "script" and not good
@@ -225,14 +266,14 @@ fn cookie_words(all: [text]) -> text
 # Tells the page when the website changed its cookies.
 fn tell_cookies(web: Web, own: Own, stop: Stop)
   let now = cookie_words(cookies_at(web, stop.address))
-  if now == own.cookies or stop.number == 0
+  if now == own.cookies or stop.number == 0 or stop.bare
     return
   own.cookies = now
   say_to(own, Ask.cookies, whole(stop.number) + now)
 
 fn keep_cookie_of(web: Web, own: Own, stop: Stop, what: text)
   let net = web.internet
-  if not net or not is_web(stop.address)
+  if not net or not is_web(stop.address) or stop.bare
     return
   fetch.keep_page_cookie(net, stop.address, what)
   # The page knows it already.
@@ -242,6 +283,12 @@ fn keep_cookie_of(web: Web, own: Own, stop: Stop, what: text)
 
 fn store_of(web: Web, own: Own, stays: bool) -> Store
   let site = own.site
+  if stays and own.bare
+    # What a frame of another website keeps goes with the frame.
+    site += " stays"
+    if not contains(own.stores, site)
+      own.stores[site] = Store(most=most_store)
+    return own.stores[site]
   # A page without an address of its own keeps nothing.
   if stays and (starts_with(site, "http") or site == "file:")
     if not contains(web.stores, site)
@@ -360,8 +407,9 @@ fn save_stores(web: Web, now: bool)
 fn is_open(web: Web, site: text) -> bool
   for page in web.pages
     let own = page.own
-    if own and own.site == site
-      return true
+    if own
+      if is_open_in(own, site)
+        return true
   return false
 
 fn forget_stores(web: Web)

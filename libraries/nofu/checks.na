@@ -1,5 +1,7 @@
 # What a page's process may reach once it belongs to a stranger: `noira test libraries/nofu/checks.na`. Each test plays such a process.
 use apart
+use drawing
+use far
 use fetch
 use inside
 use noice
@@ -228,7 +230,35 @@ fn test_loads_of_scripts()
   expect(hears(near, window, load_words(8, "fetch", "GET", folder + "a.js", [], false, "follow")) == no_load(8))
   expect(hears(near, window, load_words(8, "script", "GET", folder + "secret.txt", [], false, "follow")) == no_load(8))
 
-# A page of another website never comes into this process, and one that doesn't want to be in a frame neither.
+# The words with which a page asks for a frame. `depth` and the rest are plain.
+fn frame_words(key: int, alone: bool, sandbox: text, base: text, source: text) -> text
+  let address = ""
+  if source != ""
+    address = "about:srcdoc"
+  return whole(int(Tell.frame)) + whole(1) + whole(key) + whole(0) + whole(0) + whole(yes(alone)) + whole(yes(sandbox != "")) + words(sandbox) + words("") + words(base) + whole(yes(source != "")) + words(address) + words(source)
+
+# A website's answer to a page that asked for it in the frame with this number, and what the page hears of it.
+fn frame_answer(web: Web, window: noice.Window, key: int, address: text, said: [text]) -> text
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    return "nothing there"
+  own.sends = []
+  let load = fetch.Load(status=200, words="OK", address=address, type="text/html", body=bytes_from("secret"), said=copy(said))
+  let stop = copy(own.stops[own.at])
+  take_frame_load(own, stop, key, load)
+  let out = join(own.sends, "\n")
+  own.room = most_frames - count_frames(own)
+  hear_frames(web, window, page, own)
+  return out
+
+fn pages_in(own: Own?, key: int) -> int
+  if own
+    if contains(own.frames, key)
+      return length(own.frames[key].pages)
+  return -1
+
+# A page of another website never comes into this process, and one that doesn't want to be in a frame comes nowhere.
 fn test_pages_for_frames()
   let window = noice.Window()
   let web = from_web(window, "https://one.example/")
@@ -236,22 +266,171 @@ fn test_pages_for_frames()
   if not own
     expect(false)
     return
-  for address in ["https://two.example/", "http://one.example/", "https://one.example:8443/", "https://one.example.two.example/", put_secret() + "secret.txt"]
-    expect(hears(web, window, load_words(3, "frame", "GET", address, [], true, "follow")) == no_load(3))
+  # Nobody has heard of this frame.
+  expect(hears(web, window, load_words(3, "frame", "GET", "https://one.example/", [], true, "follow")) == no_load(3))
+  let key = 10
+  for address in ["http://one.example/", "http://two.example/", put_secret() + "secret.txt", "about:blank"]
+    key += 1
+    own.room = 5
+    expect(hears(web, window, frame_words(key, false, "", "", "")) == "")
+    expect(starts_with(hears(web, window, load_words(key, "frame", "GET", address, [], true, "follow")), no_load(key)))
   expect(length(own.trips) == 0)
-  let stop = own.stops[own.at]
-  let trip = Trip(page=1, number=2, kind="frame", address="https://one.example/a")
-  let load = fetch.Load(status=200, words="OK", address="https://one.example/a", type="text/html", body=bytes_from("secret"))
-  expect(contains(answer_for(own, stop, trip, load), "secret"))
-  for said in [["x-frame-options", "DENY"], ["content-security-policy", "default-src *; frame-ancestors 'none'"], ["content-security-policy", "frame-ancestors https://two.example"]]
-    load.said = copy(said)
-    expect(answer_for(own, stop, trip, load) == whole(1) + whole(2) + whole(0))
-  for said in [["x-frame-options", "SAMEORIGIN"], ["content-security-policy", "frame-ancestors 'self'"], ["content-security-policy", "frame-ancestors https://*.example"]]
-    load.said = copy(said)
-    expect(contains(answer_for(own, stop, trip, load), "secret"))
-  load.said = []
-  load.address = "https://two.example/a"
-  expect(answer_for(own, stop, trip, load) == whole(1) + whole(2) + whole(0))
+  key = 20
+  hears(web, window, frame_words(key, false, "", "", ""))
+  expect(contains(frame_answer(web, window, key, "https://one.example/a", []), "secret") and pages_in(web.pages[0].own, key) < 1)
+  # The page hears the same of a page from elsewhere and of one that says no.
+  for said in [["x-frame-options", "DENY"], ["x-frame-options", "SAMEORIGIN"], ["content-security-policy", "frame-ancestors 'self'"], ["content-security-policy", "default-src *; frame-ancestors 'none'"], ["content-security-policy", "frame-ancestors https://three.example"]]
+    key += 1
+    hears(web, window, frame_words(key, false, "", "", ""))
+    expect(starts_with(frame_answer(web, window, key, "https://two.example/a", copy(said)), no_load(key)))
+    expect(pages_in(web.pages[0].own, key) == 0)
+  for said in [["x-other", "a"], ["content-security-policy", "frame-ancestors one.example:443"], ["content-security-policy", "frame-ancestors https://*.example"]]
+    key += 1
+    hears(web, window, frame_words(key, false, "", "", ""))
+    expect(frame_answer(web, window, key, "https://two.example/a", copy(said)) == no_load(key))
+    expect(pages_in(web.pages[0].own, key) == 1)
+  # One that counts as no website gets a process of its own even for the same address.
+  key += 1
+  hears(web, window, frame_words(key, true, "allow-scripts", "", ""))
+  expect(frame_answer(web, window, key, "https://one.example/a", []) == no_load(key) and pages_in(web.pages[0].own, key) == 1)
+  let plain = fetch.Load(address="https://two.example/", said=["content-security-policy", "frame-ancestors one.example"])
+  expect(lets_frame(plain, ["https://one.example"]) and not lets_frame(plain, ["http://one.example"]) and not lets_frame(plain, ["https://one.example", "null"]))
+
+# A page with a frame of another website, which has the number 7.
+fn with_frame(window: noice.Window) -> Web
+  let web = from_web(window, "https://one.example/")
+  hears(web, window, frame_words(7, false, "", "https://evil.example/", ""))
+  frame_answer(web, window, 7, "https://two.example/", ["x-other", "a"])
+  return web
+
+fn in_frame(web: Web) -> Own?
+  let own = web.pages[0].own
+  if own
+    if contains(own.frames, 7)
+      if length(own.frames[7].pages) > 0
+        return own.frames[7].pages[0].own
+  return none
+
+# What the window says to the frame after this message from it.
+fn frame_hears(web: Web, window: noice.Window, message: text) -> text
+  let own = web.pages[0].own
+  let fonts = web.fonts
+  if not own or not fonts
+    return "nothing there"
+  let child = own.frames[7].pages[0]
+  let its = child.own
+  if not its
+    return "nothing there"
+  its.sends = []
+  if not hear_page(web, window, fonts, child, its, message)
+    return "refused"
+  return join(its.sends, "\n")
+
+# The page can't say where the scripts of another website come from, and gets one page for each frame.
+fn test_frames_belong_to_their_website()
+  let window = noice.Window()
+  let web = with_frame(window)
+  frame_answer(web, window, 7, "https://three.example/", ["x-other", "a"])
+  expect(pages_in(web.pages[0].own, 7) == 1)
+  let its = in_frame(web)
+  if its
+    expect(its.stops[0].address == "https://two.example/" and its.bare and not contains(about_pages_around(its, "https://two.example/"), "evil"))
+    # What it stores is gone with it.
+    change_store(web, its, true, "name", true, "value")
+    expect(contains(store_words(web, its, true), "value") and not contains(web.stores, "https://two.example"))
+  else
+    expect(false)
+
+fn test_only_one_load_for_a_frame()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  if own
+    own.room = 5
+  hears(web, window, frame_words(7, false, "", "", ""))
+  expect(hears(web, window, load_words(7, "frame", "GET", "https://two.example/", [], true, "follow")) == "")
+  expect(starts_with(hears(web, window, load_words(7, "frame", "GET", "https://three.example/", [], true, "follow")), no_load(7)))
+
+fn test_messages_between_pages()
+  let window = noice.Window()
+  let web = with_frame(window)
+  let start = in_frame(web)
+  if start
+    start.sends = []
+  let letters = whole(int(Tell.posts)) + whole(1) + whole(7)
+  hears(web, window, letters + words("https://three.example") + words("wrong"))
+  hears(web, window, letters + words("https://two.example") + words("right"))
+  let got = ""
+  let its = in_frame(web)
+  if its
+    got = join(its.sends, "")
+  expect(not contains(got, "wrong") and contains(got, words("https://one.example") + words("right")))
+  # The other way, the window says where it's from.
+  frame_hears(web, window, whole(int(Tell.posts)) + whole(1) + whole(-1) + words("*") + words("up"))
+  let page = web.pages[0]
+  let own = page.own
+  if own
+    own.sends = []
+    hear_frames(web, window, page, own)
+  let after = web.pages[0].own
+  if after
+    expect(contains(join(after.sends, ""), whole(7) + whole(0) + words("https://two.example") + words("up")))
+
+# Without a click, a frame can't lead the page somewhere else, open tabs, scroll the page around it or take its keys.
+fn test_frames_need_a_click()
+  let window = noice.Window()
+  let web = with_frame(window)
+  for one in [whole(int(Tell.leads)) + whole(1) + whole(-2) + words("https://evil.example/"), whole(int(Tell.opens)) + whole(1) + words("https://evil.example/") + words("_blank"), whole(int(Tell.back)) + whole(1) + far(500.0), whole(int(Tell.unused)) + whole(1) + words("PageDown") + whole(0)]
+    expect(frame_hears(web, window, one) == "")
+  let page = web.pages[0]
+  let own = page.own
+  if own
+    hear_frames(web, window, page, own)
+  let after = web.pages[0].own
+  if after
+    expect(web.pages[0].wanted == "" and length(web.pages[0].wants) == 0 and after.turned == 0.0 and after.stops[0].offset <= 0.0)
+
+# What went to the frame since the last time.
+fn sent_to_frame(own: Own) -> [text]
+  let its = own.frames[7].pages[0].own
+  if not its
+    return []
+  let out = take its.sends
+  its.sends = []
+  return out
+
+# A click that the window didn't see doesn't count, and one that it saw counts once.
+fn test_clicks_in_frames()
+  let window = noice.Window()
+  let web = with_frame(window)
+  let own = web.pages[0].own
+  if not own
+    expect(false)
+    return
+  own.shown = Shown(number=1, height=1000.0, width=500.0, drawings=[nonion.Drawing(kind=nonion.Draw.picture, which=-7, left=10.0, top=20.0, w=100.0, h=50.0)])
+  sent_to_frame(own)
+  pass_event(own, 1, 7)
+  expect(length(sent_to_frame(own)) == 0)
+  say_event(own, int(Ask.pressed), 15.0, 25.0, 0.0, whole(1) + whole(0) + whole(0))
+  pass_event(own, own.last_event, 7)
+  pass_event(own, own.last_event, 7)
+  let got = sent_to_frame(own)
+  expect(length(got) == 1 and own.keys_at == 7)
+  expect(starts_with(got[0], whole(int(Ask.pressed)) + far(5.0) + far(5.0)))
+  say_event(own, int(Ask.pressed), 200.0, 25.0, 0.0, whole(1) + whole(0) + whole(0))
+  pass_event(own, own.last_event, 7)
+  expect(length(sent_to_frame(own)) == 0)
+
+fn test_frames_end_with_their_page()
+  let window = noice.Window()
+  let web = with_frame(window)
+  expect(pages_in(web.pages[0].own, 7) == 1)
+  let page = web.pages[0]
+  let own = page.own
+  if own
+    come_in(web, window, page, own, "https://one.example/two", Answer())
+    hear_frames(web, window, page, own)
+  expect(pages_in(web.pages[0].own, 7) == -1)
 
 fn test_headers_of_scripts()
   expect(clean_headers(["Cookie", "a=b", "Host", "x", "Origin", "https://two.example", "Sec-Fetch-Site", "none", "Referer", "x", "X-Good", "a\r\nCookie: b", "bad name", "x"]) == ["x-good", "a  Cookie: b"])

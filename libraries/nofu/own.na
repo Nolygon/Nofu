@@ -10,6 +10,7 @@ use script
 use fetch
 use apart
 use drawing
+use far
 use fonts
 use inside
 use internet
@@ -22,8 +23,9 @@ use webfonts
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`. A page can have several of these in a row, and `step` counts them.
 # `back` is how far it was scrolled before it had to load again, or 0. `from` and `public` are those of `Own` at the time, so that nobody
-# goes on for the person later what a website began.
-record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false
+# goes on for the person later what a website began. `alone` is for a page in a frame that counts as no website, and `bare` for one that
+# gets no cookies, because the address bar has another website. With `secure`, a page around it came over https.
+record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false alone=false bare=false secure=false
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
@@ -127,6 +129,43 @@ record Own
   asks_keys=false
   # Whether something came that the program hasn't seen.
   news=false
+  # The frames of other websites in this page, by the number that the page has for them, how many more processes there can be for them, the
+  # frame that has the keys and the one under the mouse, and what the person did last.
+  frames:{int: Far}
+  fresh:[Fresh]
+  room=0
+  keys_at=0
+  over_at=0
+  events:[Event]
+  last_event=0
+  # The rest is for a page that is such a frame itself: how many pages are around it, their origins from the inside out, and what `Far` has.
+  depth=0
+  origins:[text]
+  frame_name=""
+  is_sandboxed=false
+  sandbox=""
+  base=""
+  still=false
+  alone=false
+  # Whose website the address bar has, whether the page around is without cookies already, and whether one around came over https.
+  top_owner=""
+  around_bare=false
+  bare=false
+  secure=false
+  box_w=300.0
+  box_h=150.0
+  # What it wants from the pages around it, the keys that it has no use for, and whether the person waits for it.
+  ups:[Up]
+  unused:[text]
+  hurries=false
+  # How far the person turned the wheel over it, and how many keys they pressed in it, that it may still hand on.
+  owed_turns=0.0
+  owed_keys=0
+  # How many bytes those wishes and the messages from other pages have.
+  ups_size=0
+  unread=0
+  # How strong it's drawn.
+  fades=1.0
 
 # The most style sheets that a page gets at once.
 const most_sheets = 200
@@ -245,47 +284,54 @@ fn hear_own(web: Web, window: noice.Window)
   save_stores(web, false)
   for page in web.pages
     let own = page.own
-    if not own
-      continue
-    if not page.placed
-      page.shown = false
-    if own.seen != page.shown and (own.link or own.inside)
-      own.seen = page.shown
-      say_to(own, Ask.seen, whole(yes(own.seen)))
-    page.placed = false
-    exchange(web, window, page, own)
-    watch(page, own)
-    if own.ends
-      own.ends = false
-      own.ends_load = true
-      end_parts(web, own, true)
-      end_ways(web, own)
-    if own.ends_parts
-      own.ends_parts = false
-      end_parts(web, own, false)
-      end_ways(web, own)
-    if own.ends_load
-      own.ends_load = false
-      end_page_load(web, own)
-    for id in own.ended
-      end_load(web, id)
-    own.ended = []
-    free_pictures(window, own.gone)
-    own.gone = []
-    if window.was_reset
-      # The graphics card forgot them.
-      drop_pictures(own, -1)
-    take_loads(web, window, page, own)
-    take_ways(web, own)
-    take_trips(web, own)
-    take_icon_file(web, own)
-    if own.going
-      own.going = false
-      let address = page.wanted
-      page.wanted = ""
-      open_own(web, window, page, own, address)
-    exchange(web, window, page, own)
-    own.news = false
+    if own
+      own.room = most_frames - count_frames(own)
+      hear_side(web, window, page, own)
+
+# The same for one page, and for the frames in it.
+fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
+  if not page.placed
+    page.shown = false
+  else if own.depth > 0
+    page.shown = true
+  if own.seen != page.shown and (own.link or own.inside)
+    own.seen = page.shown
+    say_to(own, Ask.seen, whole(yes(own.seen)))
+  page.placed = false
+  exchange(web, window, page, own)
+  watch(page, own)
+  if own.ends
+    own.ends = false
+    own.ends_load = true
+    end_parts(web, own, true)
+    end_ways(web, own)
+  if own.ends_parts
+    own.ends_parts = false
+    end_parts(web, own, false)
+    end_ways(web, own)
+  if own.ends_load
+    own.ends_load = false
+    end_page_load(web, own)
+  for id in own.ended
+    end_load(web, id)
+  own.ended = []
+  free_pictures(window, own.gone)
+  own.gone = []
+  if window.was_reset
+    # The graphics card forgot them.
+    drop_pictures(own, -1)
+  take_loads(web, window, page, own)
+  take_ways(web, own)
+  take_trips(web, own)
+  take_icon_file(web, own)
+  if own.going
+    own.going = false
+    let address = page.wanted
+    page.wanted = ""
+    open_own(web, window, page, own, address)
+  exchange(web, window, page, own)
+  own.news = false
+  hear_frames(web, window, page, own)
 
 # Sends what there is, and does what the other side says, until there is nothing more from it right now.
 fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
@@ -346,6 +392,10 @@ fn lose(page: Page, own: Own, why: text)
     for id in sheets.ids
       push(own.ended, id)
   own.grants = []
+  own.events = []
+  own.ups = []
+  own.ups_size = 0
+  own.unread = 0
   # A click on the page of before says nothing about the next one.
   own.wished = 0
   if own.icon
@@ -389,7 +439,7 @@ fn watch(page: Page, own: Own)
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public)
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public, alone=now.alone, bare=now.bare, secure=now.secure)
   leave_later(own)
   push(own.stops, next)
   own.at += 1
@@ -431,6 +481,9 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
     page.loading = false
     warn(own, "A website can't open this address.", -1.0, -1.0)
     return
+  if own.depth > 0 and own.secure and is_web(address) and not starts_with(lower(address), "https:")
+    page.loading = false
+    return
   if own.slow
     # It would never hear of the new page.
     lose(page, own, "")
@@ -459,12 +512,19 @@ fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
     if own.link
       page.process = own.link.number
   if not own.link
+    if own.depth > 0 and web.apart
+      # A frame of another website never runs in the program itself.
+      page.problem = "There is no process for this part of the page."
+      return
     own.inside = Inside()
+  if own.depth > 0
+    say_to(own, Ask.focus, whole(yes(own.focus)))
   first_letters(web, own)
 
 # Shows a page that is there now.
 fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, answer: Answer)
   let site = site_of(address, answer.near)
+  own.bare = is_bare(own, address)
   if own.site != site
     # Whoever got hold of the process with a page of one website must not get the pages of another.
     if own.site != ""
@@ -474,7 +534,13 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
   begin_side(web, window, page, own)
   if own.width == 0.0
     # Scripts want to know how large the page is, also when nobody has seen it yet.
-    say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
+    if own.depth > 0
+      own.width = own.box_w
+      own.height = own.box_h
+      own.scale = web.last_scale
+      say_to(own, Ask.size, far_size(own))
+    else
+      say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
   let aims = true
   if own.again and own.at >= 0
@@ -486,19 +552,22 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     stop.near = answer.near
     stop.from = copy(own.from)
     stop.public = own.public
+    stop.alone = own.alone
+    stop.bare = own.bare
+    stop.secure = own.secure
     aims = stop.offset < 0.0
     if stop.offset > 0.0
       stop.back = stop.offset
     stop.step = 0
-    say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source) + about_browser(web, own, address))
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source) + about_pages_around(own, address) + about_browser(web, own, address))
     if before > 0 and not is_kept(own, before)
       say_to(own, Ask.drop, whole(before))
   else
     leave_later(own)
-    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public))
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public, alone=own.alone, bare=own.bare, secure=own.secure))
     own.at = length(own.stops) - 1
     leave_oldest(own)
-    say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + about_browser(web, own, address))
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + about_pages_around(own, address) + about_browser(web, own, address))
     keep_few(own)
   arrive(page, own)
   # Until the other side has read it.
@@ -514,7 +583,9 @@ fn about_browser(web: Web, own: Own, address: text) -> text
   let speaks: [text] = []
   for one in split(language(), ",")
     push(speaks, split(one, ";")[0])
-  own.cookies = cookie_words(cookies_at(web, address))
+  own.cookies = whole(0)
+  if not own.bare
+    own.cookies = cookie_words(cookies_at(web, address))
   if web.zone == ""
     web.zone = script.system_time_zone()
     if web.zone == ""
@@ -642,7 +713,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     let title = next_letters(t)
     let icon = next_letters(t)
     if not t.bad
-      begin_icon(web, page, own, stop, icon)
+      if own.depth == 0
+        begin_icon(web, page, own, stop, icon)
       stop.title = slice(title, 0, whole_part(title, 1000))
       page.title = copy(stop.title)
       own.news = true
@@ -662,7 +734,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         break
       if is_web(address)
         let asks = fetch.Request(opens=false, accepts="text/css,*/*;q=0.1", names_origin=leave > 0)
-        if leave == 1 and is_other(stop.address, address)
+        if leave == 1 and is_other(whose(stop), address)
           asks.cookies = "none"
         id = begin_part_with(web, stop, address, asks)
       else if may_open(stop.address, address) and ends_with(lower(local_file(address)), ".css")
@@ -699,7 +771,13 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.news = true
   else if kind == int(Tell.unused)
     let name = next_words(t)
-    scroll_by_key(own, stop, name, next_yes(t))
+    let shift = next_yes(t)
+    if own.depth > 0
+      # Only keys that the person pressed there.
+      if own.owed_keys <= 0
+        return not t.bad
+      own.owed_keys -= 1
+    leave_key(own, stop, name, shift)
     own.news = true
   else if kind == int(Tell.copied)
     let what = next_letters(t)
@@ -754,6 +832,36 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         stop.back = 0.0
   else if kind == int(Tell.loads)
     begin_trip(web, own, stop, t)
+  else if kind == int(Tell.frame)
+    note_frame(own, stop, t)
+  else if kind == int(Tell.framed)
+    let key = next_whole(t)
+    let w = clamp(next_far(t), 0.0, 100000.0)
+    let h = clamp(next_far(t), 0.0, 100000.0)
+    if contains(own.frames, key)
+      own.frames[key].w = w
+      own.frames[key].h = h
+  else if kind == int(Tell.unframed)
+    let key = next_whole(t)
+    if contains(own.frames, key)
+      own.frames[key].ended = true
+  else if kind == int(Tell.passes)
+    let number = next_whole(t)
+    pass_event(own, number, next_whole(t))
+  else if kind == int(Tell.takes_keys)
+    own.keys_at = 0
+  else if kind == int(Tell.posts)
+    let to = next_whole(t)
+    let for_origin = next_letters(t)
+    let letter = next_words(t)
+    if t.bad or length(letter) > most_letter
+      return false
+    send_letter(own, stop, to, for_origin, letter)
+  else if kind == int(Tell.leads)
+    let to = next_whole(t)
+    let address = real_address(next_letters(t))
+    if not t.bad
+      ask_to_lead(own, stop, to, address)
   else if kind == int(Tell.unloads)
     end_trip(web, own, which, next_whole(t))
   else if kind == int(Tell.moves)
@@ -786,7 +894,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       own.news = true
   else if kind == int(Tell.alerts)
     let what = next_letters(t)
-    warn(own, slice(what, 0, whole_part(what, 300)), -1.0, -1.0)
+    if own.depth == 0
+      warn(own, slice(what, 0, whole_part(what, 300)), -1.0, -1.0)
   else if kind == int(Tell.cookie)
     keep_cookie_of(web, own, stop, next_words(t))
   else if kind == int(Tell.says)
@@ -1046,6 +1155,9 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     exchange(web, window, page, own)
     if asks
       wait_a_little(web, window, page, own)
+    show_frames(web, window, ui, own)
+    if ui.over == me
+      ui.pointer = pointer(pointer_of(own))
   let stop = own.stops[own.at]
   if own.tab != 0
     ui.next = own.tab
@@ -1082,13 +1194,9 @@ fn wait_a_little(web: Web, window: noice.Window, page: Page, own: Own)
     exchange(web, window, page, own)
   # That took the signal, which was perhaps from another page.
   for other in web.pages
-    let its = other.own
-    if its
-      let link = its.link
-      if link
-        if has_more(link)
-          wake_again(link)
-          return
+    if other.own
+      if wake_others(other.own)
+        return
 
 fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, place: [number])
   let w = min(shown.width, place[2])
@@ -1113,7 +1221,7 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
       stop.offset = offset
   noice.start_clip(ui, place[0], place[1], w, place[3])
   noice.box(ui, place[0], place[1], w, place[3], noice.rgb(255, 255, 255))
-  draw_shown(window, ui, fonts, own, shown, place[0], place[1] - round(offset) + shown.from, place[1], place[1] + place[3])
+  draw_shown(window, ui, fonts, own, shown, place[0], place[1] - round(offset) + shown.from, place[1], place[1], place[1] + place[3])
   if own.said != ""
     say(ui, own, place, w, offset)
   noice.end_clip(ui)
@@ -1136,7 +1244,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
     own.x = ui.mouse_x
     own.y = ui.mouse_y
     if on_page or own.held
-      say_to(own, Ask.moved, far(x) + far(y))
+      say_event(own, int(Ask.moved), x, y - offset, offset, "")
     else if own.over
       say_to(own, Ask.left, "")
     own.over = on_page or own.held
@@ -1144,29 +1252,44 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
   if own.held and not ui.down
     own.held = false
     note_wish(own)
-    say_to(own, Ask.released, far(x) + far(y) + whole(yes(ui.ctrl)))
+    say_event(own, int(Ask.released), x, y - offset, offset, whole(yes(ui.ctrl)))
   else if ui.click and on_page
     own.held = true
-    say_to(own, Ask.pressed, far(x) + far(y) + whole(max(ui.clicks, 1)) + whole(yes(ui.shift)) + whole(yes(ui.ctrl)))
+    say_event(own, int(Ask.pressed), x, y - offset, offset, whole(max(ui.clicks, 1)) + whole(yes(ui.shift)) + whole(yes(ui.ctrl)))
     if not ui.down
       # A quick click comes up in the next frame.
       ui.soon = 1
   if on_page
-    ui.pointer = pointer(own.pointer)
     if ui.wheel != 0.0 or ui.wheel_x != 0.0
       # The page says so when it has no use for it.
-      say_to(own, Ask.turned, far(x) + far(y) + far(ui.wheel_x * 48.0) + far(-ui.wheel * 48.0))
+      say_event(own, int(Ask.turned), x, y - offset, offset, far(ui.wheel_x * 48.0) + far(-ui.wheel * 48.0))
       ui.wheel = 0.0
-  if own.focus != has_keys
-    own.focus = has_keys
-    say_to(own, Ask.focus, whole(yes(has_keys)))
-  if not has_keys
-    own.blinks = false
+  set_focus(own, has_keys)
+  if has_keys
+    take_keys(window, ui, own, place[0], place[1])
+
+# What the person types goes to the page that has the keys, whose window begins at `left` and `top`.
+fn take_keys(window: noice.Window, ui: noice.Ui, own: Own, left: number, top: number)
+  if own.keys_at > 0 and contains(own.frames, own.keys_at)
+    for child in own.frames[own.keys_at].pages
+      let its = child.own
+      if its
+        its.hurries = true
+        let spot = place_of_far(own, own.keys_at)
+        if length(spot) == 4
+          take_keys(window, ui, its, left + spot[0], top + spot[1])
+        else
+          take_keys(window, ui, its, -10000.0, -10000.0)
     return
+  if own.at < 0
+    return
+  let offset = max(own.stops[own.at].offset, 0.0)
+  if ui.click or ui.typed != "" or ui.key != ""
+    own.blinks = true
   if own.types
     ui.types = true
     if length(own.line) == 3
-      ui.line = [place[0] + own.line[0], place[1] + own.line[1] - offset, 1.0, own.line[2], place[0] + own.line[0]]
+      ui.line = [left + own.line[0], top + own.line[1] - offset, 1.0, own.line[2], left + own.line[0]]
     if noice.every(window, 0.53)
       own.blinks = not own.blinks
   let letters = ui.typed
@@ -1182,6 +1305,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
     return
   own.copies = ui.ctrl and (ui.key == "C" or ui.key == "X" or ui.key == "Insert") or ui.shift and ui.key == "Delete"
   note_wish(own)
+  own.owed_keys = min(own.owed_keys + 1 + length(letters), 200)
   say_to(own, Ask.key, words(ui.key) + whole(yes(ui.ctrl)) + whole(yes(ui.shift)) + whole(yes(ui.alt)) + words(letters))
 
 # What the page has no use for scrolls it, and Tab goes on to the next widget.
@@ -1247,6 +1371,10 @@ fn close_own(web: Web, page: Page)
   let own = page.own
   if not own
     return
+  for key, frame in own.frames
+    for child in frame.pages
+      close_own(web, child)
+  own.frames = {}
   end_page_load(web, own)
   lose(page, own, "")
   for id in own.ended

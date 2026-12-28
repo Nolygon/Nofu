@@ -237,8 +237,15 @@ fn takes_wish(own: Own) -> bool
   own.wished = 0
   return out
 
-# Whether a website allows that the page `around`, which is from the same website, shows this answer in a frame.
-fn lets_frame(load: fetch.Load, around: text) -> bool
+# Whose word a page has: the address of its website, or "" for one that counts as none.
+fn whose(stop: Stop) -> text
+  if stop.alone
+    return ""
+  return stop.address
+
+# Whether a website allows that pages of all these origins, one around the other, show this answer in a frame.
+fn lets_frame(load: fetch.Load, around: [text]) -> bool
+  let home = origin_of_page(load.address)
   let policy = lower(header_of(load, "content-security-policy"))
   let said = false
   for one in split(replace(policy, ",", ";"), ";")
@@ -248,30 +255,52 @@ fn lets_frame(load: fetch.Load, around: text) -> bool
     if parts[0] != "frame-ancestors"
       continue
     said = true
-    let good = false
-    for i in 1..length(parts)
-      if allows_ancestor(parts[i], origin_of_page(around))
-        good = true
-    if not good
-      return false
+    for origin in around
+      let good = false
+      for i in 1..length(parts)
+        if allows_ancestor(parts[i], origin, home)
+          good = true
+      if not good
+        return false
   # The newer way counts alone.
   if said
     return true
-  return not contains(words_between(lower(header_of(load, "x-frame-options"))), "deny")
+  let words_of = words_between(lower(header_of(load, "x-frame-options")))
+  if contains(words_of, "deny")
+    return false
+  if contains(words_of, "sameorigin")
+    for origin in around
+      if origin != home
+        return false
+  return true
 
-fn allows_ancestor(what: text, origin: text) -> bool
-  if what == "'self'" or what == "*"
+fn allows_ancestor(what: text, origin: text, home: text) -> bool
+  if not starts_with(origin, "http")
+    # A page without a website is none of those that anybody can name.
+    return false
+  if what == "'self'"
+    return origin == home
+  if what == "*"
     return true
   if ends_with(what, ":")
     return starts_with(origin, what)
   let host = slice(origin, find(origin, "://") + 3, length(origin))
   let wanted = copy(what)
+  if not contains(wanted, "://") and starts_with(home, "https:") and not starts_with(origin, "https:")
+    return false
   if contains(wanted, "://")
     if not starts_with(origin, slice(wanted, 0, find(wanted, "://") + 3))
       return false
     wanted = slice(wanted, find(wanted, "://") + 3, length(wanted))
   if contains(wanted, "/")
     wanted = slice(wanted, 0, find(wanted, "/"))
+  if ends_with(wanted, ":*")
+    wanted = slice(wanted, 0, length(wanted) - 2)
+    host = split(host, ":")[0]
+  for usual in ["https://:443", "http://:80"]
+    let port = slice(usual, find(usual, "://") + 3, length(usual))
+    if starts_with(origin, slice(usual, 0, find(usual, "://") + 3)) and ends_with(wanted, port)
+      wanted = slice(wanted, 0, length(wanted) - length(port))
   if starts_with(wanted, "*.")
     return ends_with(host, slice(wanted, 1, length(wanted)))
   return wanted == host

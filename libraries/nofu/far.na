@@ -1,0 +1,514 @@
+# Frames of other websites, on the side with the window. Each is a page of its own, with an `Own` and a process as every page, that the
+# page around it keeps in `frames`. Neither of the two processes hears from the other but through here, and either can belong to a
+# stranger. So only what the window knows by itself counts: which frame is in which page, where each came from, and what the person did.
+use fetch
+use noice
+use nofu
+use nonion
+use own
+use internet
+use inside
+use safe
+use talk
+use trips
+use apart
+
+# A frame in the page with the number `which`. `pages` is empty until its page is there. `depth` counts the pages of the same website
+# between it and the page of the process. `name`, `sandbox` and `base` are as Nonion's `PagesAround` and `Want` have them, and `still` says
+# that it can't be scrolled. `asked` is true once its page is on the way, because there is only one for each. `tells` is true until the page around it heard that all of it is there.
+record Far which=0 pages:[Page] depth=0 name="" is_sandboxed=false sandbox="" alone=false still=false base="" w=300.0 h=150.0 tells=true ended=false asked=false
+
+# What the person did with the mouse, until the page around a frame has said if that was for the frame. `x` and `y` are in the
+# window of the page, and `rest` is what else the message has.
+record Event number=0 kind=0 x=0.0 y=0.0 rest=""
+
+# What a frame wants from a page further up: a message for it with `is_message`, or that it goes to an address. `to` is -1 for the next page
+# and -2 for the first one.
+record Up to=0 is_message=false address="" body="" origin="" from=""
+
+# A page that came for the frame with the number `key`, until `hear_frames` opens it.
+record Fresh key=0 address="" answer:Answer
+
+# How many processes the frames of one page can have, how deep they can be in each other, how many frames can wait for their page, and how
+# many messages for one page are kept.
+const most_frames = 12
+const most_deep = 8
+const most_far = 1000
+const most_ups = 10000
+const most_events = 200
+
+# The largest message from one page to another.
+const most_letter = 67108864
+
+fn count_frames(own: Own) -> int
+  let out = 0
+  for key, frame in own.frames
+    for child in frame.pages
+      let its = child.own
+      if its
+        out += 1 + count_frames(its)
+  return out
+
+# The origin of a page, as others may hear it.
+fn origin_of_stop(stop: Stop) -> text
+  return origin_of_page(whose(stop))
+
+# Whether a page in this frame would get cookies of a website that isn't the one in the address bar, or none at all.
+fn is_bare(own: Own, address: text) -> bool
+  if own.depth == 0
+    return false
+  return own.alone or own.around_bare or not is_web(address) or fetch.owner_of(address) != own.top_owner
+
+# A page tells of a frame, before it asks for what is in it.
+fn note_frame(own: Own, stop: Stop, t: Talk)
+  let key = next_whole(t)
+  let frame = Far(which=stop.number, depth=next_whole(t))
+  frame.still = next_yes(t)
+  frame.alone = next_yes(t)
+  frame.is_sandboxed = next_yes(t)
+  frame.sandbox = next_letters(t)
+  frame.name = next_letters(t)
+  frame.base = next_letters(t)
+  let there = next_yes(t)
+  let address = next_letters(t)
+  let source = next_letters(t)
+  if t.bad or key <= 0 or frame.depth < 0 or frame.depth > 1000 or contains(own.frames, key) or length(own.frames) >= most_far or length(frame.sandbox) + length(frame.name) + length(frame.base) > most_address
+    t.bad = true
+    return
+  own.frames[key] = frame
+  if not there
+    # Or the page around it could choose where the scripts of another website come from.
+    frame.base = ""
+  else
+    frame.asked = true
+    # The page itself has written it, so it has no website.
+    if not frame.alone or not contains(["about:srcdoc", "data:,"], address)
+      t.bad = true
+      return
+    push(own.fresh, Fresh(key=key, address=address, answer=Answer(source=source, near=stop.near)))
+
+# Whether another process may be begun for a frame of this page.
+fn has_room(own: Own, frame: Far) -> bool
+  return own.room > 0 and own.depth + frame.depth + 1 <= most_deep
+
+# The page around a frame only hears that something is there, and never what, or that nothing came.
+fn frame_is_there(own: Own, key: int)
+  if not contains(own.frames, key)
+    return
+  let frame = own.frames[key]
+  if frame.tells
+    frame.tells = false
+    say_to(own, Ask.framed, whole(frame.which) + whole(key))
+
+fn open_far(web: Web, window: noice.Window, page: Page, own: Own, stop: Stop, key: int, address: text, answer: Answer)
+  let frame = own.frames[key]
+  if length(frame.pages) > 0
+    # Two pages in one frame would both get what the person types.
+    return
+  if not has_room(own, frame)
+    frame_is_there(own, key)
+    return
+  own.room -= 1
+  let its = Own(depth=own.depth + frame.depth + 1, frame_name=copy(frame.name), is_sandboxed=frame.is_sandboxed, sandbox=copy(frame.sandbox), base=copy(frame.base), alone=frame.alone, still=frame.still)
+  for i in 0..frame.depth + 1
+    push(its.origins, origin_of_stop(stop))
+  for one in own.origins
+    push(its.origins, copy(one))
+  if own.is_sandboxed
+    # What a page may not do, those in it may not do either.
+    its.is_sandboxed = true
+    let both: [text] = []
+    for word in split(lower(own.sandbox))
+      if not frame.is_sandboxed or contains(split(lower(frame.sandbox)), word)
+        push(both, word)
+    its.sandbox = join(both, " ")
+    its.alone = its.alone or not contains(both, "allow-same-origin")
+  its.around_bare = own.bare
+  its.top_owner = copy(own.top_owner)
+  if own.depth == 0
+    its.top_owner = fetch.owner_of(stop.address)
+  its.secure = own.secure or starts_with(lower(stop.address), "https:")
+  its.focus = false
+  its.box_w = frame.w
+  its.box_h = frame.h
+  its.from = copy(stop.address)
+  its.public = not stop.near
+  let child = Page(number=page.number)
+  come_in(web, window, child, its, address, answer)
+  child.own = its
+  push(frame.pages, child)
+
+# The page for a frame came. True when the page around it gets it for its own process, because it's from the same website.
+fn is_for_page(frame: Far, stop: Stop, load: fetch.Load) -> bool
+  return not frame.alone and not is_other(whose(stop), load.address)
+
+# The origins of all pages around a frame.
+fn origins_around(own: Own, stop: Stop) -> [text]
+  let out = [origin_of_stop(stop)]
+  for one in own.origins
+    push(out, copy(one))
+  return out
+
+# Ends the frames of a page that isn't shown any more, lets the others work, and does what they want from the pages around them.
+fn hear_frames(web: Web, window: noice.Window, page: Page, own: Own)
+  let now = 0
+  if own.at >= 0
+    now = own.stops[own.at].number
+    let stop = copy(own.stops[own.at])
+    let fresh = take own.fresh
+    own.fresh = []
+    for one in fresh
+      let answer = one.answer
+      if not answer or not contains(own.frames, one.key)
+        continue
+      if own.frames[one.key].which == now and not own.frames[one.key].ended
+        open_far(web, window, page, own, stop, one.key, one.address, copy(answer))
+  let all: [int] = []
+  for key, frame in own.frames
+    push(all, key)
+  for key in all
+    if not contains(own.frames, key)
+      continue
+    let frame = own.frames[key]
+    if frame.ended or frame.which != now or now == 0
+      for child in frame.pages
+        close_own(web, child)
+      remove(own.frames, key)
+      if own.keys_at == key
+        own.keys_at = 0
+      if own.over_at == key
+        own.over_at = 0
+      continue
+    for child in frame.pages
+      let its = child.own
+      if not its
+        continue
+      child.placed = page.shown
+      its.room = own.room
+      hear_side(web, window, child, its)
+      own.room = its.room
+      if not child.loading or not its.link and not its.inside
+        frame_is_there(own, key)
+      take_from(page, own, key, child, its)
+
+# What a frame wants from the pages around it.
+fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
+  for line in child.said
+    push(page.said, copy(line))
+  child.said = []
+  while length(page.said) > most_said
+    remove(page.said, 0)
+  for one in child.wants
+    if may_in_frame(its, "allow-popups")
+      push(page.wants, copy(one))
+      own.news = true
+  child.wants = []
+  if its.said != ""
+    warn(own, its.said, -1.0, -1.0)
+    its.said = ""
+  let unused = take its.unused
+  its.unused = []
+  for one in unused
+    let shift = starts_with(one, "+")
+    let name = slice(one, 1, length(one))
+    if name == "Tab" and own.keys_at == key
+      own.keys_at = 0
+    if own.at >= 0
+      leave_key(own, own.stops[own.at], name, shift)
+      own.news = true
+  if its.turned != 0.0
+    # Not more than the person turned over it.
+    let down = clamp(its.turned, -its.owed_turns, its.owed_turns)
+    its.turned = 0.0
+    its.owed_turns -= abs(down)
+    if not scroll_far(its, down)
+      own.turned += down
+      own.owed_turns += abs(down)
+    own.news = true
+  if its.told == its.done
+    its.owed_turns = 0.0
+    its.owed_keys = 0
+  let ups = take its.ups
+  its.ups = []
+  its.ups_size = 0
+  for up in ups
+    if up.to == -2 and own.depth > 0
+      # It isn't there yet.
+      push_up(own, copy(up))
+    else if up.is_message
+      take_letter(own, key, up.origin, up.address, up.body, up.to == -2)
+    else
+      lead(page, own, key, up)
+
+fn push_up(own: Own, take up: Up)
+  if length(own.ups) < most_ups and own.ups_size + length(up.body) <= most_letter
+    own.ups_size += length(up.body)
+    push(own.ups, up)
+
+# A key that the page has no use for scrolls it. When it can't, and for Tab, the page around it gets the key.
+fn leave_key(own: Own, stop: Stop, name: text, shift: bool)
+  let before = max(stop.offset, 0.0)
+  if own.depth == 0 or name != "Tab"
+    scroll_by_key(own, stop, name, shift)
+  if own.depth > 0 and (name == "Tab" or before == max(stop.offset, 0.0)) and length(own.unused) < 100
+    let sign = "-"
+    if shift
+      sign = "+"
+    push(own.unused, sign + name)
+
+fn may_in_frame(its: Own, what: text) -> bool
+  return not its.is_sandboxed or contains(split(lower(its.sandbox)), what)
+
+# Scrolls what a frame shows. False when it was at its end already.
+fn scroll_far(its: Own, down: number) -> bool
+  if not its.shown or its.at < 0
+    return false
+  let stop = its.stops[its.at]
+  let before = max(stop.offset, 0.0)
+  let to = clamp(before + down, 0.0, max(its.shown.height - its.height, 0.0))
+  stop.offset = to
+  its.news = true
+  return to != before
+
+# Hands a message to this page. `key` is the frame that has the sender in it, or 0 when the page around this one sent it. `origin` is where
+# the sender is from, as the window knows it, and `for_origin` the one that may read it.
+fn take_letter(own: Own, key: int, origin: text, for_origin: text, body: text, first: bool)
+  if own.at < 0
+    return
+  let stop = own.stops[own.at]
+  if stop.number == 0 or for_origin != "*" and (for_origin == "null" or for_origin != origin_of_stop(stop))
+    return
+  if own.told == own.done
+    own.unread = 0
+  if own.unread + length(body) > most_letter
+    # It doesn't read what it gets, and that can't fill the memory.
+    return
+  own.unread += length(body) + 100
+  say_to(own, Ask.posted, whole(stop.number) + whole(key) + whole(yes(first)) + words(origin) + words(body))
+
+# A page sends a message: into one of its frames, or with -1 and -2 to a page around it.
+fn send_letter(own: Own, stop: Stop, to: int, for_origin: text, body: text)
+  let origin = origin_of_stop(stop)
+  if to < 0
+    if own.depth > 0
+      push_up(own, Up(to=max(to, -2), is_message=true, address=for_origin, body=body, origin=origin))
+    return
+  if not contains(own.frames, to)
+    return
+  let frame = own.frames[to]
+  if frame.which != stop.number or frame.ended
+    return
+  for child in frame.pages
+    if child.own
+      take_letter(child.own, 0, origin, for_origin, body, false)
+
+# A page in a frame wants to send a page around it to another address. That takes a click of the person, and `sandbox` can forbid it.
+fn ask_to_lead(own: Own, stop: Stop, to: int, address: text)
+  if own.depth == 0 or to >= 0 or length(own.ups) >= most_ups
+    return
+  if own.is_sandboxed and not may_in_frame(own, "allow-top-navigation") and not may_in_frame(own, "allow-top-navigation-by-user-activation") or not is_web(address)
+    return
+  if not takes_wish(own)
+    warn(own, "A part of the page tried to open another website.", -1.0, -1.0)
+    return
+  push_up(own, Up(to=max(to, -2), address=copy(address), from=copy(stop.address)))
+
+fn lead(page: Page, own: Own, key: int, up: Up)
+  if own.at < 0 or up.to == -1 and own.frames[key].depth > 0
+    return
+  if own.secure and not starts_with(lower(up.address), "https:")
+    return
+  page.problem = ""
+  page.wanted = copy(up.address)
+  page.loading = true
+  own.going = true
+  own.again = false
+  own.from = copy(up.from)
+  own.public = not own.stops[own.at].near
+  own.type = ""
+  own.body = ""
+  own.news = true
+
+# The mouse and the keys.
+
+# Tells the page what the mouse did, at a place in its window, and keeps that in case it was for a frame.
+fn say_event(own: Own, kind: int, x: number, y: number, offset: number, rest: text)
+  own.last_event += 1
+  if length(own.events) >= most_events
+    remove(own.events, 0)
+  push(own.events, Event(number=own.last_event, kind=kind, x=x, y=y, rest=rest))
+  let what = far(x) + far(y + offset) + rest + whole(own.last_event)
+  if kind == int(Ask.moved)
+    say_to(own, Ask.moved, what)
+  else if kind == int(Ask.pressed)
+    say_to(own, Ask.pressed, what)
+  else if kind == int(Ask.released)
+    say_to(own, Ask.released, what)
+  else if kind == int(Ask.turned)
+    say_to(own, Ask.turned, what)
+
+# The page says that what the person did with this number is for a frame. It can only choose the frame: what the person did, and where, is
+# what the window has seen, and it counts once.
+fn pass_event(own: Own, number: int, key: int)
+  if not contains(own.frames, key)
+    return
+  let frame = own.frames[key]
+  if number == 0
+    if own.over_at == key
+      own.over_at = 0
+      for child in frame.pages
+        if child.own
+          say_to(child.own, Ask.left, "")
+    return
+  let which = -1
+  for i, one in own.events
+    if one.number == number
+      which = i
+  if which < 0
+    return
+  let event = copy(own.events[which])
+  for i in 0..which + 1
+    remove(own.events, 0)
+  let place = place_of_far(own, key)
+  if length(place) != 4
+    return
+  let x = event.x - place[0]
+  let y = event.y - place[1]
+  let pressed = event.kind == int(Ask.pressed)
+  if (pressed or event.kind == int(Ask.turned)) and (x < 0.0 or y < 0.0 or x >= place[2] or y >= place[3])
+    return
+  for child in frame.pages
+    let its = child.own
+    if not its
+      continue
+    if its.at < 0
+      continue
+    if pressed
+      own.keys_at = key
+      its.held = true
+      its.said = ""
+    if event.kind == int(Ask.released)
+      if not its.held
+        continue
+      its.held = false
+      # The click counts for the frame, and not for the page around it as well.
+      own.wished = 0
+      note_wish(its)
+    if event.kind == int(Ask.turned)
+      let t = Talk(what=event.rest)
+      next_far(t)
+      its.owed_turns = min(its.owed_turns + abs(next_far(t)), 5000.0)
+    own.over_at = key
+    say_event(its, event.kind, x, y, max(its.stops[its.at].offset, 0.0), event.rest)
+    its.hurries = true
+
+# Where a frame is in the window of its page: left, top, width and height, or nothing when it isn't drawn now.
+fn place_of_far(own: Own, key: int) -> [number]
+  if not own.shown or own.at < 0
+    return []
+  let shown = own.shown
+  let down = round(max(own.stops[own.at].offset, 0.0))
+  let shift = 0.0
+  let outer: [number] = []
+  for one in shown.drawings
+    if one.kind == nonion.Draw.pin
+      push(outer, shift)
+      shift = clamp(down - one.left, -one.h, one.w) - one.top
+    else if one.kind == nonion.Draw.unpin
+      shift = pop(outer)
+    else if one.kind == nonion.Draw.picture and one.which == -key
+      return [one.left, one.top + shift + shown.from - down, one.w, one.h]
+  return []
+
+# Which of the pages has the keys: this one, or one of its frames.
+fn set_focus(own: Own, has: bool)
+  let mine = has and own.keys_at == 0
+  if own.focus != mine
+    own.focus = mine
+    say_to(own, Ask.focus, whole(yes(mine)))
+  if not mine
+    own.blinks = false
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        set_focus(child.own, has and own.keys_at == key)
+
+# How the mouse looks, by the innermost page that it is on.
+fn pointer_of(own: Own) -> text
+  if own.over_at > 0 and contains(own.frames, own.over_at)
+    for child in own.frames[own.over_at].pages
+      if child.own
+        return pointer_of(child.own)
+  return own.pointer
+
+# Tells the frames their size and how far they are scrolled, and hands messages to and fro, for this picture of the window.
+fn show_frames(web: Web, window: noice.Window, ui: noice.Ui, own: Own)
+  for key, frame in own.frames
+    for child in frame.pages
+      let its = child.own
+      if not its
+        continue
+      if its.at < 0
+        continue
+      if its.width != frame.w or its.height != frame.h or its.scale != own.scale
+        its.width = frame.w
+        its.height = frame.h
+        its.scale = own.scale
+        say_to(its, Ask.size, far_size(its))
+      let stop = its.stops[its.at]
+      if its.shown
+        if stop.offset > 0.0
+          stop.offset = clamp(stop.offset, 0.0, max(its.shown.height - its.height, 0.0))
+      if its.down != max(stop.offset, 0.0)
+        its.down = max(stop.offset, 0.0)
+        say_to(its, Ask.scrolled, far(its.down))
+      exchange(web, window, child, its)
+      if its.hurries
+        its.hurries = false
+        wait_a_little(web, window, child, its)
+      show_frames(web, window, ui, its)
+      if its.news
+        ui.soon = 1
+      else if its.told > its.done and (ui.soon == 0 or ui.soon > 100)
+        ui.soon = 100
+      if its.inside
+        let rest = time_to_rest(its.inside)
+        if rest >= 0 and (ui.soon == 0 or ui.soon > rest + 1)
+          ui.soon = rest + 1
+
+fn far_size(its: Own) -> text
+  return far(max(its.width, 1.0)) + far(max(its.height, 1.0)) + fine(its.scale)
+
+# Wakes the window again when another page has something to say.
+fn wake_others(own: Own) -> bool
+  let link = own.link
+  if link
+    if has_more(link)
+      wake_again(link)
+      return true
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        if wake_others(child.own)
+          return true
+  return false
+
+fn is_open_in(own: Own, site: text) -> bool
+  if own.site == site
+    return true
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        if is_open_in(child.own, site)
+          return true
+  return false
+
+# What Nonion has to know of the pages around this one, for `open`.
+fn about_pages_around(own: Own, address: text) -> text
+  let out = whole(own.depth)
+  if own.depth > 0
+    let base = ""
+    if address == "about:srcdoc" or address == "data:,"
+      base = copy(own.base)
+    out += words(own.frame_name) + list_words(own.origins) + whole(yes(own.is_sandboxed)) + words(own.sandbox) + words(base) + whole(yes(own.still))
+  return out

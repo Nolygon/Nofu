@@ -7,7 +7,8 @@ use apart
 #   open      a number for the page, its address, whether to go to what the end of the address names, and the source. Then for scripts:
 #             random numbers from the system, the time zone, what the browser calls itself, the languages of the person, the address of
 #             the page before, how many steps came before this one, and the cookies, what the website keeps, and what it keeps for this
-#             tab only, as names and values
+#             tab only, as names and values. Before all these is how many pages are around it. When there are any, the name of its window, their
+#             origins, whether it has `sandbox` and with which words, where its addresses begin, and whether it can't be scrolled
 #   show      a page of before: its number, the address, the same, which of its own steps that is, and whether it's a new one
 #   drop      forget the page with this number
 #   size      how wide and high the place of the page is, and how many dots of the screen one of its px is
@@ -17,7 +18,7 @@ use apart
 #   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there, and whether it's from another website
 #   icon      the file with the small icon of the website
 #   forget    the window has no room for the picture with this number any more
-#   moved     where the mouse is, on the page
+#   moved     where the mouse is, on the page. This and the next three end with a number of the window for it
 #   left      the mouse isn't on it any more
 #   pressed   where, which click in a row, and whether Shift and Ctrl are held
 #   released  where, and whether Ctrl is held
@@ -32,7 +33,10 @@ use apart
 #   cookies   the cookies of the page, as names and values, because an answer from the website changed them
 #   letters   a font for canvases: its weight, whether it is slanted, its family, and the file
 #   freeze    asks for the page as one file
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze
+#   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
+#   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
+#             all pages, the origin of the sender, and the message
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
@@ -69,7 +73,16 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   says      lines for the console: of what kind, and the words
 #   letters   the same without the file, to ask for one
 #   frozen    the page as one file, after `freeze`
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen
+#   frame     a frame whose page is asked for next with `loads`, or is in here: its number, how many frames are around it on this side, whether it
+#             can't be scrolled, whether it counts as no website, whether it has `sandbox` and with which words, the name of its window,
+#             where its addresses begin, whether the page is in here, and then its address and the page
+#   framed    how wide and high such a frame is
+#   unframed  the number of one that is gone
+#   passes    the mouse did something on such a frame: the number that the window has for it, or 0 when it left, and the frame
+#   takes_keys   the person clicked on this page and not in a frame
+#   posts     a message for a frame, or with -1 and -2 for the page around this one and the first one: the origin that may read it, and that
+#   leads     another address for the page around this one, or the first one
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads
 
 record Talk what="" at=0 bad=false
 

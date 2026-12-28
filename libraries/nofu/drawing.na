@@ -3,15 +3,20 @@ use noice
 use nofu
 use nonion
 use webfonts
+use inside
 use own
 use fonts
+use far
 
-# The top left of what is drawn is at `x` and `y`, and what is outside of `up` to `low` can't be seen.
-fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, x: number, y: number, up: number, low: number)
+# The top left of what is drawn is at `x` and `y`, the window of the page begins at `edge`, and what is outside of `up` to `low` can't be
+# seen.
+fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, x: number, y: number, edge: number, up: number, low: number)
   # How far the page is scrolled, how much further down than its place what is drawn stands to stay in sight, and what that was around it.
-  let down = up + shown.from - y
+  let down = edge + shown.from - y
   let shift = 0.0
   let outer: [number] = []
+  # Each frame is drawn once, whatever the page says.
+  let drawn_frames: {int: bool} = {}
   for one in shown.drawings
     let left = x + one.left
     let top = y + one.top + shift
@@ -23,7 +28,7 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
     let marks = kind == nonion.Draw.cut or kind == nonion.Draw.uncut or kind == nonion.Draw.pin or kind == nonion.Draw.unpin
     if not marks and (top - around > low or top + one.h + around < up)
       continue
-    let color = noice_color(one.color)
+    let color = noice_color(faded(one.color, own.fades))
     match kind
       nonion.Draw.box
         if one.turn != 0.0
@@ -75,7 +80,11 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
             to += noice.width_of(font, letter) * scale + one.between
             at = end
       nonion.Draw.picture, nonion.Draw.tinted
-        if contains(own.pictures, one.which)
+        if one.which < 0
+          if not contains(drawn_frames, one.which) and length(drawn_frames) < most_far
+            drawn_frames[int(one.which)] = true
+            draw_far(window, ui, fonts, own, one, left, top, up, low)
+        else if contains(own.pictures, one.which)
           let shot = own.pictures[one.which]
           # What it was needed for last.
           shot.number = shown.number
@@ -88,7 +97,7 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
               noice.picture_part(ui, picture, part, left, top, one.w, one.h, one.turn, color)
             else if is_cornered(one)
               draw_cornered(ui, picture, one, left, top, color)
-            else if one.radius > 0.0 or one.color != 4294967295 or length(one.part) == 4
+            else if one.radius > 0.0 or one.color != 4294967295 or own.fades < 1.0 or length(one.part) == 4
               let part = [0.0, 0.0, 1.0, 1.0]
               if length(one.part) == 4
                 part = copy(one.part)
@@ -130,6 +139,39 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
         shift = clamp(down - one.left, -one.h, one.w) - one.top
       nonion.Draw.unpin
         shift = pop(outer)
+
+# A color of a page that is drawn weaker than it is.
+fn faded(color: int, by: number) -> int
+  if by >= 1.0
+    return color
+  return int(number(color // 16777216) * by) * 16777216 + color % 16777216
+
+# Draws a frame of another website, and its bar when it's higher than its place.
+fn draw_far(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, one: nonion.Drawing, left: number, top: number, up: number, low: number)
+  let key = -one.which
+  if not contains(own.frames, key)
+    return
+  for child in own.frames[key].pages
+    let its = child.own
+    if not its
+      continue
+    let font = ui.font
+    if child.problem != "" and font
+      noice.start_clip(ui, left, top, one.w, one.h)
+      noice.write(ui, font, "This part of the page stopped working.", left + 8.0, top + 8.0, 1.0, noice.rgb(120, 120, 120))
+      noice.end_clip(ui)
+    if not its.shown or its.at < 0
+      continue
+    let shown = its.shown
+    its.fades = own.fades * number(one.color // 16777216) / 255.0
+    let offset = round(clamp(its.stops[its.at].offset, 0.0, max(shown.height - one.h, 0.0)))
+    noice.start_clip(ui, left, top, one.w, one.h)
+    draw_shown(window, ui, fonts, its, shown, left, top - offset + shown.from, top, max(up, top), min(low, top + one.h))
+    if shown.height > one.h and shown.width < one.w
+      let long = max(one.h * one.h / shown.height, 20.0)
+      let at = (one.h - long) * clamp(offset / max(shown.height - one.h, 1.0), 0.0, 1.0)
+      noice.round_box(ui, left + one.w - bar_wide + 2.0, top + at, bar_wide - 4.0, long, 3.0, noice_color(faded(2155905152, its.fades)))
+    noice.end_clip(ui)
 
 # Whether the corners aren't all the same, or don't fit into it as they do when it's a thin strip of something larger.
 fn is_cornered(one: nonion.Drawing) -> bool

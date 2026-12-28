@@ -1,6 +1,7 @@
 # Pages, style sheets and forms through the internet. `fetch` does that, a folder of Nonion, and this decides what is asked for and what
 # becomes of the answers. It all happens on the side with the window, because the process of a page can't reach the internet.
 use fetch
+use far
 use noice
 use nofu
 use nonion
@@ -66,6 +67,12 @@ fn hold_down(net: fetch.Web)
 
 fn begin_page(web: Web, own: Own, address: text) -> int
   let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public, most=most_answer)
+  if own.depth > 0
+    asks.opens = false
+    asks.only_https = own.secure
+    asks.cookies = "first"
+    if is_bare(own, address)
+      asks.cookies = "none"
   if own.type != ""
     asks.method = "POST"
     asks.type = copy(own.type)
@@ -78,13 +85,18 @@ fn begin_part(web: Web, from: Stop, address: text, accepts: text) -> int
   return begin_part_with(web, from, address, fetch.Request(opens=false, accepts=accepts))
 
 fn begin_part_with(web: Web, from: Stop, address: text, take asks: fetch.Request) -> int
-  if starts_with(lower(from.address), "https:") and not starts_with(lower(address), "https:")
+  let secure = from.secure or starts_with(lower(from.address), "https:")
+  if secure and not starts_with(lower(address), "https:")
     return 0
   asks.address = address
   asks.from = copy(from.address)
+  if from.alone
+    asks.from = "about:blank"
+  if from.bare
+    asks.cookies = "none"
   asks.public = not from.near
   asks.most = most_answer
-  asks.only_https = starts_with(lower(from.address), "https:")
+  asks.only_https = secure
   return begin_load(web, asks)
 
 fn begin_load(web: Web, asks: fetch.Request) -> int
@@ -126,9 +138,9 @@ fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
   let begun = fetch.look(net, own.load)
   if begun
     if is_file(begun)
-      # The page that is there stays. One file may come without a click.
+      # The page that is there stays. One file may come without a click, but not from a frame.
       page.loading = false
-      if own.from != "" and own.saves > 0
+      if own.from != "" and own.saves > 0 or own.depth > 0 and (not may_in_frame(own, "allow-downloads") or not takes_wish(own))
         end_load(web, own.load)
         own.load = 0
         warn(own, "The website tried to save another file by itself.", -1.0, -1.0)
@@ -146,6 +158,8 @@ fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
   if load
     let address = copy(load.address)
     let answer = page_from(load)
+    if own.depth > 0 and not lets_frame(load, own.origins)
+      answer = Answer(near=load.near)
     end_load(web, own.load)
     own.load = 0
     come_in(web, window, page, own, address, answer)
@@ -193,7 +207,7 @@ fn take_sheets(web: Web, own: Own)
     let from = ""
     let stop = stop_of_page(own, own.sheets[i].number)
     if stop
-      from = copy(stop.address)
+      from = whose(stop)
     if are_there(web, own.sheets[i], from)
       let sheets = own.sheets[i]
       if own.at >= 0 and own.stops[own.at].number == sheets.number
