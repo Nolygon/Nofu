@@ -101,10 +101,12 @@ fn place_again(inside: Inside)
   for number, leaf in inside.leaves
     let e = leaf.engine
     if e
-      let document = e.pages[0].documents[0]
-      document.stale = max(document.stale, 2)
+      for p in e.pages
+        if p.in_use
+          p.documents[0].stale = max(p.documents[0].stale, 2)
       # It has to be asked again which fonts there are.
-      leaf.plans = []
+      for i, pane in leaf.panes
+        pane.plans = []
 
 # Small drawings get at least this many dots on their longer side.
 const sharp_side = 128
@@ -220,9 +222,14 @@ fn forget_size(inside: Inside, which: int)
   if contains(inside.leaves, inside.at)
     let leaf = inside.leaves[inside.at]
     let e = leaf.engine
-    if e and contains(leaf.waited, which)
-      script.got_picture(e, leaf.waited[which], -2.0, -2.0)
-      remove(leaf.waited, which)
+    if e
+      settle_panes(inside, leaf, e)
+      for i, pane in leaf.panes
+        if contains(pane.waited, which)
+          script.enter_page(e, i)
+          script.got_picture(e, pane.waited[which], -2.0, -2.0)
+          remove(pane.waited, which)
+      script.enter_page(e, 0)
   if contains(inside.wide, which)
     remove(inside.wide, which)
     place_again(inside)

@@ -1,0 +1,207 @@
+# Pages inside of pages, on the side with the page: which there are, where they are on the screen, and which of them gets the mouse.
+use canvases
+use nonion
+use script
+use inside
+use running
+use talk
+
+# The numbers of loads that the window has: the own number of the pane, and behind that the number that its scripts have for it.
+const numbers_of_pane = 16777216
+
+# Notes which pages there are by now, and forgets those that are gone or have become others.
+fn settle_panes(inside: Inside, leaf: Leaf, e: script.Engine)
+  let gone: [int] = []
+  for i, pane in leaf.panes
+    if not script.has_page(e, i)
+      push(gone, i)
+    else if i > 0 and (e.pages[i].frame != pane.frame or e.pages[i].began != pane.began)
+      push(gone, i)
+  for i in gone
+    for number in leaf.panes[i].loads
+      tell(inside, Tell.unloads, whole(number))
+    remove(leaf.panes, i)
+    leaf.changed = true
+    if leaf.over == i
+      leaf.over = 0
+    if leaf.held == i
+      leaf.held = -1
+    if leaf.keys == i
+      leaf.keys = 0
+      script.enter_page(e, 0)
+      script.focus_page(e, inside.has_keys)
+  for i in 0..length(e.pages)
+    if contains(leaf.panes, i) or not script.has_page(e, i)
+      continue
+    let p = e.pages[i]
+    let pane = Pane(page=i, frame=p.frame, began=p.began)
+    if i > 0
+      inside.panes += 1
+      pane.serial = inside.panes
+      let document = p.documents[0]
+      pane.aims = after_sign(document.address) != ""
+      if not document.shelf
+        give_shelf(inside, document)
+      p.is_hidden = not inside.seen
+      p.has_window_keys = false
+    leaf.panes[i] = pane
+
+# The place of the pane with this number of its own, or -1.
+fn pane_with(leaf: Leaf, serial: int) -> int
+  for i, pane in leaf.panes
+    if pane.serial == serial
+      return i
+  return -1
+
+# The pages of an engine, each behind the one around it.
+fn pages_in_order(e: script.Engine) -> [int]
+  let out = [0]
+  let at = 0
+  while at < length(out)
+    for _node, i in e.pages[out[at]].inner
+      if script.has_page(e, i) and length(out) < 1000
+        push(out, i)
+    at += 1
+  return out
+
+# Whether a page gets a bar and moves with the wheel. A frame can say that it doesn't.
+fn may_scroll(e: script.Engine, p: script.Page) -> bool
+  if p.parent < 0
+    return true
+  if length(p.plans) > 0
+    if nonion.holds_still(p.looks[0], p.plans[0])
+      return false
+  return lower(nonion.attribute(e.pages[p.parent].documents[0], p.frame_node, "scrolling")) != "no"
+
+# Where the upper left corner of what a page shows is, in the window of the first one.
+fn corner_of(e: script.Engine, page: int) -> [number]
+  let x = 0.0
+  let y = 0.0
+  let at = page
+  while at > 0 and e.pages[at].parent >= 0
+    let around = e.pages[e.pages[at].parent]
+    let place = nonion.current_extent(around.documents[0], around.looks[0], around.plans[0], e.pages[at].frame_node)
+    x += place.left + place.line_left
+    y += place.top + place.line_top - around.documents[0].top
+    at = e.pages[at].parent
+  return [x, y]
+
+# The innermost page at a place of the window.
+fn page_at(leaf: Leaf, e: script.Engine, x: number, y: number) -> int
+  let at = 0
+  let left = x
+  let top = y
+  while true
+    let p = e.pages[at]
+    if length(p.inner) == 0 or length(p.plans) == 0
+      return at
+    let node = nonion.element_at(p.looks[0], p.plans[0], left, top + p.documents[0].top)
+    if not contains(p.inner, node)
+      return at
+    let next = p.inner[node]
+    if not contains(leaf.panes, next) or not script.has_page(e, next)
+      return at
+    if not leaf.panes[next].is_placed
+      return at
+    let place = nonion.current_extent(p.documents[0], p.looks[0], p.plans[0], node)
+    left -= place.left + place.line_left
+    top -= place.top + place.line_top - p.documents[0].top
+    if left < 0.0 or top < 0.0 or left >= place.inner_w or top >= place.inner_h
+      return at
+    at = next
+  return at
+
+# Moves what a frame shows. False when it was at its end already.
+fn scroll_frame(leaf: Leaf, e: script.Engine, page: int, down: number) -> bool
+  let p = e.pages[page]
+  let document = p.documents[0]
+  if length(p.plans) == 0 or not may_scroll(e, p)
+    return false
+  let to = clamp(document.top + down, 0.0, max(p.plans[0].height - p.looks[0].height, 0.0))
+  if to == document.top
+    return false
+  document.top = to
+  leaf.changed = true
+  leaf.more = true
+  return true
+
+# Gives the keys to another page.
+fn give_keys_to(inside: Inside, leaf: Leaf, e: script.Engine, page: int)
+  if page == leaf.keys
+    return
+  script.enter_page(e, leaf.keys)
+  script.focus_page(e, false)
+  script.enter_page(e, page)
+  script.focus_page(e, inside.has_keys)
+  leaf.keys = page
+
+# A script of one page changed what all pages of a website have together.
+fn share_cookies(e: script.Engine, from: int)
+  let all = copy(e.pages[from].cookies)
+  for i in 0..length(e.pages)
+    if i != from and script.has_page(e, i)
+      e.pages[i].cookies = copy(all)
+
+fn share_store(e: script.Engine, from: int, want: script.Want)
+  for i in 0..length(e.pages)
+    if i == from or not script.has_page(e, i)
+      continue
+    let p = e.pages[i]
+    if want.by == 1
+      if want.has_words
+        p.local_store[want.address] = copy(want.words)
+      else if contains(p.local_store, want.address)
+        remove(p.local_store, want.address)
+    else
+      if want.has_words
+        p.session_store[want.address] = copy(want.words)
+      else if contains(p.session_store, want.address)
+        remove(p.session_store, want.address)
+
+# Asks for the page of a frame. The window only gives it to us when it's from the same website.
+fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: script.Want)
+  let old: [int] = []
+  for number, one in leaf.frame_loads
+    if one.frame == want.number
+      push(old, number)
+  for number in old
+    remove(leaf.frame_loads, number)
+    tell(inside, Tell.unloads, whole(number))
+  let p = e.pages[page]
+  if p.parent >= 0
+    let around = e.pages[p.parent].documents[0]
+    if nonion.has_attribute(around, p.frame_node, "sandbox")
+      let may = split(lower(nonion.attribute(around, p.frame_node, "sandbox")))
+      if not contains(may, "allow-scripts") or not contains(may, "allow-same-origin")
+        # Such a page has to be kept apart, and that can't be done yet.
+        no_frame(e, want.number, want.by)
+        return
+  inside.panes += 1
+  let number = inside.panes * numbers_of_pane
+  leaf.frame_loads[number] = FrameLoad(frame=want.number, turn=want.by, address=copy(want.address))
+  let method = "GET"
+  if want.method != ""
+    method = want.method
+  tell(inside, Tell.loads, whole(number) + words("frame") + words(method) + words(want.address) + list_words(want.headers) + words(without_zeros(want.body)) + whole(1) + words("follow"))
+
+fn no_frame(e: script.Engine, frame: int, turn: int)
+  script.frame_elsewhere(e, frame, turn)
+  script.frame_loaded(e, frame, turn)
+
+fn take_frame(inside: Inside, leaf: Leaf, e: script.Engine, number: int, there: bool, t: Talk)
+  let one = copy(leaf.frame_loads[number])
+  remove(leaf.frame_loads, number)
+  leaf.more = true
+  if not there
+    no_frame(e, one.frame, one.turn)
+    return
+  next_whole(t)
+  next_words(t)
+  let address = next_words(t)
+  next_list(t)
+  let document = nonion.begin_reading(with_zeros(next_words(t)))
+  if after_sign(address) == "" and after_sign(one.address) != ""
+    address += "#" + after_sign(one.address)
+  document.address = address
+  give_shelf(inside, document)
+  script.begin_frame_page(e, one.frame, one.turn, document)

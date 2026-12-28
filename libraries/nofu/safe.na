@@ -236,3 +236,42 @@ fn takes_wish(own: Own) -> bool
   let out = own.wished > 0 and clock() - own.wished < most_wish
   own.wished = 0
   return out
+
+# Whether a website allows that the page `around`, which is from the same website, shows this answer in a frame.
+fn lets_frame(load: fetch.Load, around: text) -> bool
+  let policy = lower(header_of(load, "content-security-policy"))
+  let said = false
+  for one in split(replace(policy, ",", ";"), ";")
+    let parts = split(one)
+    if length(parts) == 0
+      continue
+    if parts[0] != "frame-ancestors"
+      continue
+    said = true
+    let good = false
+    for i in 1..length(parts)
+      if allows_ancestor(parts[i], origin_of_page(around))
+        good = true
+    if not good
+      return false
+  # The newer way counts alone.
+  if said
+    return true
+  return not contains(words_between(lower(header_of(load, "x-frame-options"))), "deny")
+
+fn allows_ancestor(what: text, origin: text) -> bool
+  if what == "'self'" or what == "*"
+    return true
+  if ends_with(what, ":")
+    return starts_with(origin, what)
+  let host = slice(origin, find(origin, "://") + 3, length(origin))
+  let wanted = copy(what)
+  if contains(wanted, "://")
+    if not starts_with(origin, slice(wanted, 0, find(wanted, "://") + 3))
+      return false
+    wanted = slice(wanted, find(wanted, "://") + 3, length(wanted))
+  if contains(wanted, "/")
+    wanted = slice(wanted, 0, find(wanted, "/"))
+  if starts_with(wanted, "*.")
+    return ends_with(host, slice(wanted, 1, length(wanted)))
+  return wanted == host

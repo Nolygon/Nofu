@@ -156,6 +156,24 @@ fn test_shortcuts_in_a_page()
   turn(window, ui, web, noice.Input())
   expect(page.address == at("keys", "two.html") + "?q=x")
 
+# A page in a page gets the mouse and the keys at the right places, also when it's scrolled.
+fn test_frames()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let inner = "<!doctype html><style>body{margin:0}input,button{display:block;box-sizing:border-box;width:100px;height:20px;margin:0}</style><div style='height:100px'></div><button onclick='parent.document.title=1+document.querySelector(`input`).value'>go</button><input><div style='height:500px'></div>"
+  let web = made("frames", window, ui, ["one.html", "<!doctype html><title>One</title><style>body{margin:0;padding-top:50px}iframe{display:block;border:0;margin:0 0 0 30px;width:200px;height:100px}</style><iframe srcdoc=\"" + inner + "\"></iframe>"])
+  let page = web.pages[0]
+  for i in 0..6
+    turn(window, ui, web, noice.Input())
+  # 48 px down in the frame, so the field moves from 120 to 72, which is 40 + 50 + 72 in the window.
+  turn(window, ui, web, noice.Input(x=100.0, y=150.0, wheel=-1.0))
+  turn(window, ui, web, noice.Input(x=100.0, y=150.0))
+  click(window, ui, web, 50.0, 170.0)
+  turn(window, ui, web, noice.Input(typed="Hi"))
+  click(window, ui, web, 50.0, 150.0)
+  turn(window, ui, web, noice.Input())
+  expect(page.title == "1Hi")
+
 fn test_what_a_page_may_open()
   let window = noice.Window()
   let ui = noice.Ui()

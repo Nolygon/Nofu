@@ -45,14 +45,16 @@ fn take_letters(inside: Inside, t: Talk)
   for number, leaf in inside.leaves
     let e = leaf.engine
     if e
-      let shelf = e.pages[0].documents[0].shelf
-      if shelf
-        canvas.add_font(shelf, one.family, one.weight, one.slanted, one.data)
+      for p in e.pages
+        if p.in_use
+          let shelf = p.documents[0].shelf
+          if shelf
+            canvas.add_font(shelf, one.family, one.weight, one.slanted, one.data)
   inside.asked_letters[f"{one.weight} {one.slanted} {one.family}"] = true
   push(inside.letters, one)
 
 # Looks for the fonts that canvases of this page want.
-fn find_letters(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks)
+fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
   let shelf = document.shelf
   if not shelf or length(shelf.wanted) == 0
     return
@@ -82,11 +84,11 @@ fn find_letters(inside: Inside, leaf: Leaf, document: nonion.Document, looks: no
   if length(asks) > 0
     tell(inside, Tell.fonts, whole(length(asks)) + join(asks, ""))
 
-fn surface_number(inside: Inside, node: int) -> int
-  return picture_number(inside, f"canvas {inside.at} {node}", false)
+fn surface_number(inside: Inside, pane: Pane, node: int) -> int
+  return picture_number(inside, f"canvas {inside.at} {pane.serial} {node}", false)
 
 # Hands on what is new in the canvases that the page shows.
-fn send_surfaces(inside: Inside, document: nonion.Document, plan: nonion.Plan)
+fn send_surfaces(inside: Inside, pane: Pane, document: nonion.Document, plan: nonion.Plan)
   if length(document.surfaces) == 0
     return
   for picture in plan.pictures
@@ -94,7 +96,7 @@ fn send_surfaces(inside: Inside, document: nonion.Document, plan: nonion.Plan)
     if node == 0 or not contains(document.surfaces, node)
       continue
     let c = document.surfaces[node]
-    let which = surface_number(inside, node)
+    let which = surface_number(inside, pane, node)
     if c.w == 0 or c.h == 0 or get(inside.handed, which, -1) == c.changed
       continue
     inside.handed[which] = c.changed

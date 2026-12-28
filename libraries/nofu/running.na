@@ -5,6 +5,7 @@ use noice
 use nonion
 use script
 use inside
+use frames
 use pictures
 use talk
 
@@ -36,6 +37,7 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   give_shelf(inside, document)
   let engine = script.new_engine()
   engine.most_time = most_time
+  engine.takes_frames = true
   let chance: [int] = []
   for i in 0..next_count(t)
     push(chance, clamp(next_whole(t), 0, 255))
@@ -70,9 +72,11 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
   # While words are measured, the page stays as it is. Or one that changes all the time would never be drawn.
   if inside.waits or inside.width <= 0.0
     return
-  if length(leaf.sheets) == 0 and (not leaf.dressed or not leaf.measured and has_body(e.pages[0].documents[0]))
+  settle_panes(inside, leaf, e)
+  let first = leaf.panes[0]
+  if length(first.sheets) == 0 and (not first.dressed or not first.measured and has_body(e.pages[0].documents[0]))
     # So that scripts get the right sizes, with the page's own fonts.
-    leaf.measured = has_body(e.pages[0].documents[0])
+    first.measured = has_body(e.pages[0].documents[0])
     settle(inside, true)
     if inside.waits
       return
@@ -80,7 +84,8 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
   hear_scripts(inside, leaf, e)
   if needs_frame(inside, leaf, e) and clock() - leaf.framed >= one_frame
     leaf.framed = clock()
-    leaf.looked = true
+    for i, pane in leaf.panes
+      pane.looked = true
     script.begin_frame(e)
     hear_scripts(inside, leaf, e)
     # What a script changed for this picture belongs into it.
@@ -89,10 +94,15 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
 
 # Whether something waits for the next picture. Those who only watch sizes need one after each change and not all the time.
 fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
-  let p = e.pages[0]
   if not inside.seen or not leaf.is_drawn
     return false
-  return length(p.frames) > 0 or length(p.scrolled) > 0 or length(p.watching) > 0 and not leaf.looked
+  for i, pane in leaf.panes
+    if not script.has_page(e, i)
+      continue
+    let p = e.pages[i]
+    if length(p.frames) > 0 or length(p.scrolled) > 0 or length(p.watching) > 0 and not pane.looked
+      return true
+  return false
 
 # How many thousandths of a second the page has nothing to do, or -1 when only a message can change that.
 fn time_to_rest(inside: Inside) -> int
@@ -105,6 +115,7 @@ fn time_to_rest(inside: Inside) -> int
   if leaf.more
     return 0
   let out = -1
+  settle_panes(inside, leaf, e)
   let timer = script.next_time(e)
   if timer >= 0.0
     out = int(min(timer, 1000000.0)) + 1
@@ -114,11 +125,12 @@ fn time_to_rest(inside: Inside) -> int
   if needs_frame(inside, leaf, e)
     out = sooner(out, one_frame - clock() + leaf.framed)
   if leaf.is_drawn
-    if e.pages[0].documents[0].stale > 0
-      out = sooner(out, time_to_settle(leaf))
-  else if not holds_back(leaf, e.pages[0])
+    for i, pane in leaf.panes
+      if script.has_page(e, i) and e.pages[i].documents[0].stale > 0 and not holds_back(leaf, pane, e.pages[i])
+        out = sooner(out, time_to_settle(pane))
+  else if not holds_back(leaf, leaf.panes[0], e.pages[0])
     out = 0
-  else if length(leaf.sheets) == 0
+  else if length(leaf.panes[0].sheets) == 0
     out = sooner(out, max(leaf.begun + first_wait - clock(), 20000))
   return out
 
@@ -129,14 +141,14 @@ fn sooner(out: int, micros: int) -> int
   return min(out, time)
 
 # A page that changes all the time gets its places again after a pause that is as long as the last time took, or longer.
-fn time_to_settle(leaf: Leaf) -> int
-  return max(leaf.settled + max(leaf.cost * 2, one_frame) - clock(), 0)
+fn time_to_settle(pane: Pane) -> int
+  return max(pane.settled + max(pane.cost * 2, one_frame) - clock(), 0)
 
 # Whether it's too early for the first picture: the style sheets aren't there, or nothing that could be seen.
-fn holds_back(leaf: Leaf, p: script.Page) -> bool
-  if leaf.is_drawn
+fn holds_back(leaf: Leaf, pane: Pane, p: script.Page) -> bool
+  if pane.is_placed and (leaf.is_drawn or pane.page > 0)
     return false
-  if length(leaf.sheets) > 0
+  if length(pane.sheets) > 0
     return true
   let document = p.documents[0]
   return not nonion.is_read(document) and (clock() - leaf.begun < first_wait or not has_body(document))
@@ -150,12 +162,19 @@ fn has_body(document: nonion.Document) -> bool
 
 # What scripts want, as messages.
 fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
-  let p = e.pages[0]
+  settle_panes(inside, leaf, e)
+  for i in 0..length(e.pages)
+    if script.has_page(e, i) and contains(leaf.panes, i)
+      script.enter_page(e, i)
+      hear_page_of(inside, leaf, leaf.panes[i], e, e.pages[i])
+  script.enter_page(e, 0)
+
+fn hear_page_of(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.Page)
   while length(p.wants) > 0
     let wants = take p.wants
     p.wants = []
     for want in wants
-      ask_for(inside, leaf, e, want)
+      ask_for(inside, leaf, pane, e, p, want)
   if length(p.said) > 0
     let said = take p.said
     p.said = []
@@ -165,38 +184,48 @@ fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
       out += words(said[i].kind) + words(shorter(said[i].words, most_line))
     tell(inside, Tell.says, whole(length(said) - from) + out)
 
-fn ask_for(inside: Inside, leaf: Leaf, e: script.Engine, want: script.Want)
+# What only the page of the window can do, a frame leaves.
+fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.Page, want: script.Want)
+  let number = pane.serial * numbers_of_pane + want.number
+  let is_first = pane.page == 0
   match want.what
     script.Wants.load
-      push(leaf.loads, want.number)
+      push(pane.loads, number)
       let headers = list_words(want.headers)
-      tell(inside, Tell.loads, whole(want.number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects))
+      tell(inside, Tell.loads, whole(number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects))
     script.Wants.stop
-      forget_number(leaf.loads, want.number)
-      tell(inside, Tell.unloads, whole(want.number))
+      forget_number(pane.loads, number)
+      tell(inside, Tell.unloads, whole(number))
     script.Wants.sheet
-      ask_files(inside, leaf, e, [want.address])
+      ask_files(inside, pane, p, [want.address])
     script.Wants.picture
-      want_picture(inside, leaf, e, want.address, want.words)
+      want_picture(inside, pane, e, want.address, want.words)
+    script.Wants.frame
+      ask_frame(inside, leaf, e, pane.page, want)
     script.Wants.open
       tell(inside, Tell.goes, words(want.address) + whole(yes(want.replaces)))
     script.Wants.address
-      leaf.address = copy(want.address)
-      tell(inside, Tell.moves, words(want.address) + whole(yes(want.replaces)))
+      if is_first
+        leaf.address = copy(want.address)
+        tell(inside, Tell.moves, words(want.address) + whole(yes(want.replaces)))
     script.Wants.history
       tell(inside, Tell.steps, whole(clamp_whole(want.by)))
     script.Wants.reload
       tell(inside, Tell.reloads, "")
     script.Wants.close
-      tell(inside, Tell.ends, "")
+      if is_first
+        tell(inside, Tell.ends, "")
     script.Wants.alert
       tell(inside, Tell.alerts, words(slice(want.words, 0, whole_part(want.words, most_line))))
     script.Wants.cookie
       tell(inside, Tell.cookie, words(want.words))
+      share_cookies(e, pane.page)
     script.Wants.store
       tell(inside, Tell.stores, whole(want.by) + words(without_zeros(want.address)) + whole(yes(want.has_words)) + words(without_zeros(want.words)))
+      share_store(e, pane.page, want)
     script.Wants.done
-      tell(inside, Tell.done, "")
+      if is_first
+        tell(inside, Tell.done, "")
     script.Wants.print
       return
 
@@ -214,40 +243,61 @@ fn take_load(inside: Inside, t: Talk)
     return
   let leaf = inside.leaves[which]
   let e = leaf.engine
-  if not e or not contains(leaf.loads, number)
+  if not e
     return
-  forget_number(leaf.loads, number)
+  if contains(leaf.frame_loads, number)
+    take_frame(inside, leaf, e, number, there, t)
+    return
+  settle_panes(inside, leaf, e)
+  let i = pane_with(leaf, number // numbers_of_pane)
+  if i < 0
+    return
+  let pane = leaf.panes[i]
+  if not contains(pane.loads, number)
+    return
+  forget_number(pane.loads, number)
   leaf.more = true
+  script.enter_page(e, i)
   if not there
-    script.lost_load(e, number)
+    script.lost_load(e, number % numbers_of_pane)
+    script.enter_page(e, 0)
     return
   let status = next_whole(t)
   let about = next_words(t)
   let address = next_words(t)
   let headers = next_list(t)
-  script.got_load(e, number, status, about, address, headers, with_zeros(next_words(t)))
+  script.got_load(e, number % numbers_of_pane, status, about, address, headers, with_zeros(next_words(t)))
+  script.enter_page(e, 0)
 
 # A page that comes back after another one: nothing that was on its way for it still comes.
 fn come_back(inside: Inside, leaf: Leaf)
   let e = leaf.engine
   if not e
     return
-  let loads = take leaf.loads
-  leaf.loads = []
-  for number in loads
-    script.lost_load(e, number)
-  let sheets = take leaf.sheets
-  leaf.sheets = []
-  for name in sheets
-    ask_files(inside, leaf, e, [name])
-  let waited = take leaf.waited
-  leaf.waited = {}
-  for which, address in waited
-    want_picture(inside, leaf, e, address, address)
+  settle_panes(inside, leaf, e)
+  let frames = take leaf.frame_loads
+  leaf.frame_loads = {}
+  for number, one in frames
+    no_frame(e, one.frame, one.turn)
+  for i, pane in leaf.panes
+    script.enter_page(e, i)
+    let loads = take pane.loads
+    pane.loads = []
+    for number in loads
+      script.lost_load(e, number % numbers_of_pane)
+    let sheets = take pane.sheets
+    pane.sheets = []
+    for name in sheets
+      ask_files(inside, pane, e.pages[i], [name])
+    let waited = take pane.waited
+    pane.waited = {}
+    for which, address in waited
+      want_picture(inside, pane, e, address, address)
+  script.enter_page(e, 0)
   leaf.more = true
 
 # A picture that a script or an `img` waits for, by the address that the page has for it and the one where it is.
-fn want_picture(inside: Inside, leaf: Leaf, e: script.Engine, address: text, from: text)
+fn want_picture(inside: Inside, pane: Pane, e: script.Engine, address: text, from: text)
   let which = picture_number(inside, address, false)
   if not contains(inside.wide, which)
     inside.wide[which] = -1.0
@@ -262,13 +312,13 @@ fn want_picture(inside: Inside, leaf: Leaf, e: script.Engine, address: text, fro
     else
       tell(inside, Tell.pictures, whole(1) + whole(which) + words(from))
   if inside.wide[which] == -1.0
-    leaf.waited[which] = copy(address)
+    pane.waited[which] = copy(address)
   else
     offer_drawable(inside, e, address, which)
     script.got_picture(e, address, inside.wide[which], inside.high[which])
 
 fn offer_drawable(inside: Inside, e: script.Engine, address: text, which: int)
-  let document = e.pages[0].documents[0]
+  let document = e.pages[e.realm].documents[0]
   if is_for_canvas(document, address)
     give_drawable(inside, document, address, which)
 
@@ -278,24 +328,32 @@ fn note_picture(inside: Inside, which: int)
     return
   for number, leaf in inside.leaves
     let e = leaf.engine
-    if e and contains(leaf.waited, which)
-      let address = leaf.waited[which]
-      remove(leaf.waited, which)
-      leaf.more = true
-      offer_drawable(inside, e, address, which)
-      script.got_picture(e, address, inside.wide[which], inside.high[which])
+    if e
+      settle_panes(inside, leaf, e)
+      for i, pane in leaf.panes
+        if contains(pane.waited, which)
+          let address = pane.waited[which]
+          remove(pane.waited, which)
+          leaf.more = true
+          script.enter_page(e, i)
+          offer_drawable(inside, e, address, which)
+          script.got_picture(e, address, inside.wide[which], inside.high[which])
+      script.enter_page(e, 0)
 
 # Goes to a step of the history that belongs to this page. `to` counts from its first one. A new one comes from the address bar.
-fn go_to_step(e: script.Engine, to: int, address: text, is_new: bool)
+fn go_to_step(e: script.Engine, page: int, to: int, address: text, is_new: bool)
+  script.enter_page(e, page)
   if not is_new
     script.go_in_history(e, to)
+    script.enter_page(e, 0)
     return
-  let p = e.pages[0]
+  let p = e.pages[page]
   while length(p.entries) > p.entry_at + 1
     pop(p.entries)
   push(p.entries, script.Entered(address=address, state=script.run_script(e, "null", "")))
   p.entry_at = length(p.entries) - 1
   p.documents[0].address = address
+  script.enter_page(e, 0)
 
 # A line without the middle of its long words, and without its end when it's still too long.
 fn shorter(line: text, most: int) -> text

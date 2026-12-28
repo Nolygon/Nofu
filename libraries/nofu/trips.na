@@ -45,8 +45,12 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
   let body = with_zeros(next_words(t))
   trip.cookies = next_yes(t)
   let redirects = next_words(t)
-  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
     t.bad = true
+    return
+  # Pages of other websites don't belong into the process of this one.
+  if trip.kind == "frame" and (is_other(stop.address, address) or not contains(["GET", "POST"], method))
+    lost(own, trip.page, trip.number)
     return
   if is_file_address(address)
     file_trip(own, stop, trip, address)
@@ -142,7 +146,7 @@ fn take_trips(web: Web, own: Own)
   let i = 0
   while i < length(own.trips)
     let trip = own.trips[i]
-    if trip.kind == "script" or trip.kind == "module"
+    if trip.kind == "script" or trip.kind == "module" or trip.kind == "frame"
       if not is_over(net, trip.id, trip.since)
         i += 1
         continue
@@ -166,6 +170,13 @@ fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
   if load.problem != "" or length(load.body) > most_answer
     return head + whole(0)
   let other = trip.other or load.crossed or is_other(stop.address, load.address)
+  if trip.kind == "frame"
+    if other or not lets_frame(load, stop.address)
+      return head + whole(0)
+    let page = page_from(load)
+    if page.problem != "" or not are_letters(page.source)
+      return head + whole(0)
+    return head + whole(1) + whole(load.status) + words("") + words(load.address) + whole(0) + words(without_zeros(page.source))
   let about = head + whole(1) + whole(load.status) + words(clean_letters(load.words)) + words(load.address)
   if trip.asks_first
     if lets_read(load, stop.address, false) and load.status >= 200 and load.status < 300

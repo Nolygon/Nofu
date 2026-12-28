@@ -8,40 +8,63 @@ use pictures
 use running
 use webfonts
 use talk
+use frames
 
 # How wide the bar for scrolling is, with a little room.
 const bar_wide = 10.0
 
 # A page stays as it was left, with all that is in its fields and what its scripts made, so that going back finds it that way.
 record Leaf
-  # `engine.pages[0]` has the document, its styles and its places.
+  # `engine.pages` has the page, and those of the same website that are inside of it. `panes` has what this side knows of each, by the
+  # same number.
   engine:script.Engine
+  panes:{int: Pane}
+  # Loads for frames: the frame, which of its loads that is, and the address, by the number that the window has for it.
+  frame_loads:{int: FrameLoad}
+  # Which click in a row the last one was, and the pages that the mouse is over, that it was pressed in, and that have the keys.
+  clicks=1
+  over=0
+  held=-1
+  keys=0
+  # Whether scripts have more to do right away, when the page began, and when it was last ready for a new picture.
+  more=true
+  begun=0
+  framed=0
+  # Whether the window has a first picture of the page, and whether everything has to get its place soon because somebody waits for it.
+  is_drawn=false
+  hurries=false
+  # The address, and the title and icon, that the window knows.
+  address=""
+  about=""
+  # Whether the page has to go to what its address names.
+  aims=false
+  # Whether the other side has to draw it again, and which part it has.
+  changed=true
+  from=0.0
+  to=0.0
+
+# One page of an engine, and its places. The first one is the page of the window. The others are in frames.
+record Pane
+  # Its number in the engine and its own one, which no other ever has. The page is another one when `frame` or `began` differ.
+  page=0
+  serial=0
+  frame=0
+  began:number64
   # Places that wait for the sizes of their words.
   plans:[nonion.Plan]
   # The style sheets that didn't come yet, by their address in the page, and whether the last styles have all that came.
   sheets:[text]
   dressed=false
-  # Whether the letters of the page were measured once, and whether the window has a first picture of it.
+  # Whether the letters of the page were measured once, and whether everything had its place once.
   measured=false
-  is_drawn=false
+  is_placed=false
   # What scripts asked for and didn't get yet: the numbers of loads, and pictures by their number.
-  # Which click in a row the last one was.
-  clicks=1
   loads:[int]
   waited:{int: text}
-  # Whether scripts have more to do right away, when the page began, when it was last ready for a new picture, and whether those who watch
-  # sizes saw the places as they are now.
-  more=true
-  begun=0
-  framed=0
+  # Whether those who watch sizes saw the places as they are now, when everything last got its place, and how long that took.
   looked=false
-  # When everything last got its place, how long that took, and whether it has to happen soon because somebody waits for it.
   settled=0
   cost=0
-  hurries=false
-  # The address, and the title and icon, that the window knows.
-  address=""
-  about=""
   # The number of each font of `plan`, as the other side knows it.
   faces:[int]
   # Which of them aren't shown yet, because their font is on its way.
@@ -50,12 +73,13 @@ record Leaf
   width=0.0
   height=0.0
   bar=false
-  # Whether the page has to go to what its address names.
+  # Whether a frame still has to go to what its address names.
   aims=false
-  # Whether the other side has to draw it again, and which part it has.
-  changed=true
-  from=0.0
-  to=0.0
+
+# The style sheets of one question, and the pane that they are for.
+record AskedFiles pane=0 names:[text]
+
+record FrameLoad frame=0 turn=0 address=""
 
 record Inside
   leaves:{int: Leaf}
@@ -93,12 +117,14 @@ record Inside
   letters:[Letters]
   asked_letters:{text: bool}
   handed:{int: int}
+  # How many panes there were.
+  panes=0
   # The files of pictures by their number, and how many bytes they have.
   files:{int: Kept}
   kept=0
   cut_size=0
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
-  asked_files:{int: [text]}
+  asked_files:{int: AskedFiles}
   asked_words:[text]
   # The number of the last question, which its answer has too.
   ticket=0
@@ -192,13 +218,20 @@ fn hear_one(inside: Inside, message: text)
     if contains(inside.leaves, which)
       let e = inside.leaves[which].engine
       if e
-        e.pages[0].cookies = next_pairs(t)
+        let all = next_pairs(t)
+        for p in e.pages
+          if p.in_use
+            p.cookies = copy(all)
   else if kind == int(Ask.seen)
     inside.seen = next_yes(t)
     if contains(inside.leaves, inside.at)
       let e = inside.leaves[inside.at].engine
       if e
-        script.show_page(e, inside.seen)
+        for i in 0..length(e.pages)
+          if script.has_page(e, i)
+            script.enter_page(e, i)
+            script.show_page(e, inside.seen)
+        script.enter_page(e, 0)
         inside.leaves[inside.at].more = true
   else if kind == int(Ask.scrolled)
     if contains(inside.leaves, inside.at)
@@ -211,8 +244,12 @@ fn hear_one(inside: Inside, message: text)
     if contains(inside.leaves, inside.at)
       let e = inside.leaves[inside.at].engine
       if e
+        let leaf = inside.leaves[inside.at]
+        settle_panes(inside, leaf, e)
+        script.enter_page(e, leaf.keys)
         script.focus_page(e, inside.has_keys)
-        inside.leaves[inside.at].more = true
+        script.enter_page(e, 0)
+        leaf.more = true
   else
     settle(inside, true)
     if inside.waits
@@ -273,7 +310,8 @@ fn show_leaf(inside: Inside, t: Talk)
     come_to(inside, which)
     come_back(inside, leaf)
     leaf.about = ""
-    leaf.plans = []
+    for i, pane in leaf.panes
+      pane.plans = []
     if e.pages[0].is_loaded
       tell(inside, Tell.done, "")
   leaf.aims = aims
@@ -283,7 +321,7 @@ fn show_leaf(inside: Inside, t: Talk)
   if document.address != address
     nonion.aim(document, after_sign(address))
     document.stale = 3
-  go_to_step(e, step, address, is_new)
+  go_to_step(e, 0, step, address, is_new)
   leaf.more = true
   if document.stale == 0
     document.stale = 1
@@ -295,87 +333,112 @@ fn settle(inside: Inside, now: bool)
     return
   let leaf = inside.leaves[inside.at]
   let e = leaf.engine
-  if e
-    settle_leaf(inside, leaf, e, e.pages[0], now or leaf.hurries)
-
-fn settle_leaf(inside: Inside, leaf: Leaf, e: script.Engine, p: script.Page, now: bool)
-  let document = p.documents[0]
-  if leaf.width != inside.width or leaf.height != inside.height or p.looks[0].dots != inside.scale
-    leaf.width = inside.width
-    leaf.height = inside.height
-    leaf.bar = false
-    document.stale = 3
-    script.resize_page(e)
-  if document.stale == 0 or not leaf.is_drawn and (length(leaf.sheets) > 0 or not now and holds_back(leaf, p))
+  if not e
     return
-  if leaf.is_drawn and not now and time_to_settle(leaf) > 0
+  settle_panes(inside, leaf, e)
+  let soon = now or leaf.hurries
+  # A page comes before those in it, because it says how large they are.
+  for i in pages_in_order(e)
+    if i > 0
+      if e.pages[e.pages[i].parent].documents[0].stale > 0
+        continue
+      script.fit_to_frame(e, i)
+    settle_pane(inside, leaf, leaf.panes[i], e, e.pages[i], soon)
+    if inside.waits
+      script.enter_page(e, 0)
+      return
+  script.enter_page(e, 0)
+
+fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.Page, now: bool)
+  let document = p.documents[0]
+  let w = inside.width
+  let h = inside.height
+  if pane.page > 0
+    w = p.looks[0].width + p.bar
+    h = p.looks[0].height
+  if pane.width != w or pane.height != h or p.looks[0].dots != inside.scale
+    pane.width = w
+    pane.height = h
+    pane.bar = false
+    p.bar = 0.0
+    document.stale = 3
+    if pane.page == 0
+      script.resize_page(e)
+  # A page that nobody saw yet is in a hurry.
+  let is_seen = pane.is_placed and (leaf.is_drawn or pane.page > 0)
+  if document.stale == 0 or not is_seen and (length(pane.sheets) > 0 or not now and holds_back(leaf, pane, p))
+    return
+  if is_seen and not now and time_to_settle(pane) > 0
     return
   let begun = clock()
   let rounds = 0
   while document.stale > 0
     if document.stale >= 3
-      leaf.plans = []
+      pane.plans = []
       # When the window and the sheets are the same, they needn't be read again.
       let again = false
-      if leaf.dressed and p.looks[0].width == room_of(leaf) and p.looks[0].height == leaf.height and p.looks[0].dots == inside.scale
+      if pane.dressed and p.looks[0].width == room_of(pane) and p.looks[0].height == pane.height and p.looks[0].dots == inside.scale
         again = nonion.still_fits(document, p.looks[0])
         if again
           nonion.dress(document, p.looks[0])
       if not again
-        let looks = nonion.new_looks(room_of(leaf), leaf.height)
+        let looks = nonion.new_looks(room_of(pane), pane.height)
         looks.dots = inside.scale
         looks.files = copy(p.looks[0].files)
         nonion.dress(document, looks)
-        ask_files(inside, leaf, e, looks.missing)
+        ask_files(inside, pane, p, looks.missing)
         p.looks = [take looks]
-        leaf.dressed = true
-        if not leaf.is_drawn and length(leaf.sheets) > 0
+        pane.dressed = true
+        if not is_seen and length(pane.sheets) > 0
           return
       document.stale = 2
     if document.stale >= 2
-      if length(leaf.plans) == 0
-        push(leaf.plans, nonion.make_plan(document, p.looks[0]))
-      if asks_sizes(inside, leaf, document, p.looks[0], leaf.plans[0])
+      if length(pane.plans) == 0
+        push(pane.plans, nonion.make_plan(document, p.looks[0]))
+      if asks_sizes(inside, pane, document, p.looks[0], pane.plans[0])
         return
       document.stale = 0
-      nonion.lay_out(document, p.looks[0], leaf.plans[0])
-      p.plans = take leaf.plans
-      leaf.plans = []
+      nonion.lay_out(document, p.looks[0], pane.plans[0])
+      p.plans = take pane.plans
+      pane.plans = []
       if document.stale > 0 and rounds < 4
         # The letters showed something that the styles or the drawings need.
         rounds += 1
         continue
-      if p.plans[0].height > leaf.height and not leaf.bar and leaf.width > bar_wide * 4.0
+      if p.plans[0].height > pane.height and not pane.bar and pane.width > bar_wide * 4.0 and may_scroll(e, p)
         # The bar takes some of the room, so everything gets its place once more.
-        leaf.bar = true
+        pane.bar = true
+        if pane.page > 0
+          p.bar = bar_wide
         document.stale = 3
         continue
     nonion.paint(document, p.looks[0], p.plans[0])
     document.stale = 0
     leaf.changed = true
-    leaf.looked = false
+    pane.looked = false
   leaf.hurries = false
-  leaf.settled = clock()
-  leaf.cost = leaf.settled - begun
+  pane.is_placed = true
+  pane.settled = clock()
+  pane.cost = pane.settled - begun
 
-fn room_of(leaf: Leaf) -> number
-  if leaf.bar
-    return leaf.width - bar_wide
-  return leaf.width
+fn room_of(pane: Pane) -> number
+  if pane.bar
+    return pane.width - bar_wide
+  return pane.width
 
 # Asks for those of these style sheets that nobody asked for yet.
-fn ask_files(inside: Inside, leaf: Leaf, e: script.Engine, names: [text])
+fn ask_files(inside: Inside, pane: Pane, p: script.Page, names: [text])
   let new: [text] = []
   for name in names
-    if not contains(leaf.sheets, name) and not contains(e.pages[0].looks[0].files, name)
+    if not contains(pane.sheets, name) and not contains(p.looks[0].files, name)
       push(new, copy(name))
-      push(leaf.sheets, copy(name))
+      push(pane.sheets, copy(name))
   if length(new) == 0
     return
   inside.ticket += 1
   let out = whole(inside.ticket) + whole(length(new))
-  let base = nonion.base(e.pages[0].documents[0])
-  let leave = e.pages[0].leave_sheets
+  let base = nonion.base(p.documents[0])
+  let leave = p.leave_sheets
   for name in new
     out += words(nonion.resolve(base, name))
     # Whether the website is asked if scripts may read it, and whether that is with cookies.
@@ -385,20 +448,26 @@ fn ask_files(inside: Inside, leaf: Leaf, e: script.Engine, names: [text])
       out += whole(2)
     else
       out += whole(1)
-  inside.asked_files[inside.ticket] = new
+  inside.asked_files[inside.ticket] = AskedFiles(pane=pane.serial, names=new)
   tell(inside, Tell.needs, out)
 
 fn take_files(inside: Inside, t: Talk)
   let ticket = next_whole(t)
   if not contains(inside.asked_files, ticket) or not contains(inside.leaves, inside.at)
     return
-  let names = copy(inside.asked_files[ticket])
+  let asked = copy(inside.asked_files[ticket])
   remove(inside.asked_files, ticket)
   let leaf = inside.leaves[inside.at]
   let e = leaf.engine
   if not e
     return
-  for name in names
+  settle_panes(inside, leaf, e)
+  let i = pane_with(leaf, asked.pane)
+  if i < 0
+    return
+  let pane = leaf.panes[i]
+  script.enter_page(e, i)
+  for name in asked.names
     # What isn't there counts as empty, as in a browser.
     let there = next_yes(t)
     let what = next_words(t)
@@ -408,36 +477,37 @@ fn take_files(inside: Inside, t: Talk)
       script.got_sheet_from(e, name, what, address, headers)
     else
       script.got_sheet(e, name, "", false)
-    let at = find(leaf.sheets, name)
+    let at = find(pane.sheets, name)
     if at >= 0
-      remove(leaf.sheets, at)
-  leaf.dressed = false
+      remove(pane.sheets, at)
+  script.enter_page(e, 0)
+  pane.dressed = false
   leaf.more = true
 
 # Gives the words and pictures of a plan their sizes. True when some have to be measured first.
-fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan) -> bool
+fn asks_sizes(inside: Inside, pane: Pane, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan) -> bool
   let new_faces: [text] = []
-  leaf.faces = []
-  leaf.hidden = []
+  pane.faces = []
+  pane.hidden = []
   let cuts_of: [[int]] = []
   let asks: [text] = []
   for i in 0..length(plan.faces)
     let wanted = wanted_font(inside, document, looks, plan, i, asks)
     let name = wanted.name
-    push(leaf.hidden, wanted.hides)
+    push(pane.hidden, wanted.hides)
     push(cuts_of, take wanted.cuts)
     if not contains(inside.face_at, name)
       inside.face_at[name] = length(inside.faces)
       push(inside.faces, nonion.Face(average=-1.0))
       push(new_faces, name)
-    push(leaf.faces, inside.face_at[name])
+    push(pane.faces, inside.face_at[name])
   let new_words: [text] = []
   inside.asked_words = []
   let asked: {text: bool} = {}
   for word in plan.words
     if word.what == ""
       continue
-    let which = leaf.faces[word.face]
+    let which = pane.faces[word.face]
     let name = f"{which} {word.what}"
     if contains(inside.widths, name)
       word.w = inside.widths[name]
@@ -458,7 +528,7 @@ fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, looks: noni
     inside.waits = true
     return true
   for i, face in plan.faces
-    let known = inside.faces[leaf.faces[i]]
+    let known = inside.faces[pane.faces[i]]
     face.up = known.up
     face.down = known.down
     face.gap = known.gap
@@ -484,50 +554,89 @@ fn take_sizes(inside: Inside, t: Talk)
   inside.asked_words = []
   inside.waits = false
 
-# What the person did. Scripts hear of it first.
+# What the person did. Scripts hear of it first. All places come as places on the first page.
 fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
-  let document = e.pages[0].documents[0]
+  let offset = e.pages[0].documents[0].top
+  settle_panes(inside, leaf, e)
   if kind == int(Ask.moved)
     inside.x = next_far(t)
     inside.y = next_far(t)
-    script.move_mouse(e, inside.x, inside.y - document.top, script.Keys())
+    let page = leaf.held
+    if page < 0
+      page = page_at(leaf, e, inside.x, inside.y - offset)
+    mouse_to(leaf, e, page)
+    let corner = corner_of(e, page)
+    script.enter_page(e, page)
+    script.move_mouse(e, inside.x - corner[0], inside.y - offset - corner[1], script.Keys())
   else if kind == int(Ask.left)
     inside.x = -1.0
+    script.enter_page(e, leaf.over)
     script.leave_mouse(e)
   else if kind == int(Ask.pressed)
     let x = next_far(t)
-    let y = next_far(t) - document.top
+    let y = next_far(t) - offset
     let clicks = next_whole(t)
     let shift = next_yes(t)
-    script.press_mouse(e, x, y, 0, clicks, script.Keys(shift=shift, ctrl=next_yes(t)))
+    let page = page_at(leaf, e, x, y)
+    let corner = corner_of(e, page)
+    mouse_to(leaf, e, page)
+    give_keys_to(inside, leaf, e, page)
+    leaf.held = page
+    script.enter_page(e, page)
+    script.press_mouse(e, x - corner[0], y - corner[1], 0, clicks, script.Keys(shift=shift, ctrl=next_yes(t)))
     leaf.clicks = clicks
   else if kind == int(Ask.released)
     let x = next_far(t)
-    let y = next_far(t) - document.top
-    script.release_mouse(e, x, y, 0, leaf.clicks, script.Keys(ctrl=next_yes(t)))
+    let y = next_far(t) - offset
+    let page = max(leaf.held, 0)
+    leaf.held = -1
+    let corner = corner_of(e, page)
+    script.enter_page(e, page)
+    script.release_mouse(e, x - corner[0], y - corner[1], 0, leaf.clicks, script.Keys(ctrl=next_yes(t)))
   else if kind == int(Ask.turned)
     let x = next_far(t)
-    let y = next_far(t) - document.top
+    let y = next_far(t) - offset
     let across = next_far(t)
     let down = next_far(t)
-    if not script.turn_wheel(e, x, y, across, down, script.Keys())
-      tell(inside, Tell.back, far(down))
+    # A frame that is at its end leaves the rest to the page around it.
+    let page = page_at(leaf, e, x, y)
+    while true
+      let corner = corner_of(e, page)
+      script.enter_page(e, page)
+      if script.turn_wheel(e, x - corner[0], y - corner[1], across, down, script.Keys())
+        break
+      if page == 0
+        tell(inside, Tell.back, far(down))
+        break
+      if scroll_frame(leaf, e, page, down)
+        break
+      page = e.pages[page].parent
   else if kind == int(Ask.typed)
     let what = next_words(t)
+    script.enter_page(e, leaf.keys)
     script.type_text(e, what, next_yes(t))
   else if kind == int(Ask.key)
     let name = next_words(t)
     let keys = script.Keys(ctrl=next_yes(t), shift=next_yes(t), alt=next_yes(t))
     let letters = next_words(t)
+    script.enter_page(e, leaf.keys)
     # Of several letters in one frame, the key is the one of the last.
     let from = 0
     while from + letter_size(letters, from) < length(letters)
       let one = slice(letters, from, from + letter_size(letters, from))
-      use_key(inside, e, upper(one), one, keys)
+      use_key(inside, leaf, e, upper(one), one, keys)
       from += length(one)
-    use_key(inside, e, name, slice(letters, from, length(letters)), keys)
+    use_key(inside, leaf, e, name, slice(letters, from, length(letters)), keys)
+  script.enter_page(e, 0)
   hear_scripts(inside, leaf, e)
   leaf.more = true
+
+# The mouse went to another page.
+fn mouse_to(leaf: Leaf, e: script.Engine, page: int)
+  if page != leaf.over
+    script.enter_page(e, leaf.over)
+    script.leave_mouse(e)
+    leaf.over = page
 
 fn letter_size(what: text, at: int) -> int
   let out = 1
@@ -535,14 +644,29 @@ fn letter_size(what: text, at: int) -> int
     out += 1
   return out
 
-fn use_key(inside: Inside, e: script.Engine, name: text, letter: text, keys: script.Keys)
+fn use_key(inside: Inside, leaf: Leaf, e: script.Engine, name: text, letter: text, keys: script.Keys)
   let writes = letter != "" and not keys.ctrl
   if not script.press_key(e, name, letter, keys, false)
-    let document = e.pages[0].documents[0]
+    let document = e.pages[leaf.keys].documents[0]
     if writes and takes_text(document, document.focused)
       script.type_text(e, letter, false)
     else if not keys.alt and not keys.ctrl
-      tell(inside, Tell.unused, words(name) + whole(yes(keys.shift)))
+      let page = 0.875 * e.pages[leaf.keys].looks[0].height
+      let down = 0.0
+      if name == "Down"
+        down = 40.0
+      else if name == "Up"
+        down = -40.0
+      else if name == "PageDown" or name == "Space" and not keys.shift
+        down = page
+      else if name == "PageUp" or name == "Space"
+        down = -page
+      else if name == "End"
+        down = 30000000.0
+      else if name == "Home"
+        down = -30000000.0
+      if leaf.keys == 0 or down == 0.0 or not scroll_frame(leaf, e, leaf.keys, down)
+        tell(inside, Tell.unused, words(name) + whole(yes(keys.shift)))
   # Noice doesn't say when a key comes up again.
   script.release_key(e, name, letter, keys)
 
@@ -553,6 +677,7 @@ fn report(inside: Inside)
   let leaf = inside.leaves[inside.at]
   let e = leaf.engine
   if e
+    settle_panes(inside, leaf, e)
     let p = e.pages[0]
     let document = p.documents[0]
     if leaf.is_drawn or nonion.is_read(document)
@@ -560,22 +685,46 @@ fn report(inside: Inside)
       if about != leaf.about
         leaf.about = about
         tell(inside, Tell.about, about)
-    if not holds_back(leaf, p)
-      report_page(inside, leaf, document, p.looks[0], p.plans[0])
+    if not holds_back(leaf, leaf.panes[0], p)
+      for i in pages_in_order(e)
+        report_parts(inside, leaf, e, i)
+      if not inside.waits and document.stale == 0
+        for i in pages_in_order(e)
+          if leaf.panes[i].is_placed and e.pages[i].documents[0].stale == 0
+            send_surfaces(inside, leaf.panes[i], e.pages[i].documents[0], e.pages[i].plans[0])
+            if i > 0 and leaf.panes[i].aims
+              aim_frame(leaf, leaf.panes[i], e.pages[i])
+        report_page(inside, leaf, e, document, p.looks[0], p.plans[0])
 
-fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan)
+# What one page of the engine wants.
+fn report_parts(inside: Inside, leaf: Leaf, e: script.Engine, page: int)
+  let p = e.pages[page]
+  let document = p.documents[0]
   let wishes = take document.wishes
   document.wishes = []
   for wish in wishes
-    report_wish(inside, leaf, document, looks, plan, wish)
+    if page == 0
+      report_wish(inside, leaf, document, p.looks[0], p.plans[0], wish)
+    else
+      report_frame_wish(inside, leaf, e, page, wish)
   if document.copied != ""
     tell(inside, Tell.copied, words(document.copied))
     document.copied = ""
-  find_letters(inside, leaf, document, looks)
+  find_letters(inside, document, p.looks[0])
   give_drawables(inside, document)
-  if inside.waits or document.stale > 0
-    return
-  send_surfaces(inside, document, plan)
+
+# A frame that begins somewhere in the middle of its page.
+fn aim_frame(leaf: Leaf, pane: Pane, p: script.Page)
+  let document = p.documents[0]
+  let aim = nonion.aim(document, after_sign(document.address))
+  if aim > 0 or nonion.is_read(document)
+    pane.aims = false
+    let top = top_of(document, p.looks[0], p.plans[0], aim, pane.height)
+    if top >= 0.0
+      document.top = top
+    leaf.changed = true
+
+fn report_page(inside: Inside, leaf: Leaf, e: script.Engine, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan)
   if leaf.aims and (nonion.is_read(document) or nonion.aim(document, after_sign(document.address)) > 0)
     leaf.aims = false
     let aim = nonion.aim(document, after_sign(document.address))
@@ -594,23 +743,30 @@ fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
     # More than can be seen, so that scrolling has something to show before the next part is there.
     leaf.from = floor(max(document.top - inside.height * 1.5, 0.0))
     leaf.to = document.top + inside.height * 2.5
-    if plan.changes > 0
-      # Slow changes of color are pictures, and they only come up when the page is drawn.
-      size_pictures(inside, document, plan)
-    tell(inside, Tell.drawn, drawn(inside, document, leaf, plan))
+    tell(inside, Tell.drawn, drawn(inside, leaf, e))
   let line = ""
-  if takes_text(document, document.focused)
+  let typing = e.pages[leaf.keys].documents[0]
+  if takes_text(typing, typing.focused) and length(e.pages[leaf.keys].plans) > 0
     line = whole(1)
     let at = far(0.0) + far(-100.0) + far(0.0)
-    for one in plan.drawings
+    for one in e.pages[leaf.keys].plans[0].drawings
       if one.kind == nonion.Draw.cursor
-        at = far(one.left) + far(one.top) + far(one.h)
+        if leaf.keys == 0
+          at = far(one.left) + far(one.top) + far(one.h)
+        else
+          let corner = corner_of(e, leaf.keys)
+          at = far(one.left + corner[0]) + far(one.top - typing.top + corner[1] + document.top) + far(one.h)
     line += at
   else
     line = whole(0)
   let pointer = "default"
   if inside.x >= 0.0
-    pointer = nonion.pointer_at(document, looks, plan, inside.x, inside.y)
+    if leaf.over == 0
+      pointer = nonion.pointer_at(document, looks, plan, inside.x, inside.y)
+    else if length(e.pages[leaf.over].plans) > 0
+      let corner = corner_of(e, leaf.over)
+      let p = e.pages[leaf.over]
+      pointer = nonion.pointer_at(p.documents[0], p.looks[0], p.plans[0], inside.x - corner[0], inside.y - document.top - corner[1] + p.documents[0].top)
   let said = words(pointer) + line
   if said != inside.said
     inside.said = said
@@ -656,22 +812,83 @@ fn report_wish(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
         leaf.address = copy(wish.address)
         let e = leaf.engine
         if e
-          go_to_step(e, 0, wish.address, true)
+          go_to_step(e, 0, 0, wish.address, true)
         tell(inside, Tell.inside, words(wish.address) + far(top_of(document, looks, plan, int(wish.node), inside.height)))
     nonion.Errand.send
       tell(inside, Tell.sends, words(wish.address) + words(wish.type) + words(wish.body))
     nonion.Errand.open
       tell(inside, Tell.opens, words(wish.address) + words(wish.window))
 
+# The same in a frame, where everything stays in its box.
+fn report_frame_wish(inside: Inside, leaf: Leaf, e: script.Engine, page: int, wish: nonion.Wish)
+  let p = e.pages[page]
+  let document = p.documents[0]
+  match wish.errand
+    nonion.Errand.warn
+      let left = -1.0
+      let bottom = -1.0
+      let corner = corner_of(e, page)
+      for one in p.plans[0].targets
+        if one.node == wish.node
+          left = one.left + corner[0]
+          bottom = one.bottom - document.top + corner[1] + e.pages[0].documents[0].top
+          break
+      tell(inside, Tell.warns, words(wish.words) + far(left) + far(bottom))
+    nonion.Errand.scroll
+      let top = wish.top
+      if wish.address != ""
+        top = top_of(document, p.looks[0], p.plans[0], int(wish.node), p.looks[0].height)
+        if wish.address != document.address
+          go_to_step(e, page, 0, wish.address, true)
+      if top >= 0.0
+        scroll_frame(leaf, e, page, top - document.top)
+    nonion.Errand.send
+      return
+    nonion.Errand.open
+      if contains(["_blank", "_top"], lower(wish.window)) or lower(wish.window) == "_parent" and p.parent == 0
+        tell(inside, Tell.opens, words(wish.address) + words(wish.window))
+
+# What there is to draw, for the window. Everything is moved by `x` and `y`, and what lies outside of `top` and `bottom` is left out, unless
+# it's in something that stays in sight. `fades` is how strong the box around a frame
+# is, and `around` that box when it has round corners.
+record Sheet count=0 parts="" from=0.0 deep=0 x=0.0 y=0.0 top=0.0 bottom=0.0 fades=1.0 around:nonion.Drawing
+
 # The part of the page from `leaf.from` to `leaf.to`.
-fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
+fn drawn(inside: Inside, leaf: Leaf, e: script.Engine) -> text
+  let sheet = Sheet(from=leaf.from, top=leaf.from, bottom=leaf.to)
+  draw_part(inside, leaf, e, 0, sheet)
+  return far(leaf.from) + far(leaf.to) + far(e.pages[0].plans[0].height) + far(room_of(leaf.panes[0])) + whole(sheet.count) + sheet.parts
+
+fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: Sheet)
+  let p = e.pages[page]
+  let pane = leaf.panes[page]
+  let document = p.documents[0]
+  let plan = p.plans[0]
+  if plan.changes > 0
+    # Slow changes of color are pictures, and they only come up when the page is drawn.
+    size_pictures(inside, document, plan)
+  let parts = sheet.parts
+  sheet.parts = ""
   let count = 0
-  let parts = ""
   # How deep in things that stay in sight, which count for every part of the page.
-  let deep = 0
+  let deep = sheet.deep
+  let x = sheet.x
+  let y = sheet.y
+  # In a frame, what stays in sight is moved here, because the window doesn't know how far frames are scrolled.
+  let moves: [number] = []
+  let rounded = not is_empty_box(sheet)
   for one in plan.drawings
     let kind = one.kind
     if kind == nonion.Draw.pin or kind == nonion.Draw.unpin
+      if page > 0
+        if kind == nonion.Draw.pin
+          push(moves, clamp(document.top - one.left, -one.h, one.w) - one.top)
+        else if length(moves) > 0
+          pop(moves)
+        y = sheet.y
+        if length(moves) > 0
+          y += moves[length(moves) - 1]
+        continue
       count += 1
       parts += whole(int(kind))
       deep -= 1
@@ -683,15 +900,53 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
     let around = one.size * 2.0
     if one.turn != 0.0
       around += one.w
-    if not cuts and deep == 0 and (one.top - around > leaf.to or one.top + one.h + around < leaf.from)
+    if not cuts and deep == 0 and (one.top + y - around > sheet.bottom or one.top + y + one.h + around < sheet.top)
       continue
-    if kind == nonion.Draw.word and leaf.hidden[plan.words[one.which].face]
+    if kind == nonion.Draw.word and pane.hidden[plan.words[one.which].face]
+      continue
+    if kind == nonion.Draw.picture and plan.pictures[one.which].frame > 0
+      let node = int(plan.pictures[one.which].frame)
+      if not contains(p.inner, node)
+        continue
+      let next = p.inner[node]
+      if not contains(leaf.panes, next) or not script.has_page(e, next)
+        continue
+      if not leaf.panes[next].is_placed or e.pages[next].parent != page or length(e.pages[next].plans) == 0
+        continue
+      let part = Sheet(from=sheet.from, deep=deep, x=one.left + x, top=max(sheet.top, one.top + y), bottom=min(sheet.bottom, one.top + y + one.h))
+      part.y = one.top + y - e.pages[next].documents[0].top
+      part.fades = sheet.fades * number(one.color // 16777216) / 255.0
+      if one.radius > 0.0 or length(one.corners) > 0
+        let shape = copy(one)
+        shape.left += x
+        shape.top += y
+        part.around = shape
+      parts += start_of_cut(sheet, one, x, y)
+      part.parts = parts
+      parts = ""
+      draw_part(inside, leaf, e, next, part)
+      parts = part.parts
+      part.parts = ""
+      count += part.count + 2
+      if leaf.panes[next].bar
+        parts += bar_of(sheet, one, x, y, e.pages[next].documents[0].top, e.pages[next].plans[0].height)
+        count += 1
+      parts += end_of_cut()
       continue
     count += 1
+    if kind == nonion.Draw.box and rounded
+      let corner = sheet.around
+      if corner
+        if one.left + x <= corner.left and one.top + y <= corner.top and one.left + x + one.w >= corner.left + corner.w and one.top + y + one.h >= corner.top + corner.h
+          parts += rounded_box(sheet, one, corner)
+          continue
     parts += whole(int(kind))
-    parts += whole(one.color)
-    parts += far(one.left)
-    parts += far(one.top - leaf.from)
+    if sheet.fades < 1.0 and one.color >= 0
+      parts += whole(int(number(one.color // 16777216) * sheet.fades) * 16777216 + one.color % 16777216)
+    else
+      parts += whole(one.color)
+    parts += far(one.left + x)
+    parts += far(one.top + y - sheet.from)
     parts += far(one.w)
     parts += far(one.h)
     parts += far(one.radius)
@@ -705,12 +960,12 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
         parts += far(corner)
     if kind == nonion.Draw.word
       let word = plan.words[one.which]
-      parts += whole(leaf.faces[word.face])
+      parts += whole(pane.faces[word.face])
       parts += words(word.what)
     else if kind == nonion.Draw.picture or kind == nonion.Draw.tinted
       let picture = plan.pictures[one.which]
       if picture.surface > 0
-        parts += whole(surface_number(inside, int(picture.surface)))
+        parts += whole(surface_number(inside, pane, int(picture.surface)))
       else
         parts += whole(number_of(inside, nonion.resolve(nonion.base(document), picture.address), picture))
       parts += whole(length(one.part))
@@ -722,4 +977,33 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
         parts += fine(edge)
     else
       parts += whole(int(one.which))
-  return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts
+  sheet.parts = parts
+  sheet.count += count
+
+fn plain_part(kind: nonion.Draw, color: int, left: number, top: number, w: number, h: number, radius: number) -> text
+  return whole(int(kind)) + whole(color) + far(left) + far(top) + far(w) + far(h) + far(radius) + far(0.0) + far(0.0) + fine(0.0) + fine(0.0)
+
+fn is_empty_box(sheet: Sheet) -> bool
+  if sheet.around
+    return false
+  return true
+
+# What fills a frame with round corners gets them too.
+fn rounded_box(sheet: Sheet, one: nonion.Drawing, corner: nonion.Drawing) -> text
+  let color = whole(int(number(one.color // 16777216) * sheet.fades) * 16777216 + one.color % 16777216)
+  let out = whole(int(nonion.Draw.box)) + color + far(corner.left) + far(corner.top - sheet.from) + far(corner.w) + far(corner.h) + far(corner.radius) + far(0.0) + far(0.0) + fine(0.0) + fine(0.0) + whole(length(corner.corners))
+  for size in corner.corners
+    out += far(size)
+  return out + whole(0)
+
+fn start_of_cut(sheet: Sheet, one: nonion.Drawing, x: number, y: number) -> text
+  return plain_part(nonion.Draw.cut, 0, one.left + x, one.top + y - sheet.from, one.w, one.h, one.radius) + whole(0)
+
+fn end_of_cut() -> text
+  return plain_part(nonion.Draw.uncut, 0, 0.0, 0.0, 0.0, 0.0, 0.0) + whole(0)
+
+# The bar at the right of a frame.
+fn bar_of(sheet: Sheet, one: nonion.Drawing, x: number, y: number, top: number, high: number) -> text
+  let long = max(one.h * one.h / max(high, 1.0), 20.0)
+  let at = (one.h - long) * clamp(top / max(high - one.h, 1.0), 0.0, 1.0)
+  return plain_part(nonion.Draw.box, 2155905152, one.left + x + one.w - bar_wide + 2.0, one.top + y - sheet.from + at, bar_wide - 4.0, long, 3.0) + whole(0) + whole(0)

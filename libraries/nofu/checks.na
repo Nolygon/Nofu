@@ -228,6 +228,31 @@ fn test_loads_of_scripts()
   expect(hears(near, window, load_words(8, "fetch", "GET", folder + "a.js", [], false, "follow")) == no_load(8))
   expect(hears(near, window, load_words(8, "script", "GET", folder + "secret.txt", [], false, "follow")) == no_load(8))
 
+# A page of another website never comes into this process, and one that doesn't want to be in a frame neither.
+fn test_pages_for_frames()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  if not own
+    expect(false)
+    return
+  for address in ["https://two.example/", "http://one.example/", "https://one.example:8443/", "https://one.example.two.example/", put_secret() + "secret.txt"]
+    expect(hears(web, window, load_words(3, "frame", "GET", address, [], true, "follow")) == no_load(3))
+  expect(length(own.trips) == 0)
+  let stop = own.stops[own.at]
+  let trip = Trip(page=1, number=2, kind="frame", address="https://one.example/a")
+  let load = fetch.Load(status=200, words="OK", address="https://one.example/a", type="text/html", body=bytes_from("secret"))
+  expect(contains(answer_for(own, stop, trip, load), "secret"))
+  for said in [["x-frame-options", "DENY"], ["content-security-policy", "default-src *; frame-ancestors 'none'"], ["content-security-policy", "frame-ancestors https://two.example"]]
+    load.said = copy(said)
+    expect(answer_for(own, stop, trip, load) == whole(1) + whole(2) + whole(0))
+  for said in [["x-frame-options", "SAMEORIGIN"], ["content-security-policy", "frame-ancestors 'self'"], ["content-security-policy", "frame-ancestors https://*.example"]]
+    load.said = copy(said)
+    expect(contains(answer_for(own, stop, trip, load), "secret"))
+  load.said = []
+  load.address = "https://two.example/a"
+  expect(answer_for(own, stop, trip, load) == whole(1) + whole(2) + whole(0))
+
 fn test_headers_of_scripts()
   expect(clean_headers(["Cookie", "a=b", "Host", "x", "Origin", "https://two.example", "Sec-Fetch-Site", "none", "Referer", "x", "X-Good", "a\r\nCookie: b", "bad name", "x"]) == ["x-good", "a  Cookie: b"])
   expect(is_plain_request("POST", ["Content-Type", "text/plain; charset=utf-8"]) and not is_plain_request("POST", ["Content-Type", "text/xml"]) and not is_plain_request("PATCH", []))
