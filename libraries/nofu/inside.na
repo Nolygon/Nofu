@@ -134,6 +134,8 @@ record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  # The drawing that the window has, of the page `at`.
+  told_drawn=""
   # Only one, for `NOFU_SLOW`.
   slow:[Slow]
   # What the window knows about the words that it looks for.
@@ -418,6 +420,7 @@ fn come_to(inside: Inside, which: int)
       script.leave_page(e)
       hear_scripts(inside, old, e)
   inside.at = which
+  inside.told_drawn = ""
   inside.waits = false
   inside.later = []
   inside.asked_files = {}
@@ -465,6 +468,7 @@ fn show_leaf(inside: Inside, t: Talk)
       tell(inside, Tell.done, "")
   leaf.aims = aims
   leaf.address = address
+  inside.told_drawn = ""
   leaf.changed = true
   let document = e.pages[0].documents[0]
   if document.address != address
@@ -1192,7 +1196,11 @@ fn report_page(inside: Inside, leaf: Leaf, e: script.Engine, document: nonion.Do
     if leaf.from < plan.from and plan.from > 0.0 or leaf.to > plan.to
       choose_part(document, inside.height)
       nonion.paint(document, looks, plan)
-    tell(inside, Tell.drawn, drawn(inside, leaf, e))
+    let all = drawn(inside, leaf, e)
+    # What changed can be far from what is seen, and then the window has no reason to draw itself again.
+    if all != inside.told_drawn
+      tell(inside, Tell.drawn, all)
+      inside.told_drawn = all
   let line = ""
   let typing = e.pages[leaf.keys].documents[0]
   if takes_text(typing, typing.focused) and length(e.pages[leaf.keys].plans) > 0

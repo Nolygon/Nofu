@@ -57,6 +57,10 @@ record Web
   # Where the sound of films comes out, once there is some, and how many thousandths of a second the next picture of one waits.
   speaker:noice.Speaker
   soon=0
+  # For `NOFU_SLOW`: how often the window drew itself since `counted_at`, and what asked for it.
+  frames=0
+  counted_at=0
+  causes:{text: int}
   # What comes from the internet, once a page needs it.
   folder=""
   internet:fetch.Web

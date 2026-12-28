@@ -53,6 +53,8 @@ fn work_on_loads(web: Web, window: noice.Window)
     if not load.done
       # Nothing wakes the window for it.
       let rest = rest_of(load)
+      if web.counted_at > 0
+        note_cause(web, "waiting for an answer of " + origin_of_page(load.address))
       if window.soon == 0 or window.soon > rest
         window.soon = rest
 

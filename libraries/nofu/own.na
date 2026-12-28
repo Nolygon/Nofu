@@ -394,7 +394,35 @@ fn tidy_window(web: Web)
   web.churned = 0
   web.tidied_at = clock()
 
+# Something that makes the window draw itself again, for `tell_frames`.
+fn note_cause(web: Web, what: text)
+  if web.counted_at > 0
+    web.causes[what] = get(web.causes, what, 0) + 1
+
+# With `NOFU_SLOW`, the console of the first page tells every two seconds how often the window drew itself, and why, if that was more than
+# five times a second. What moves the mouse or belongs to the program itself isn't among the causes.
+fn tell_frames(web: Web)
+  if web.counted_at == 0
+    if environment("NOFU_SLOW") == ""
+      web.counted_at = -1
+      return
+    web.counted_at = clock()
+  if web.counted_at < 0
+    return
+  web.frames += 1
+  if clock() - web.counted_at < 2000000
+    return
+  if web.frames > 10 and length(web.pages) > 0
+    let line = f"slow: the window drew itself {web.frames} times in {(clock() - web.counted_at) // 1000} ms"
+    for what, many in web.causes
+      line += f"\n  {many} times: {what}"
+    push(web.pages[0].said, line)
+  web.frames = 0
+  clear(web.causes)
+  web.counted_at = clock()
+
 fn hear_own(web: Web, window: noice.Window)
+  tell_frames(web)
   web.heard = []
   web.soon = 0
   web.asks_before = take web.asks
@@ -530,6 +558,8 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
     for one in answers
       if length(one) >= small_message
         churn(web, length(one))
+      if web.counted_at > 0
+        note_cause(web, "a message from the page of the " + slice(message_name(one), 0, find(message_name(one), " with")))
       if not hear_page(web, window, fonts, page, own, one)
         push(page.said, "error: Nofu ended the page's process, because a message from it makes no sense: " + message_name(one))
         lose(page, own, stopped_working)
@@ -1579,10 +1609,14 @@ fn show_flat(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [n
   if own.news
     # The program reads what is new in the next frame.
     ui.soon = 1
+    note_cause(web, "something new for the program")
   else if own.told > own.done
+    note_cause(web, "waiting for the page")
     ui.soon = 100
     if own.slow
       ui.soon = 1000
+  if web.soon > 0
+    note_cause(web, "a film")
   if web.soon > 0 and (ui.soon == 0 or ui.soon > web.soon)
     ui.soon = web.soon
   if own.inside
