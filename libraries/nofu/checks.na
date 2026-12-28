@@ -189,7 +189,7 @@ fn test_nothing_from_home()
     expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1))
 
 fn load_words(number: int, kind: text, method: text, address: text, headers: [text], cookies: bool, redirects: text) -> text
-  return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects)
+  return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects) + whole(0)
 
 # What the page hears about a load that it can't have.
 fn no_load(number: int) -> text
@@ -578,6 +578,16 @@ fn test_what_websites_keep()
   if fresh
     expect(not contains(store_words(empty, fresh, true), "name"))
 
+# Only what a script asks for may come in pieces. The answer of a frame or a picture is checked as a whole.
+fn test_answers_in_pieces()
+  for kind in ["frame", "script", "film", "nothing", "ask"]
+    let window = noice.Window()
+    let web = from_web(window, "https://one.example/")
+    let own = web.pages[0].own
+    if own
+      hears(web, window, whole(int(Tell.loads)) + whole(1) + whole(5) + words(kind) + words("GET") + words("https://one.example/x") + list_words([]) + words("") + whole(0) + words("follow") + whole(1))
+      expect(length(own.trips) == 0)
+
 fn test_memory_that_scripts_can_fill()
   let window = noice.Window()
   let web = from_web(window, "https://one.example/")
@@ -588,7 +598,7 @@ fn test_memory_that_scripts_can_fill()
     return
   let large = join(filled(4000000, "a"), "")
   for i in 0..40
-    hears(web, window, whole(int(Tell.loads)) + whole(1) + whole(i) + words("fetch") + words("POST") + words("https://one.example/slow") + list_words([]) + words(large) + whole(0) + words("follow"))
+    hears(web, window, whole(int(Tell.loads)) + whole(1) + whole(i) + words("fetch") + words("POST") + words("https://one.example/slow") + list_words([]) + words(large) + whole(0) + words("follow") + whole(0))
   expect(length(own.trips) == most_sent // 4000000)
   end_trips(web, own, false)
   for i in 0..10

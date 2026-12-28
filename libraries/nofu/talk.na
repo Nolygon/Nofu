@@ -44,7 +44,10 @@ use apart
 #   line_over   it has ended: the code, the reason, whether both sides said goodbye, and whether something went wrong
 #   seek      words to look for on the page, or "" to end that
 #   seek_next how many of them to go on, or back below 0
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next
+#   load_begins  the head of an answer whose body comes in pieces, as `loaded` has it. The other two begin with the same two numbers
+#   load_brings  some bytes of it
+#   load_ends    whether that was all of it
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with

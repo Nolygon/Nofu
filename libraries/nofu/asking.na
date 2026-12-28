@@ -43,7 +43,7 @@ callback fn answer_now(place: int, same: int) -> int32
   if asks.what == script.Wants.alert
     said += whole(1) + words(without_zeros(asks.method)) + words(without_zeros(asks.words)) + words(without_zeros(asks.body))
   else
-    said += whole(0) + whole(now_number) + words(asks.words) + words(asks.method) + words(asks.address) + list_words(asks.headers) + words(without_zeros(asks.body)) + whole(yes(asks.sends_cookies)) + words(asks.redirects)
+    said += whole(0) + whole(now_number) + words(asks.words) + words(asks.method) + words(asks.address) + list_words(asks.headers) + words(without_zeros(asks.body)) + whole(yes(asks.sends_cookies)) + words(asks.redirects) + whole(0)
   if length(said) > longest
     script.no_answer_at(place)
     return 0

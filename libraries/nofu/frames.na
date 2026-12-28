@@ -226,7 +226,7 @@ fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: scri
   tell(inside, Tell.frame, about + whole(0) + words("") + words(""))
   if size != ""
     tell(inside, Tell.framed, whole(number) + size)
-  tell(inside, Tell.loads, whole(number) + words("frame") + words(method) + words(want.address) + list_words(want.headers) + words(without_zeros(want.body)) + whole(1) + words("follow"))
+  tell(inside, Tell.loads, whole(number) + words("frame") + words(method) + words(want.address) + list_words(want.headers) + words(without_zeros(want.body)) + whole(1) + words("follow") + whole(0))
 
 # The page that an address with `data:` has in it, for a frame. Only pages and plain words count.
 fn page_in_data(address: text) -> text

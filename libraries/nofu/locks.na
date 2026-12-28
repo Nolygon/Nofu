@@ -21,10 +21,10 @@ library "kernel32.dll"
 
 # The calls of the Linux kernel that a page may make. `mmap` and `mprotect` come first, since those must not make memory that runs.
 fn calls_on_x86() -> [int]
-  return [9, 10, 0, 1, 3, 5, 7, 11, 12, 13, 14, 15, 20, 24, 25, 28, 35, 39, 44, 45, 60, 131, 186, 202, 204, 219, 228, 230, 231, 234, 271, 318, 334]
+  return [9, 10, 0, 1, 3, 5, 7, 11, 12, 13, 14, 15, 20, 24, 25, 28, 35, 39, 44, 45, 60, 97, 131, 186, 202, 204, 219, 228, 230, 231, 234, 271, 318, 334]
 
 fn calls_on_arm() -> [int]
-  return [222, 226, 63, 64, 57, 80, 73, 215, 214, 134, 135, 139, 66, 124, 216, 233, 101, 172, 206, 207, 93, 132, 178, 98, 123, 128, 113, 115, 94, 131, 278, 293]
+  return [222, 226, 63, 64, 57, 80, 73, 215, 214, 134, 135, 139, 66, 124, 216, 233, 101, 172, 206, 207, 93, 132, 178, 98, 123, 128, 113, 115, 94, 131, 163, 278, 293]
 
 # The page's process calls this once, before it reads anything.
 fn lock_page()
@@ -35,12 +35,23 @@ fn lock_page()
   else if platform() == "windows"
     t_give_back()
 
+# How many bytes of addresses this process has.
+fn addresses_now() -> int
+  let about = read_file("/proc/self/status") else ""
+  for line in lines(about)
+    if starts_with(line, "VmSize:")
+      let count = int(trim(replace(slice(line, 7, length(line)), "kB", ""))) else 0
+      return count * 1024
+  return 0
+
 fn lock_on_linux(calls: [int], machine: int)
-  # It ends with the window (1 and 9), and gets 8 GB of addresses at most.
+  # It ends with the window (1 and 9), and gets 8 GB of addresses at most on top of those that it has. Before that, Noira
+  # sets aside more of them than it uses. Once it can read that there is a limit (`getrlimit`), it doesn't do that any more.
   l_control_plain(1, 9, 0, 0, 0)
+  let room = 8589934592 + addresses_now()
   let most = bytes(16)
-  put_whole(most, 0, 8589934592)
-  put_whole(most, 8, 8589934592)
+  put_whole(most, 0, room)
+  put_whole(most, 8, room)
   l_limit(9, most)
   # Nobody writes down what was in the memory when it crashes, which can take seconds. (0 would not count for all ways to do that.)
   put_whole(most, 0, 1)

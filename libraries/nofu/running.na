@@ -213,7 +213,7 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
     script.Wants.load
       push(pane.loads, number)
       let headers = list_words(want.headers)
-      tell(inside, Tell.loads, whole(number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects))
+      tell(inside, Tell.loads, whole(number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects) + whole(yes(want.in_pieces)))
     script.Wants.stop
       forget_number(pane.loads, number)
       tell(inside, Tell.unloads, whole(number))
@@ -313,6 +313,40 @@ fn take_load(inside: Inside, t: Talk)
   let address = next_words(t)
   let headers = next_list(t)
   script.got_load(e, number % numbers_of_pane, status, about, address, headers, with_zeros(next_words(t)))
+  script.enter_page(e, 0)
+
+# An answer that comes in pieces: the head, some bytes, or the end.
+fn take_piece(inside: Inside, kind: int, t: Talk)
+  let which = next_whole(t)
+  let number = next_whole(t)
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  settle_panes(inside, leaf, e)
+  let i = pane_with(leaf, number // numbers_of_pane)
+  if i < 0
+    # Its frame is gone, and nobody else would end this.
+    if kind != int(Ask.load_ends)
+      tell(inside, Tell.unloads, whole(number))
+    return
+  let pane = leaf.panes[i]
+  if not contains(pane.loads, number)
+    return
+  leaf.more = true
+  script.enter_page(e, i)
+  if kind == int(Ask.load_begins)
+    let status = next_whole(t)
+    let about = next_words(t)
+    let address = next_words(t)
+    script.load_began(e, number % numbers_of_pane, status, about, address, next_list(t))
+  else if kind == int(Ask.load_brings)
+    script.load_brings(e, number % numbers_of_pane, with_zeros(next_words(t)))
+  else
+    forget_number(pane.loads, number)
+    script.load_ended(e, number % numbers_of_pane, next_yes(t))
   script.enter_page(e, 0)
 
 # A page that comes back after another one: nothing that was on its way for it still comes.

@@ -45,6 +45,10 @@ fn work_on_loads(web: Web, window: noice.Window)
       web.listens = true
       if fetch.waits_on_line(net, load.id) == 0
         continue
+    if load.flows and not load.done and load.got == load.taken and is_watched(web, load)
+      # An answer in pieces that waits for the next one.
+      web.listens = true
+      continue
     if not load.done
       # Nothing wakes the window for it.
       if window.soon == 0 or window.soon > 10
