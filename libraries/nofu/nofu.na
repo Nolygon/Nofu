@@ -73,6 +73,7 @@ record Web
 #   picture          the small picture of the website as a PNG file, or no bytes when it has none
 #   pictures         how often `picture` changed, so that a program knows when to load it again
 #   said             the newest lines that scripts wrote to the console, such as "error: ...". The program can empty it
+#   hits, hit        how often the words of `find_in` are on the page, and which of them is the current one, from 1 on
 #   number           for `close_page` and `page_with`
 #   process          the number that the system gives the process of this page, or 0 while it has none of its own
 record Page
@@ -90,6 +91,8 @@ record Page
   picture:bytes
   pictures=0
   said:[text]
+  hits=0
+  hit=0
   number=0
   process=0
   # The rest is for Nofu itself.
@@ -298,6 +301,17 @@ fn reload(page: Page)
 fn freeze_page(page: Page)
   page.frozen = ""
   freeze_own(page)
+
+# Looks for words on the page and marks all of them, without a difference between large and small letters or those with accents. The page
+# scrolls to the first one from what is in sight on. `page.hits` and `page.hit` say a little later how many there are. "" ends it, and so does
+# another page. `find_next` goes on to the next one with 1, and back with -1.
+fn find_in(page: Page, what: text)
+  if page.own
+    say_to(page.own, Ask.seek, words(slice(what, 0, whole_part(what, 1000))))
+
+fn find_next(page: Page, by: int)
+  if page.own
+    say_to(page.own, Ask.seek_next, whole(by))
 
 fn stop(page: Page)
   if page.own

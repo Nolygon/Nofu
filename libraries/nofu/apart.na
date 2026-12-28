@@ -653,6 +653,7 @@ fn live(words_of: [text])
     if worked and (rest < 0 or rest >= 500 or clock() - tidied >= tidy_after * 5)
       if clock() - tidied >= tidy_after
         # Reading a page and its scripts takes a lot of memory that nobody needs afterwards.
+        tidy_pages(inside)
         free_unused()
         tidied = clock()
         worked = false

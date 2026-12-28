@@ -587,6 +587,8 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
       say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
   own.questions = 0
+  page.hits = 0
+  page.hit = 0
   let aims = true
   if own.again and own.at >= 0
     let stop = own.stops[own.at]
@@ -832,6 +834,14 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     if own.copies and not t.bad
       noice.copy_text(what)
     own.copies = false
+  else if kind == int(Tell.found)
+    let count = next_whole(t)
+    let current = next_whole(t)
+    if t.bad or count < 0 or current < 0 or current > count
+      return false
+    page.hits = count
+    page.hit = current
+    own.news = true
   else if kind == int(Tell.sends)
     let address = real_address(next_letters(t))
     let type = next_letters(t)

@@ -45,7 +45,12 @@ fn main()
   let title = ""
   let bar = false
   let about = false
-  while noice.next_frame(window, ui, [-1.0, 0.0, -1.0])
+  # What to look for on the page, and whether its field is there and gets the keys.
+  let sought = ""
+  let seeks = false
+  let seek_now = false
+  let rows = [-1.0, 0.0, -1.0]
+  while noice.next_frame(window, ui, rows)
     nofu.hear(web, window)
     if prints
       for line in page.said
@@ -74,6 +79,28 @@ fn main()
       nofu.go(page, page.wants[0])
       page.wants = []
 
+    if seeks
+      noice.start_row(ui, [0.0, 90.0, 80.0, 80.0, 80.0])
+      if seek_now
+        noice.take_back_keys(window)
+        noice.focus_next(ui)
+        seek_now = false
+      let before = sought
+      sought = noice.edit(ui, sought, "Find on the page")
+      if sought != before
+        nofu.find_in(page, sought)
+      let by = noice.entered(ui)
+      noice.words(ui, f"{page.hit} of {page.hits}", ui.front)
+      if noice.button(ui, "Next") or by
+        nofu.find_next(page, 1)
+      if noice.button(ui, "Before")
+        nofu.find_next(page, -1)
+      if noice.button(ui, "Close") or ui.escape
+        seeks = false
+        ui.soon = 1
+        nofu.find_in(page, "")
+        nofu.give_keys(page)
+      noice.end_row(ui)
     noice.start_row(ui, [80.0, 80.0, 80.0, 0.0, 60.0, 90.0])
     if noice.button(ui, "Back")
       nofu.go_back(page)
@@ -117,6 +144,11 @@ fn main()
       said = "Loading"
     noice.words(ui, said, ui.front)
 
+    if nofu.shortcut(web, ui, "Ctrl+F")
+      seeks = true
+      seek_now = true
+      sought = ""
+      ui.soon = 1
     bar = nofu.shortcut(web, ui, "Ctrl+L")
     if bar
       ui.soon = 1
@@ -124,6 +156,9 @@ fn main()
       nofu.go_back(page)
     if nofu.shortcut(web, ui, "Alt+Right")
       nofu.go_forward(page)
+    rows = [-1.0, 0.0, -1.0]
+    if seeks
+      rows = [-1.0, -1.0, 0.0, -1.0]
   nofu.close_web(web)
 
 # Writes a page about tofu into the folder of the program, and gives back its address.

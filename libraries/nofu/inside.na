@@ -98,6 +98,8 @@ record FrameLoad frame=0 turn=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  # What the window knows about the words that it looks for.
+  found=""
   # Whether scripts can wait for the window, and on Windows where the memory for that is, see asking.na.
   can_wait=false
   waits_at=0
@@ -291,7 +293,27 @@ fn hear_one(inside: Inside, message: text)
       if e
         if leaf.is_drawn
           leaf.hurries = true
-          use_input(inside, leaf, e, kind, t)
+          if kind == int(Ask.seek) or kind == int(Ask.seek_next)
+            seek_on_page(inside, e, kind, t)
+          else
+            use_input(inside, leaf, e, kind, t)
+
+fn tidy_pages(inside: Inside)
+  for number, leaf in inside.leaves
+    if leaf.engine
+      script.tidy(leaf.engine)
+
+# Looks for words on the page. With "" that is over.
+fn seek_on_page(inside: Inside, e: script.Engine, kind: int, t: Talk)
+  let p = e.pages[0]
+  if length(p.plans) == 0
+    return
+  let document = p.documents[0]
+  if kind == int(Ask.seek)
+    nonion.find_words(document, p.looks[0], p.plans[0], next_words(t))
+    nonion.next_hit(document, p.looks[0], p.plans[0], 0)
+  else
+    nonion.next_hit(document, p.looks[0], p.plans[0], next_whole(t))
 
 fn come_to(inside: Inside, which: int)
   if contains(inside.leaves, inside.at)
@@ -440,6 +462,9 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
       nonion.lay_out(document, p.looks[0], pane.plans[0])
       p.plans = take pane.plans
       pane.plans = []
+      if document.looks_for != ""
+        # The words may be somewhere else now.
+        nonion.find_words(document, p.looks[0], p.plans[0], document.looks_for)
       if document.stale > 0 and rounds < 4
         # The letters showed something that the styles or the drawings need.
         rounds += 1
@@ -623,6 +648,7 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let corner = corner_of(e, page)
     script.enter_page(e, page)
     script.move_mouse(e, inside.x - corner[0], inside.y - offset - corner[1], script.Keys())
+    scroll_with_marks(inside, e, page)
   else if kind == int(Ask.left)
     inside.x = -1.0
     if leaf.far_over > 0
@@ -706,6 +732,17 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
   hear_scripts(inside, leaf, e)
   leaf.more = true
 
+# Who marks words and goes over the edge with the mouse gets to see what comes there. The window says where the mouse is again after that.
+fn scroll_with_marks(inside: Inside, e: script.Engine, page: int)
+  let document = e.pages[0].documents[0]
+  if page != 0 or not document.marking or length(e.pages[0].plans) == 0
+    return
+  let out = min(inside.y - document.top, 0.0) + max(inside.y - document.top - inside.height, 0.0)
+  if out != 0.0
+    let top = clamp(document.top + clamp(out / 2.0, -40.0, 40.0), 0.0, max(e.pages[0].plans[0].height - inside.height, 0.0))
+    if top != document.top
+      tell(inside, Tell.scroll, far(top))
+
 # The mouse went to another page.
 fn mouse_to(leaf: Leaf, e: script.Engine, page: int)
   if page != leaf.over
@@ -783,6 +820,15 @@ fn report_parts(inside: Inside, leaf: Leaf, e: script.Engine, page: int)
       report_wish(inside, leaf, document, p.looks[0], p.plans[0], wish)
     else
       report_frame_wish(inside, leaf, e, page, wish)
+  if page == 0 and (document.looks_for != "" or inside.found != "")
+    let found = ""
+    if document.looks_for != ""
+      found = whole(length(document.hits)) + whole(document.hit)
+    if found != inside.found
+      inside.found = found
+      if found == ""
+        found = whole(0) + whole(0)
+      tell(inside, Tell.found, found)
   if document.copied != ""
     tell(inside, Tell.copied, words(document.copied))
     document.copied = ""

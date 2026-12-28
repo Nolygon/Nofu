@@ -42,7 +42,9 @@ use apart
 #   line_heard  whether bytes came on it or a text, and that
 #   line_sent   how many bytes of what the page said are still here
 #   line_over   it has ended: the code, the reason, whether both sides said goodbye, and whether something went wrong
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over
+#   seek      words to look for on the page, or "" to end that
+#   seek_next how many of them to go on, or back below 0
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
@@ -92,7 +94,8 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   line      a line that a script wants, on which both sides can talk: its number, the address with ws:// or wss://, and the protocols
 #   line_says   its number, whether it's a text or bytes, and that
 #   line_ends   its number, the code or -1, and the reason
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends
+#   found     how often the words of `seek` are there, and which one is the current one, from 1 on
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found
 
 record Talk what="" at=0 bad=false
 
