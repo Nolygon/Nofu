@@ -332,6 +332,14 @@ fn new_packet(d: Decoder, what: bytes, size: int) -> int
   let_go(block)
   return sample
 
+# Windows' decoders fail with a sample that still says how full it is.
+fn empty_packet(sample: int)
+  call(sample, 20, [])
+  let out = bytes(8)
+  if call(sample, 40, [0, place_of(out, out, 0)]) >= 0
+    call(whole_in(out, 0), 6, [0])
+    let_go(whole_in(out, 0))
+
 fn asked_block(block: int) -> int
   let out = bytes(8)
   if call(block, 3, [place_of(out, out, 0), 0, 0]) < 0
@@ -379,6 +387,8 @@ fn next_unpacked(d: Decoder) -> Unpacked?
     if not d.own_room
       if d.spare == 0
         d.spare = new_packet(d, bytes(0), d.room)
+      else
+        empty_packet(d.spare)
       sample = d.spare
       if sample == 0
         d.problem = "there is no memory left"
