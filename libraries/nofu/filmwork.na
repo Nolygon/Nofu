@@ -15,8 +15,7 @@ use talk
 #   sound     the turn, its time, how many waves in a second, how many channels, how many frames, and the waves
 #   over      the turn, and whether that is about the sound: all of it is unpacked
 #   failed    why it can't go on
-#   works     whether the two decoders are there
-enum FilmTell ready sound over failed works
+enum FilmTell ready sound over failed
 
 # How many slots there are, and the largest picture for them.
 const slots = 6
@@ -75,12 +74,16 @@ fn live_film(words_of: [text])
   let work = Work(view=link.view, ways=[Half(), Half(is_sound=true)], taken=[])
   for i in 0..slots
     push(work.taken, false)
-  let there = warm_up(functions, media.Kind.picture, work.ways[0]) and warm_up(functions, media.Kind.sound, work.ways[1])
+  let why = ""
+  for way in work.ways
+    warm_up(functions, way) else problem
+      why = problem.message
   lock_page()
-  send_to(link, whole(int(FilmTell.works)) + whole(yes(there)))
-  push_out(link)
+  if why != ""
+    send_to(link, whole(int(FilmTell.failed)) + words(why))
+    push_out(link)
   let busy = false
-  while not link.broken and there
+  while not link.broken and why == ""
     for one in messages_of(link, not busy)
       hear_window(work, one)
     busy = step_work(work)
@@ -94,7 +97,10 @@ fn live_film(words_of: [text])
 
 # Makes the decoder and lets it unpack something small. Windows looks into its registry and reads libraries for that, which is only allowed
 # before `lock_page`. So this one stays for all that comes.
-fn warm_up(functions: int, kind: media.Kind, way: Half) -> bool
+fn warm_up(functions: int, way: Half) or mistake
+  let kind = media.Kind.picture
+  if way.is_sound
+    kind = media.Kind.sound
   let r = media.Reader()
   let file = embed("warm.mp4")
   let data = bytes(length(file))
@@ -104,9 +110,7 @@ fn warm_up(functions: int, kind: media.Kind, way: Half) -> bool
   for track in r.tracks
     if track.kind != kind
       continue
-    let d = open_decoder(functions, kind)
-    if not d
-      return false
+    let d = try open_decoder(functions, kind)
     let works = set_up(d, track)
     let count = 0
     for one in r.samples
@@ -118,10 +122,11 @@ fn warm_up(functions: int, kind: media.Kind, way: Half) -> bool
     while works and next_unpacked(d)
       count += 1
     flush_decoder(d)
-    works = works and count > 0 and d.problem == ""
+    if d.problem != ""
+      fail d.problem
+    if count == 0
+      fail "the decoder unpacks nothing"
     push(way.decoders, d)
-    return works
-  return false
 
 fn hear_window(work: Work, message: text)
   let t = Talk(what=message)

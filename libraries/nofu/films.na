@@ -290,8 +290,6 @@ fn is_at_end(show: Show) -> bool
 fn hear_film_process(show: Show, message: text) -> bool
   let t = Talk(what=message)
   let kind = next_whole(t)
-  if kind == int(FilmTell.works)
-    return next_yes(t) and not t.bad
   if kind == int(FilmTell.failed)
     print_error("Nofu: a film can't be shown: " + shorter_words(next_words(t)))
     return false

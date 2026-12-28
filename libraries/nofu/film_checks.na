@@ -44,9 +44,8 @@ fn test_pictures()
   if platform() != "windows"
     return
   let r = samples_of("build/Nonion/tests/media/picture.mp4")
-  let d = open_decoder(begin_decoders(), media.Kind.picture)
-  if not d
-    print("there is no decoder for H.264 here")
+  let d = open_decoder(begin_decoders(), media.Kind.picture) else problem
+    print(problem.message)
     expect(false)
     return
   expect(set_up(d, r.tracks[0]))
@@ -69,9 +68,8 @@ fn test_sound()
   if platform() != "windows"
     return
   let r = samples_of("build/Nonion/tests/media/sound.mp4")
-  let d = open_decoder(begin_decoders(), media.Kind.sound)
-  if not d
-    print("there is no decoder for AAC here")
+  let d = open_decoder(begin_decoders(), media.Kind.sound) else problem
+    print(problem.message)
     expect(false)
     return
   expect(set_up(d, r.tracks[0]))

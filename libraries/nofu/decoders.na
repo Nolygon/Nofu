@@ -1,7 +1,7 @@
 # Unpacks H.264 and AAC with the decoders that belong to Windows (Media Foundation), one packed picture or stretch of sound after the other.
 # https://learn.microsoft.com/en-us/windows/win32/medfound/basic-mft-processing-model
 #
-# Times are whole numbers of 100 nanoseconds. Editions of Windows without these decoders exist, and `open_decoder` gives `none` there.
+# Times are whole numbers of 100 nanoseconds. Editions of Windows without these decoders exist, and `open_decoder` says so there.
 use media
 use objects
 
@@ -127,15 +127,34 @@ fn begin_decoders() -> int
     return 0
   return functions
 
-fn open_decoder(functions: int, kind: media.Kind) -> Decoder?
+# The library of each decoder is asked directly, because `CoCreateInstance` wants more rights than the process of a film has.
+fn open_decoder(functions: int, kind: media.Kind) -> Decoder or mistake
   if functions == 0
-    return none
+    fail "Media Foundation isn't there"
   let which = "62ce7e72-4c71-4d20-b15d-452831a87d9d"
+  let file = "msmpeg2vdec.dll"
   if kind == media.Kind.sound
     which = "32d186a7-218f-4c75-8876-dd77273a8999"
+    file = "MSAudDecMFT.dll"
+  let place = m_load(file, 0, 2048)
+  if place == 0
+    fail file + " isn't there"
+  let id = name_bytes(which)
+  let maker = name_bytes("00000001-0000-0000-c000-000000000046")
   let out = bytes(8)
-  if m_make(name_bytes(which), 0, 1, name_bytes("bf94c121-5b05-4e6f-8000-ba598961414d"), out) < 0
-    return none
+  let wanted = name_bytes("bf94c121-5b05-4e6f-8000-ba598961414d")
+  let went = plain_call(place, "DllGetClassObject", [place_of(id, id, 0), place_of(maker, maker, 0), place_of(out, out, 0)])
+  if went < 0
+    # Wine has it somewhere else.
+    let other = m_make(id, 0, 1, wanted, out)
+    if other < 0
+      fail file + " gives no decoder: " + code_of(went) + " " + code_of(other)
+  else
+    let factory = whole_in(out, 0)
+    went = call(factory, 3, [0, place_of(wanted, wanted, 0), place_of(out, out, 0)])
+    let_go(factory)
+    if went < 0
+      fail file + " makes no decoder: " + code_of(went)
   return Decoder(object=whole_in(out, 0), kind=kind, functions=functions)
 
 fn close_decoder(d: Decoder)
