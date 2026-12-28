@@ -1,0 +1,153 @@
+# What the process of a page may do. It only needs memory and the talk with the window, so everything else is taken from it before it sees
+# the first byte of a page: files, the internet, other programs. Whoever breaks into Nonion with a bad page is still locked in.
+use objects
+
+library "libc.so.6"
+  fn l_control(what: int32, one: int, two: bytes, three: int, four: int) -> int32 = "prctl"
+  fn l_control_plain(what: int32, one: int, two: int, three: int, four: int) -> int32 = "prctl"
+  fn l_limit(what: int32, how: bytes) -> int32 = "setrlimit"
+  fn l_place(to: bytes, from: bytes, size: int) -> int = "memmove"
+
+library "advapi32.dll"
+  fn t_open(process: int, how: int32, out: bytes) -> int32 = "OpenProcessToken"
+  fn t_about(token: int, what: int32, out: bytes, size: int32, needs: bytes) -> int32 = "GetTokenInformation"
+  fn t_restrict(token: int, how: int32, denies: int32, denied: bytes, privileges: int32, taken: int, limits: int32, limited: bytes, out: bytes) -> int32 = "CreateRestrictedToken"
+  fn t_copy(token: int, how: int32, safety: int, level: int32, kind: int32, out: bytes) -> int32 = "DuplicateTokenEx"
+  fn t_lend(thread: bytes, token: int) -> int32 = "SetThreadToken"
+  fn t_give_back() -> int32 = "RevertToSelf"
+
+library "kernel32.dll"
+  fn t_close(which: int) -> int32 = "CloseHandle"
+
+# The calls of the Linux kernel that a page may make. `mmap` and `mprotect` come first, since those must not make memory that runs.
+fn calls_on_x86() -> [int]
+  return [9, 10, 0, 1, 3, 5, 7, 11, 12, 13, 14, 15, 20, 24, 25, 28, 35, 39, 44, 45, 60, 131, 186, 202, 204, 219, 228, 230, 231, 234, 271, 318, 334]
+
+fn calls_on_arm() -> [int]
+  return [222, 226, 63, 64, 57, 80, 73, 215, 214, 134, 135, 139, 66, 124, 216, 233, 101, 172, 206, 207, 93, 132, 178, 98, 123, 128, 113, 115, 94, 131, 278, 293]
+
+# The page's process calls this once, before it reads anything.
+fn lock_page()
+  if platform() == "linux"
+    lock_on_linux(calls_on_x86(), 3221225534)
+  else if platform() == "linux-arm"
+    lock_on_linux(calls_on_arm(), 3221225655)
+  else if platform() == "windows"
+    t_give_back()
+
+fn lock_on_linux(calls: [int], machine: int)
+  # It ends with the window (1 and 9), and gets 8 GB of addresses at most.
+  l_control_plain(1, 9, 0, 0, 0)
+  let most = bytes(16)
+  put_whole(most, 0, 8589934592)
+  put_whole(most, 8, 8589934592)
+  l_limit(9, most)
+  # Nothing can give it more rights than it has now.
+  l_control_plain(38, 1, 0, 0, 0)
+  # A small program that the kernel asks at each call: 32 reads a number, 21 compares, 69 looks for a bit, and 6 answers.
+  let steps: [int] = []
+  let count = length(calls)
+  step(steps, 32, 0, 0, 4)
+  step(steps, 21, 1, 0, machine)
+  step(steps, 6, 0, 0, 2147483648)
+  step(steps, 32, 0, 0, 0)
+  for i, call in calls
+    # Behind all of these come "no", the look at `mmap`, and "yes".
+    let left = count - i - 1
+    if i < 2
+      step(steps, 21, left + 1, 0, call)
+    else
+      step(steps, 21, left + 4, 0, call)
+  # "No" is the mistake with the number 1, not allowed.
+  step(steps, 6, 0, 0, 327681)
+  step(steps, 32, 0, 0, 32)
+  step(steps, 69, 0, 1, 4)
+  step(steps, 6, 0, 0, 327681)
+  step(steps, 6, 0, 0, 2147418112)
+  let all = bytes(length(steps) * 2)
+  for i in 0..length(steps) // 4
+    put_byte(all, i * 8, steps[i * 4])
+    put_byte(all, i * 8 + 2, steps[i * 4 + 1])
+    put_byte(all, i * 8 + 3, steps[i * 4 + 2])
+    put_int32(all, i * 8 + 4, steps[i * 4 + 3])
+  let what = bytes(16)
+  put_int32(what, 0, length(steps) // 4)
+  put_whole(what, 8, l_place(all, all, 0))
+  l_control(22, 2, what, 0, 0)
+
+# One step takes 8 bytes: what it does, how many steps to jump over when it is so and when it isn't, and a number.
+fn step(steps: [int], what: int, yes: int, no: int, value: int)
+  push(steps, what, yes, no, value)
+
+# Windows gives rights to a program through its token. This one has no groups and no rights left, so nearly everything says no to it.
+# It is 0 when Windows doesn't make one.
+fn weak_token() -> int
+  let own = bytes(8)
+  if t_open(-1, 983551, own) == 0
+    return 0
+  let token = whole_in(own, 0)
+  let user = about_token(token, 1)
+  let groups = about_token(token, 2)
+  let count = groups_in(groups)
+  let denied = bytes((count + 1) * 16)
+  let many = add_groups(denied, groups, count)
+  put_whole(denied, many * 16, whole_in(user, 0))
+  # S-1-0-0, which nobody is.
+  let nobody = bytes(12)
+  put_byte(nobody, 0, 1)
+  put_byte(nobody, 1, 1)
+  let limited = bytes(16)
+  put_whole(limited, 0, place_of(nobody, nobody, 0))
+  let out = bytes(8)
+  let works = t_restrict(token, 1, many + 1, denied, 0, 0, 1, limited, out)
+  t_close(token)
+  if works == 0
+    return 0
+  return whole_in(out, 0)
+
+# A program needs a little more to start, such as reading its libraries, so its thread gets a stronger token until `lock_page`.
+fn lend_start_token(thread: int) -> bool
+  let own = bytes(8)
+  if t_open(-1, 983551, own) == 0
+    return false
+  let token = whole_in(own, 0)
+  let user = about_token(token, 1)
+  let groups = about_token(token, 2)
+  let count = groups_in(groups)
+  let limited = bytes((count + 1) * 16)
+  let many = add_groups(limited, groups, count)
+  put_whole(limited, many * 16, whole_in(user, 0))
+  let made = bytes(8)
+  let works = t_restrict(token, 1, 0, bytes(0), 0, 0, many + 1, limited, made)
+  t_close(token)
+  if works == 0
+    return false
+  let copied = bytes(8)
+  works = t_copy(whole_in(made, 0), 983551, 0, 2, 2, copied)
+  t_close(whole_in(made, 0))
+  if works == 0
+    return false
+  let which = bytes(8)
+  put_whole(which, 0, thread)
+  works = t_lend(which, whole_in(copied, 0))
+  t_close(whole_in(copied, 0))
+  return works != 0
+
+fn about_token(token: int, what: int) -> bytes
+  let needs = bytes(4)
+  t_about(token, what, bytes(0), 0, needs)
+  let out = bytes(max(int(get_int32(needs, 0)), 16))
+  t_about(token, what, out, length(out), needs)
+  return out
+
+fn groups_in(groups: bytes) -> int
+  return max(min(int(get_int32(groups, 0)), (length(groups) - 8) // 16), 0)
+
+# Adds all groups but the level of trust, which isn't one, and says how many those are.
+fn add_groups(to: bytes, groups: bytes, count: int) -> int
+  let out = 0
+  for i in 0..count
+    if bit_and(get_int32(groups, 16 + i * 16), 32) == 0
+      put_whole(to, out * 16, whole_in(groups, 8 + i * 16))
+      out += 1
+  return out

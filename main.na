@@ -8,6 +8,9 @@ use noice
 use nofu
 
 fn main()
+  # Every page runs in a process of its own, which is this program once more.
+  if nofu.run_page()
+    return
   let window = noice.open_app("Nofu", 1100, 760)
   let ui = noice.Ui()
   let folder = noice.app_folder("Nofu example") else ""

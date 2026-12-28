@@ -22,6 +22,8 @@ library "gdi32.dll"
 record Test failed=0 shows=true asks="" heard=0 cover=false dialog=false
 
 fn main()
+  if nofu.run_page()
+    return
   let window = noice.open_app("Nofu test", 800, 600)
   let folder = replace(environment("TEMP"), "\\", "/") + "/nofu-test"
   create_folder(folder) else problem

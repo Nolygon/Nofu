@@ -1,16 +1,488 @@
+# A process of its own for each page. It is the same program once more, started with a word that `run_page` in nofu.na knows. On Linux
+# the two talk through a pair of sockets, and on Windows through memory that both see.
 use noice
-record Link
-  broken=false
+use nofu
+use inside
+use locks
+use talk
+use objects
 
-fn new_link(window: noice.Window) -> Link?
+library "libc.so.6"
+  fn u_pair(family: int32, kind: int32, how: int32, both: bytes) -> int32 = "socketpair"
+  fn u_send(socket: int32, what: text, size: int, how: int32) -> int = "send"
+  fn u_get(socket: int32, to: bytes, size: int, how: int32) -> int = "recv"
+  fn u_error() -> int = "__errno_location"
+  fn u_close(which: int32) -> int32 = "close"
+  fn u_poll(which: bytes, count: int, time: int32) -> int32 = "poll"
+  fn u_many(how: int32) -> int32 = "epoll_create1"
+  fn u_change(many: int32, how: int32, socket: int32, what: bytes) -> int32 = "epoll_ctl"
+  fn u_start(number: bytes, path: text, ends: bytes, way: int, words: bytes, around: bytes) -> int32 = "posix_spawn"
+  fn u_new_ends(ends: bytes) -> int32 = "posix_spawn_file_actions_init"
+  fn u_end_ends(ends: bytes) -> int32 = "posix_spawn_file_actions_destroy"
+  fn u_put_end(ends: bytes, from: int32, to: int32) -> int32 = "posix_spawn_file_actions_adddup2"
+  fn u_open_end(ends: bytes, to: int32, path: text, how: int32, rights: int32) -> int32 = "posix_spawn_file_actions_addopen"
+  fn u_close_from(ends: bytes, first: int32) -> int32 = "posix_spawn_file_actions_addclosefrom_np"
+  fn u_kill(number: int32, signal: int32) -> int32 = "kill"
+  fn u_wait(number: int32, code: bytes, how: int32) -> int32 = "waitpid"
+  fn u_own_number() -> int32 = "getpid"
+  fn u_set(name: text, value: text, over: int32) -> int32 = "setenv"
+  # `environment` only knows what the program was started with.
+  fn u_variable(name: text) -> text = "getenv"
+  fn u_place(to: bytes, from: bytes, size: int) -> int = "memmove"
+  fn u_copy_from(to: bytes, from: int, size: int) -> int = "memmove"
+
+library "kernel32.dll"
+  fn w_map(file: int, safety: bytes, how: int32, high: int32, low: int32, name: int) -> int = "CreateFileMappingW"
+  fn w_view(map: int, how: int32, high: int32, low: int32, size: int) -> int = "MapViewOfFile"
+  fn w_end_view(view: int) -> int32 = "UnmapViewOfFile"
+  fn w_event(safety: bytes, by_hand: int32, set: int32, name: int) -> int = "CreateEventW"
+  fn w_set(event: int) -> int32 = "SetEvent"
+  fn w_wait(which: int, time: int32) -> int32 = "WaitForSingleObject"
+  fn w_wait_two(count: int32, which: bytes, all: int32, time: int32) -> int32 = "WaitForMultipleObjects"
+  fn w_close(which: int) -> int32 = "CloseHandle"
+  fn copy_text(to: int, from: text, size: int) = "RtlMoveMemory"
+  fn w_job(safety: int, name: int) -> int = "CreateJobObjectW"
+  fn w_set_job(job: int, kind: int32, what: bytes, size: int32) -> int32 = "SetInformationJobObject"
+  fn w_into_job(job: int, process: int) -> int32 = "AssignProcessToJobObject"
+  fn w_start(program: bytes, line: bytes, one: int, two: int, inherits: int32, how: int32, around: int, folder: int, start: bytes, out: bytes) -> int32 = "CreateProcessW"
+  fn w_go_on(thread: int) -> int32 = "ResumeThread"
+  fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
+  fn w_new_list(list: int, count: int32, how: int32, size: bytes) -> int32 = "InitializeProcThreadAttributeList"
+  fn w_list_in(list: bytes, count: int32, how: int32, size: bytes) -> int32 = "InitializeProcThreadAttributeList"
+  fn w_add(list: bytes, how: int32, kind: int, what: bytes, size: int, before: int, gives: int) -> int32 = "UpdateProcThreadAttribute"
+  fn w_end_list(list: bytes) = "DeleteProcThreadAttributeList"
+  fn w_own_number() -> int32 = "GetCurrentProcessId"
+  fn w_variable(name: bytes, value: bytes) -> int32 = "SetEnvironmentVariableW"
+
+library "advapi32.dll"
+  fn w_start_as(token: int, program: bytes, line: bytes, one: int, two: int, inherits: int32, how: int32, around: int, folder: int, start: bytes, out: bytes) -> int32 = "CreateProcessAsUserW"
+
+# The word that a page's process is started with, and the variable that says that this program asked `run_page`.
+const page_word = "--nofu-page"
+const ready_name = "NOFU_PAGES"
+
+# How much is read or written in one go, and the longest message of a page.
+const one_go = 262144
+const longest = 67108864
+
+# The shared memory: four counters of how many bytes were ever written and read, then the bytes to the page and those from it.
+const to_wrote = 0
+const to_read = 64
+const from_wrote = 128
+const from_read = 192
+const to_bytes = 256
+const way_size = 4194304
+const from_bytes_at = 4194560
+const shared_size = 8388864
+
+# One side of the talk between a window and a page. The numbers are handles or files of the system.
+record Link
+  # Whether the other side is gone or says things that make no sense.
+  broken=false
+  # The process of the page, by its number and on Windows its handle and its job.
+  number=0
+  process=0
+  job=0
+  # Linux: the socket, and what the window waits for, which has the sockets of all pages in it.
+  socket=-1
+  many=-1
+  # Windows: the memory, what wakes this side, and what wakes the other one.
+  map=0
+  view=0
+  wakes=0
+  calls=0
+  # Which of the counters are ours, and how far they are.
+  page=false
+  wrote=0
+  read=0
+  # What didn't fit yet, from `left_at` on, and what came of a message so far.
+  left=""
+  left_at=0
+  got=""
+  room:bytes
+
+fn can_be_apart() -> bool
+  if platform() == "windows"
+    return environment(ready_name) == text(w_own_number())
+  if platform() == "linux" or platform() == "linux-arm"
+    return u_variable(ready_name) == text(u_own_number())
+  return false
+
+# Notes that `run_page` was asked, so that a process with a page doesn't become the whole program.
+fn note_ready()
+  if platform() == "windows"
+    w_variable(wide(ready_name), wide(text(w_own_number())))
+  else if platform() == "linux" or platform() == "linux-arm"
+    u_set(ready_name, text(u_own_number()), 1)
+
+# What the window has to wait for, for all pages of this `Web`, or 0.
+fn new_signal() -> int
+  if platform() == "windows"
+    return w_event(for_others(), 0, 0, 0)
+  if platform() == "linux" or platform() == "linux-arm"
+    return max(int(u_many(524288)), 0)
+  return 0
+
+# Starts a process for a page, or gives `none` when that doesn't work.
+fn new_link(signal: int) -> Link?
+  if signal == 0
+    return none
+  if platform() == "windows"
+    return new_windows_link(signal)
+  if platform() == "linux" or platform() == "linux-arm"
+    return new_linux_link(signal)
   return none
+
+fn new_linux_link(signal: int) -> Link?
+  let both = bytes(8)
+  # Two ends that only talk to each other, and that no other program gets.
+  if u_pair(1, 524289, 0, both) != 0
+    return none
+  let mine = int(get_int32(both, 0))
+  let its = int(get_int32(both, 4))
+  let ends = bytes(256)
+  u_new_ends(ends)
+  u_put_end(ends, its, 3)
+  u_open_end(ends, 0, "/dev/null", 0, 0)
+  u_close_from(ends, 4)
+  let word = bytes(64)
+  for i in 0..length(page_word)
+    put_byte(word, i, page_word[i])
+  let words = bytes(24)
+  put_whole(words, 0, u_place(word, word, 0))
+  put_whole(words, 8, u_place(word, word, 0))
+  let number = bytes(4)
+  # It gets none of the variables of the app, since there can be passwords in them.
+  let code = u_start(number, "/proc/self/exe", ends, 0, words, bytes(8))
+  u_end_ends(ends)
+  u_close(its)
+  if code != 0
+    u_close(mine)
+    return none
+  let link = Link(socket=mine, many=signal, number=int(get_int32(number, 0)), room=bytes(one_go + 1))
+  watch_socket(link, 1)
+  return link
+
+# 1 adds the socket to what the window waits for, 3 changes for what, and 2 takes it out.
+fn watch_socket(link: Link, how: int)
+  let what = bytes(16)
+  # 1 is something to read, and 4 is room to write.
+  put_int32(what, 0, 1)
+  if link.left != ""
+    put_int32(what, 0, 5)
+  u_change(link.many, how, link.socket, what)
+
 fn send_to(link: Link, what: text)
-  return
+  let whole_one = words(what)
+  if contains(whole_one, from_bytes([0]))
+    whole_one = replace(whole_one, from_bytes([0]), " ")
+  link.left += whole_one
+
+# Writes as much as there is room for.
 fn push_out(link: Link)
-  return
-fn answers_of(link: Link) -> [text]
-  return []
-fn end_link(link: Link)
-  return
+  if link.left == "" or link.broken
+    return
+  let was = link.left_at
+  let wrote = false
+  while link.left_at < length(link.left)
+    let done = write_some(link, slice(link.left, link.left_at, min(link.left_at + one_go, length(link.left))))
+    if done <= 0
+      break
+    link.left_at += done
+    wrote = true
+  if link.left_at >= length(link.left)
+    link.left = ""
+    link.left_at = 0
+  if platform() == "windows"
+    if wrote
+      w_set(link.calls)
+  else if platform() == "linux" or platform() == "linux-arm"
+    if not link.page and (link.left != "" or was > 0)
+      watch_socket(link, 3)
+
+fn write_some(link: Link, what: text) -> int
+  if platform() == "windows"
+    let from = from_wrote
+    let theirs = from_read
+    let place = from_bytes_at
+    if not link.page
+      from = to_wrote
+      theirs = to_read
+      place = to_bytes
+    let waits = link.wrote - counter(link, theirs)
+    if waits < 0 or waits > way_size
+      link.broken = true
+      return 0
+    let at = link.wrote % way_size
+    let count = min(min(length(what), way_size - waits), way_size - at)
+    if count > 0
+      copy_text(link.view + place + at, what, count)
+      link.wrote += count
+      set_counter(link, from, link.wrote)
+    return count
+  if platform() == "linux" or platform() == "linux-arm"
+    # The window doesn't wait, and no signal ends the program when the other side is gone.
+    let how = 16448
+    if link.page
+      how = 16384
+    let done = u_send(link.socket, what, length(what), how)
+    if done < 0 and not is_only_later()
+      link.broken = true
+    return done
+  return 0
+
+# Whether the last call only didn't work because it would have to wait, or because something came in between.
+fn is_only_later() -> bool
+  let code = bytes(4)
+  u_copy_from(code, u_error(), 4)
+  return get_int32(code, 0) == 11 or get_int32(code, 0) == 4
+
+# Reads into `room` and gives how many bytes that are, or 0 when there is nothing. The page can wait for something.
+fn read_some(link: Link, waits: bool) -> int
+  let room = link.room
+  if platform() == "windows"
+    let theirs = to_wrote
+    let mine = to_read
+    let place = to_bytes
+    if not link.page
+      theirs = from_wrote
+      mine = from_read
+      place = from_bytes_at
+    while true
+      let there = counter(link, theirs) - link.read
+      if there < 0 or there > way_size
+        link.broken = true
+        return 0
+      if there > 0
+        let at = link.read % way_size
+        let count = min(min(there, one_go), way_size - at)
+        copy_from(room, link.view + place + at, count)
+        link.read += count
+        set_counter(link, mine, link.read)
+        if there > way_size // 2
+          # The other side may wait for room.
+          w_set(link.calls)
+        return count
+      if not waits
+        return 0
+      w_wait(link.wakes, -1)
+  if platform() == "linux" or platform() == "linux-arm"
+    let how = 64
+    if waits
+      how = 0
+    let count = u_get(link.socket, room, one_go, how)
+    if count == 0 or count < 0 and not is_only_later()
+      link.broken = true
+    return max(count, 0)
+  return 0
+
+fn counter(link: Link, at: int) -> int
+  let out = bytes(8)
+  copy_from(out, link.view + at, 8)
+  return whole_in(out, 0)
+
+fn set_counter(link: Link, at: int, value: int)
+  let out = bytes(8)
+  put_whole(out, 0, value)
+  copy_to(link.view + at, out, 8)
+
+# The messages that are there. With `waits`, it waits until there is at least one, or until the other side is gone.
+fn messages_of(link: Link, waits: bool) -> [text]
+  let out: [text] = []
+  let all = 0
+  while not link.broken
+    let count = read_some(link, waits and length(out) == 0)
+    if count == 0
+      if waits and length(out) == 0
+        continue
+      break
+    put_byte(link.room, count, 0)
+    let part = room_text(link)
+    if length(part) != count
+      # A zero doesn't belong there.
+      link.broken = true
+      break
+    link.got += part
+    all += count
+    let at = 0
+    while true
+      let end = at
+      while end < length(link.got) and link.got[end] >= 48 and link.got[end] <= 57 and end - at < 10
+        end += 1
+      if end == length(link.got) and end - at < 10
+        break
+      if end == at or link.got[end] != 32
+        link.broken = true
+        break
+      let size = int(slice(link.got, at, end)) else longest + 1
+      if size > longest and not link.page
+        link.broken = true
+        break
+      if end + 1 + size > length(link.got)
+        break
+      push(out, slice(link.got, end + 1, end + 1 + size))
+      at = end + 1 + size
+    if at > 0
+      let rest = slice(link.got, at, length(link.got))
+      link.got = rest
+    if all > longest and length(out) > 0
+      # A page that never stops talking doesn't keep the window from drawing.
+      break
+  return out
+
+fn room_text(link: Link) -> text
+  let place = bytes(8)
+  if platform() == "windows"
+    put_whole(place, 0, place_of(link.room, link.room, 0))
+  else if platform() == "linux" or platform() == "linux-arm"
+    put_whole(place, 0, u_place(link.room, link.room, 0))
+  return get_text(place, 0)
+
+# Waits until the page says something, for so many thousandths of a second at most.
 fn wait_for_answer(link: Link, most: int)
-  return
+  if platform() == "windows"
+    let both = bytes(16)
+    put_whole(both, 0, link.wakes)
+    put_whole(both, 8, link.process)
+    w_wait_two(2, both, 0, most)
+  else if platform() == "linux" or platform() == "linux-arm"
+    let one = bytes(8)
+    put_int32(one, 0, link.socket)
+    put_int32(one, 4, 1)
+    u_poll(one, 1, most)
+
+# Whether the page said something that nobody read yet. On Linux, the window wakes for that by itself.
+fn has_more(link: Link) -> bool
+  if platform() == "windows"
+    return counter(link, from_wrote) != link.read
+  return false
+
+fn wake_again(link: Link)
+  if platform() == "windows"
+    w_set(link.wakes)
+
+# What the page said, and whether its process is still there.
+fn answers_of(link: Link) -> [text]
+  let gone = false
+  if platform() == "windows"
+    gone = w_wait(link.process, 0) == 0
+  let out = messages_of(link, false)
+  if gone
+    link.broken = true
+  return out
+
+fn end_link(link: Link)
+  if platform() == "windows"
+    if link.process == 0
+      return
+    # It ends the process, too.
+    w_close(link.job)
+    w_end(link.process, 1)
+    w_close(link.process)
+    w_end_view(link.view)
+    w_close(link.map)
+    w_close(link.calls)
+    link.process = 0
+  else if platform() == "linux" or platform() == "linux-arm"
+    if link.number == 0
+      return
+    watch_socket(link, 2)
+    u_close(link.socket)
+    u_kill(link.number, 9)
+    u_wait(link.number, bytes(4), 0)
+  link.number = 0
+  link.broken = true
+
+# What makes a handle one that another process can get.
+fn for_others() -> bytes
+  let out = bytes(24)
+  put_int32(out, 0, 24)
+  put_int32(out, 16, 1)
+  return out
+
+fn new_windows_link(signal: int) -> Link?
+  let safety = for_others()
+  let map = w_map(-1, safety, 4, 0, shared_size, 0)
+  let calls = w_event(safety, 0, 0, 0)
+  if map == 0 or calls == 0
+    return none
+  let view = w_view(map, 6, 0, 0, shared_size)
+  let link = Link(map=map, calls=calls, wakes=signal, view=view, room=bytes(one_go + 1))
+  if view == 0 or not start_windows_page(link)
+    if link.process != 0
+      w_end(link.process, 1)
+    w_close(map)
+    w_close(calls)
+    return none
+  return link
+
+fn start_windows_page(link: Link) -> bool
+  # Everything in this job ends with the program, nothing in it can start another program, and it gets 4 GB at most.
+  link.job = w_job(0, 0)
+  let limits = bytes(144)
+  put_int32(limits, 16, 9480)
+  put_int32(limits, 40, 1)
+  put_whole(limits, 112, 4294967296)
+  if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0
+    return false
+  # It only gets these handles, and none of the others that the app has.
+  let handles = bytes(24)
+  put_whole(handles, 0, link.map)
+  put_whole(handles, 8, link.calls)
+  put_whole(handles, 16, link.wakes)
+  let size = bytes(8)
+  w_new_list(0, 1, 0, size)
+  let list = bytes(max(whole_in(size, 0), 64))
+  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, 24, 0, 0) == 0
+    return false
+  let start = bytes(112)
+  put_int32(start, 0, 112)
+  put_whole(start, 104, place_of(list, list, 0))
+  let out = bytes(24)
+  let path = own_path()
+  let line = f"\"{path}\" {page_word} {link.map} {link.calls} {link.wakes}"
+  # 4 lets it wait, 524288 says that the list is there, and 134217728 that it gets no window for text.
+  let weak = weak_token()
+  let works = false
+  if weak != 0
+    works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 134742020, 0, 0, start, out) != 0
+    w_close(weak)
+  if not works
+    works = w_start(wide(path), wide(line), 0, 0, 1, 134742020, 0, 0, start, out) != 0
+    weak = 0
+  w_end_list(list)
+  if not works
+    return false
+  link.process = whole_in(out, 0)
+  link.number = int(get_int32(out, 16))
+  let thread = whole_in(out, 8)
+  # Until `lock_page`, it may read the libraries that it needs.
+  works = w_into_job(link.job, link.process) != 0 and (weak == 0 or lend_start_token(thread)) and w_go_on(thread) >= 0
+  w_close(thread)
+  return works
+
+# The whole life of a page's process: it does what the window says until that is gone.
+fn live(words_of: [text])
+  let link = Link(page=true, room=bytes(one_go + 1))
+  if platform() == "windows"
+    if length(words_of) < 4
+      return
+    link.map = int(words_of[1]) else 0
+    link.wakes = int(words_of[2]) else 0
+    link.calls = int(words_of[3]) else 0
+    link.view = w_view(link.map, 6, 0, 0, shared_size)
+    if link.view == 0
+      return
+  else if platform() == "linux" or platform() == "linux-arm"
+    link.socket = 3
+  lock_page()
+  let inside = Inside()
+  while not link.broken
+    for one in take_in(inside, messages_of(link, true))
+      send_to(link, one)
+    push_out(link)
+    while link.left != "" and not link.broken
+      if platform() == "windows"
+        # The window says so when it has read something.
+        w_wait(link.wakes, 1000)
+      push_out(link)

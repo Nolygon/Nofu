@@ -1,4 +1,4 @@
-# Needs Noira 0.3.157 or newer, and Noice 0.1.138 or newer, and Nonion 0.0.8 or newer.
+# Needs Noira 0.3.157 or newer, and Noice 0.1.140 or newer, and Nonion 0.0.10 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
@@ -6,6 +6,7 @@
 # for WebView2, in webview2.na. Another engine gets a file like these, and the functions here choose between them.
 use noice
 use nonion
+use apart
 use own
 use webview2
 
@@ -34,6 +35,7 @@ record Web
   heard:[text]
   # Whether pages of Nonion get a process of their own.
   apart=false
+  signal=0
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -47,6 +49,7 @@ record Web
 #   picture          the small picture of the website as a PNG file, or no bytes when it has none
 #   pictures         how often `picture` changed, so that a program knows when to load it again
 #   number           for `close_page` and `page_with`
+#   process          the number that the system gives the process of this page, or 0 while it has none of its own
 record Page
   address=""
   title=""
@@ -60,6 +63,7 @@ record Page
   picture:bytes
   pictures=0
   number=0
+  process=0
   # The rest is for Nofu itself.
   wanted=""
   placed=false
@@ -91,6 +95,20 @@ enum Loads going paused done failed
 #   number    stays the same as long as the program runs
 record Download address="" file="" size=-1 got=0 state=Loads.going problem="" page=0 number=0 object=0
 
+# Runs a page when this process is one that Nofu started for it, and then gives back true. Such a process is the same program once more,
+# so a program begins with this, before it opens a window or does anything else. Without it, all pages run in the program itself, and a
+# page that goes wrong ends it.
+#
+#   if nofu.run_page()
+#     return
+fn run_page() -> bool
+  let words = args()
+  if length(words) > 0 and words[0] == page_word
+    live(words)
+    return true
+  note_ready()
+  return false
+
 # Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
 # gives. Two programs that run at the same time need a folder each. It doesn't wait, and `problem` says when something went wrong.
 fn open_web(window: noice.Window, folder: text) -> Web
@@ -106,6 +124,7 @@ fn open_web_with(window: noice.Window, folder: text, engine: text) -> Web
   if engine == "Nonion"
     web.engine = engine
     web.fonts = Fonts()
+    web.apart = can_be_apart()
     return web
   if engine != "WebView2"
     web.problem = "There is no engine with the name " + engine + "."

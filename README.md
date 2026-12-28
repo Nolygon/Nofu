@@ -8,7 +8,7 @@ An open-source, AI-first library that shows web pages inside apps made with [Noi
 
 [Nonion](https://github.com/Noiraverse/Nonion), our own web engine, reads the pages and gives everything its place. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
 
-On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens every website. The functions stay the same. We don't add to that part any more.
+On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens nearly every website. The functions stay the same. We don't add to that part any more.
 
 It has a repository of its own so that apps without web pages stay as small and fast as they are.
 
@@ -19,6 +19,8 @@ use noice
 use nofu
 
 fn main()
+  if nofu.run_page()
+    return
   let window = noice.open_app("A page", 900, 600)
   let ui = noice.Ui()
   let folder = noice.app_folder("A page") else ""
@@ -31,12 +33,15 @@ fn main()
   nofu.close_web(web)
 ```
 
+Each page runs in a process of its own, which is the same app started once more. That is why `main` begins with `run_page`, before it does anything else: it runs a page when the app was started for one.
+
 The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar, and Nonion draws the page in it:
 
 <p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above a page about tofu with three cards and a form" width="640"></p>
 
 ## Functions
 
+- `run_page() -> bool`: the first thing in `main`. When it gives back true, this was the process of a page and has to end
 - `open_web(window, folder: text) -> Web`: gets a window ready. Cookies and sign-ins stay in `folder`. `web.problem` says why no page can be shown, or is ""
 - `open_web_with(window, folder: text, engine: text) -> Web`: the same with an engine by its name, `"Nonion"` or `"WebView2"`
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
@@ -53,7 +58,7 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `forget_download(web, number: int)`: takes one that has ended out of `web.downloads`. The file stays
 - `address_from(typed: text) -> text`: the address that somebody means who types `example.com`, or "" for words that need a search engine
 
-A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed) and `number`. `full` says that a part of the page, such as a film, wants the whole screen, and `picture` is the small picture of the website as a PNG file. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out.
+A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed), `number`, and `process` (the number that the system gives its process, or 0). `full` says that a part of the page, such as a film, wants the whole screen, and `picture` is the small picture of the website as a PNG file. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out.
 
 A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `problem`, the `page` that began it and a `number`. Its `state` is `Loads.going`, `Loads.paused`, `Loads.done` or `Loads.failed`.
 
@@ -62,7 +67,9 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - Menus, dialogs, tips and messages of Noice are above the page, which doesn't react while a dialog is open.
 - While somebody types in a page, keys that the app asks for with `nofu.shortcut` don't reach it, and everything else does.
 - A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there.
-- Pages run inside of your app and not in a process of their own. A page that Nonion can't handle can end the app.
+- When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
+- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - `downloads`, `full` and `picture` only work with WebView2 so far, and forms can only be sent to other saved pages.
 
 With WebView2:
@@ -84,7 +91,7 @@ noira build main.na --window --out build/nofu.exe
 
 `get.na` puts [Noice](https://github.com/Noiraverse/Noice) and [Nonion](https://github.com/Noiraverse/Nonion) into `libraries`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window, on Windows and Linux. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
+`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 

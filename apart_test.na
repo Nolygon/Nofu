@@ -1,0 +1,225 @@
+# Pages in processes of their own, without a window that anybody sees, on Windows and Linux: what happens when such a process ends or
+# hangs, and what it may do.
+use noice
+use nofu
+
+library "libc.so.6"
+  fn c_kill(number: int32, signal: int32) -> int32 = "kill"
+
+library "kernel32.dll"
+  fn w_open(how: int32, inherits: int32, number: int32) -> int = "OpenProcess"
+  fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
+  fn w_close(which: int) -> int32 = "CloseHandle"
+
+library "ntdll.dll"
+  fn w_hold(process: int) -> int32 = "NtSuspendProcess"
+
+library "advapi32.dll"
+  fn w_open_token(process: int, how: int32, out: bytes) -> int32 = "OpenProcessToken"
+  fn w_become(token: int) -> int32 = "ImpersonateLoggedOnUser"
+  fn w_go_back() -> int32 = "RevertToSelf"
+
+fn main()
+  if nofu.run_page()
+    return
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let folder = "build/apart"
+  create_folder(folder) else problem
+    give_up(problem.message)
+  put(folder + "/one.html", "<title>One</title><body style='margin:0'><a href='two.html' style='display:block;height:50px'>to two</a><input id=a style='display:block'><div style='height:3000px'>long</div>")
+  put(folder + "/two.html", "<title>Two</title><link rel=stylesheet href='style.css'><p>two</p>")
+  put(folder + "/style.css", "p { color: red }")
+  let much = "<title>Much</title>"
+  for i in 0..60000
+    much += f"<p>Line {i} of a page that is larger than what goes through at once.</p>\n"
+  put(folder + "/much.html", much)
+  let web = nofu.open_web(window, folder)
+  let first = nofu.open_page(web, at("one.html")).number
+  let second = nofu.open_page(web, at("two.html")).number
+
+  until_title(window, ui, web, 0, "One")
+  until_title(window, ui, web, 1, "Two")
+  let process = web.pages[0].process
+  check(process != 0 and web.pages[1].process != 0 and process != web.pages[1].process, "each page has a process of its own")
+  look_at_rights(process)
+
+  click(window, ui, web, 20.0, 60.0)
+  until_title(window, ui, web, 0, "Two")
+  check(web.pages[0].process == process, "a link stays in the process")
+  nofu.go_back(web.pages[0])
+  until_title(window, ui, web, 0, "One")
+
+  # One that ends on its own.
+  end(process)
+  until_problem(window, ui, web, "stopped working")
+  check(web.pages[1].problem == "" and web.pages[1].process != 0, "the other page goes on")
+  nofu.reload(web.pages[0])
+  until_loaded(window, ui, web)
+  check(web.pages[0].problem == "" and web.pages[0].title == "One" and web.pages[0].process != process, "it loads again in a new process")
+  end(web.pages[0].process)
+  until_problem(window, ui, web, "stopped working")
+  nofu.go_forward(web.pages[0])
+  until_title(window, ui, web, 0, "Two")
+  check(web.pages[0].problem == "", "another page of before loads again too")
+  nofu.go_back(web.pages[0])
+  until_title(window, ui, web, 0, "One")
+
+  # One that hangs.
+  hold(web.pages[0].process)
+  click(window, ui, web, 20.0, 200.0)
+  until_problem(window, ui, web, "doesn't answer")
+  nofu.reload(web.pages[0])
+  until_loaded(window, ui, web)
+  check(web.pages[0].problem == "" and web.pages[0].title == "One", "one that hung loads again")
+
+  let begun = clock()
+  nofu.go(web.pages[0], at("much.html"))
+  until_title(window, ui, web, 0, "Much")
+  check(web.pages[0].problem == "", "a large page goes through")
+  print(f"a page of {length(much) // 1024} KB was there after {(clock() - begun) // 1000} ms")
+
+  nofu.go(web.pages[0], at("one.html"))
+  until_title(window, ui, web, 0, "One")
+  for i in 0..20
+    turn(window, ui, web, noice.Input())
+  begun = clock()
+  for i in 0..200
+    let input = noice.Input()
+    input.x = 20.0
+    input.y = 60.0 + number(i % 2) * 40.0
+    turn(window, ui, web, input)
+  print(f"a frame with the mouse on the page took {(clock() - begun) // 200} millionths of a second")
+
+  process = web.pages[0].process
+  nofu.close_page(web, first)
+  check(is_gone(process), "the process ends with its page")
+  process = web.pages[0].process
+  check(web.pages[0].number == second, "the other page is still there")
+  nofu.close_web(web)
+  check(is_gone(process), "all processes end with the web")
+  print("all is well")
+
+fn put(file: text, what: text)
+  write_file(file, what) else problem
+    give_up(problem.message)
+
+fn give_up(what: text)
+  print_error(what)
+  exit(1)
+
+fn check(good: bool, what: text)
+  if not good
+    give_up("not so: " + what)
+  print("ok: " + what)
+
+fn at(page: text) -> text
+  let here = replace(own_path(), "\\", "/")
+  let parts = split(here, "/build/")
+  here = parts[0]
+  if not starts_with(here, "/")
+    here = "/" + here
+  return "file://" + here + "/build/apart/" + page
+
+fn turn(window: noice.Window, ui: noice.Ui, web: nofu.Web, input: noice.Input)
+  input.w = 420
+  input.h = 440
+  nofu.hear(web, window)
+  noice.begin(ui, input)
+  nofu.show_page_at(web, window, ui, web.pages[0], [10.0, 40.0, 400.0, 390.0])
+  noice.finish(ui)
+
+fn click(window: noice.Window, ui: noice.Ui, web: nofu.Web, x: number, y: number)
+  let input = noice.Input()
+  input.x = x
+  input.y = y
+  turn(window, ui, web, input)
+  let down = noice.Input()
+  down.x = x
+  down.y = y
+  down.down = true
+  down.click = true
+  turn(window, ui, web, down)
+  let up = noice.Input()
+  up.x = x
+  up.y = y
+  up.up = true
+  turn(window, ui, web, up)
+
+fn until_title(window: noice.Window, ui: noice.Ui, web: nofu.Web, which: int, title: text)
+  let begun = clock()
+  while web.pages[which].title != title or web.pages[which].loading
+    if clock() - begun > 20000000
+      give_up(f"page {which} isn't at {title} but at {web.pages[which].title}, with the problem \"{web.pages[which].problem}\"")
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+
+fn until_loaded(window: noice.Window, ui: noice.Ui, web: nofu.Web)
+  turn(window, ui, web, noice.Input())
+  let begun = clock()
+  while web.pages[0].loading
+    if clock() - begun > 20000000
+      give_up("it doesn't load again")
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+
+fn until_problem(window: noice.Window, ui: noice.Ui, web: nofu.Web, what: text)
+  let begun = clock()
+  while not contains(web.pages[0].problem, what)
+    if clock() - begun > 20000000
+      give_up("the page never says that it " + what)
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  print(f"ok: \"{web.pages[0].problem}\" after {(clock() - begun) // 1000} ms")
+
+fn end(process: int)
+  if platform() == "windows"
+    let handle = w_open(1, 0, process)
+    w_end(handle, 1)
+    w_close(handle)
+  else if platform() == "linux"
+    c_kill(process, 11)
+
+fn hold(process: int)
+  if platform() == "windows"
+    let handle = w_open(2048, 0, process)
+    w_hold(handle)
+    w_close(handle)
+  else if platform() == "linux"
+    c_kill(process, 19)
+
+fn is_gone(process: int) -> bool
+  if platform() == "windows"
+    let handle = w_open(4096, 0, process)
+    if handle == 0
+      return true
+    w_close(handle)
+    # Windows keeps the number for a moment.
+    sleep(500000)
+    handle = w_open(4096, 0, process)
+    if handle != 0
+      w_close(handle)
+    return handle == 0
+  if platform() == "linux"
+    return c_kill(process, 0) != 0
+  return true
+
+fn look_at_rights(process: int)
+  if platform() == "linux"
+    let status = read_file(f"/proc/{process}/status") else ""
+    check(contains(status, "NoNewPrivs:\t1") and contains(status, "Seccomp:\t2"), "the kernel only lets the page do a few things")
+    let files = list_folder(f"/proc/{process}/fd") else []
+    check(length(files) == 4, "it has no other files open")
+  else if platform() == "windows"
+    let handle = w_open(1024, 0, process)
+    let token = bytes(8)
+    let got = w_open_token(handle, 14, token)
+    check(got != 0 and w_become(get_int32(token, 0)) != 0, "its rights can be borrowed")
+    let reads = true
+    read_file("build/apart/one.html") else problem
+      reads = false
+    w_go_back()
+    w_close(get_int32(token, 0))
+    w_close(handle)
+    # Wine doesn't take rights away.
+    check(not reads or environment("NOFU_IN_WINE") != "", "a page can't read files")

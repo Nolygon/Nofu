@@ -16,8 +16,8 @@ use talk
 record Stop number=0 offset=0.0 address="" title="" problem=""
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words and the addresses of pictures, and `faces`
-# the font for each.
-record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Drawing] texts:[text] faces:[int]
+# the font for each in `files`.
+record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Drawing] texts:[text] faces:[int] files:[text]
 
 record Own
   stops:[Stop]
@@ -74,6 +74,9 @@ const most_kept = 20
 
 # How long a page may think before the program says so, in millionths of a second.
 const most_thinking = 5000000
+
+# How long a frame waits for the page.
+const most_waiting = 6000
 
 const stopped_working = "The page stopped working. Loading it again can help."
 const no_answer = "The page doesn't answer. Loading it again can help."
@@ -198,6 +201,7 @@ fn lose(page: Page, own: Own, why: text)
   if own.link
     end_link(own.link)
   own.link = none
+  page.process = 0
   own.inside = none
   own.sends = []
   own.told = 0
@@ -271,7 +275,13 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
     return
   if not own.link and not own.inside
     if web.apart
-      own.link = new_link(window)
+      if web.signal == 0
+        web.signal = new_signal()
+        if web.signal != 0
+          noice.also_wait(window, web.signal)
+      own.link = new_link(web.signal)
+      if own.link
+        page.process = own.link.number
     if not own.link
       own.inside = Inside()
   let answer = answer_from(address)
@@ -518,6 +528,7 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
 
 fn shown_from(own: Own, which: int, t: Talk) -> Shown
   let out = Shown(number=which)
+  out.files = copy(own.faces)
   out.from = next_far(t)
   out.to = next_far(t)
   out.height = max(next_far(t), 0.0)
@@ -531,11 +542,11 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
     one.color = bit_and(next_whole(t), 4294967295)
     one.left = next_far(t)
     one.top = next_far(t)
-    one.w = next_far(t)
-    one.h = next_far(t)
-    one.radius = next_far(t)
-    one.thick = next_far(t)
-    one.size = next_far(t)
+    one.w = max(next_far(t), 0.0)
+    one.h = max(next_far(t), 0.0)
+    one.radius = clamp(next_far(t), 0.0, 10000.0)
+    one.thick = clamp(next_far(t), 0.0, 10000.0)
+    one.size = clamp(next_far(t), 0.0, 4000.0)
     one.between = next_fine(t)
     if one.kind == nonion.Draw.word
       let face = next_whole(t)
@@ -618,10 +629,8 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
       take_input(window, ui, own, own.shown, place, ui.over == me, has_keys)
     let asks = length(own.sends) > 0
     exchange(web, window, page, own)
-    if asks and own.link and own.told > own.done
-      # Most answers take less than a frame, and then the page doesn't run behind the hand.
-      wait_for_answer(own.link, 6)
-      exchange(web, window, page, own)
+    if asks
+      wait_a_little(web, window, page, own)
   let stop = own.stops[own.at]
   if own.tab != 0
     ui.next = own.tab
@@ -636,8 +645,29 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
   if own.news
     # The program reads what is new in the next frame.
     ui.soon = 1
-  else if own.told > own.done and not own.slow
-    ui.soon = 1000
+  else if own.told > own.done
+    ui.soon = 100
+    if own.slow
+      ui.soon = 1000
+
+# Most answers take less than a frame, and with a short wait for them the page doesn't run behind the hand.
+fn wait_a_little(web: Web, window: noice.Window, page: Page, own: Own)
+  let begun = clock()
+  while own.told > own.done and clock() - begun < most_waiting
+    let link = own.link
+    if not link
+      return
+    wait_for_answer(link, 6)
+    exchange(web, window, page, own)
+  # That took the signal, which was perhaps from another page.
+  for other in web.pages
+    let its = other.own
+    if its
+      let link = its.link
+      if link
+        if has_more(link)
+          wake_again(link)
+          return
 
 fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, place: [number])
   let w = min(shown.width, place[2])

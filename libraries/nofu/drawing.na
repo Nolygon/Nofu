@@ -31,7 +31,7 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
           noice.box(ui, left + one.w - one.thick, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
       nonion.Draw.word
         let word = shown.texts[one.which]
-        let font = letters(window, fonts, own.faces[shown.faces[one.which]])
+        let font = letters(window, fonts, shown.files[shown.faces[one.which]])
         let scale = one.size / 16.0
         if one.between == 0.0
           noice.write(ui, font, word, left, top - one.size, scale, color)

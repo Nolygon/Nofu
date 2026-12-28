@@ -43,6 +43,8 @@ jobs:
       - run: build/noira.exe run get.na
       - run: build/noira.exe test tests.na
       - run: build/noira.exe build main.na --window --out build/nofu.exe
+      - run: build/noira.exe build apart_test.na --out build/apart_test.exe
+      - run: build/apart_test.exe
       - run: build/noira.exe build web_test.na --out build/web_test.exe
       - run: build/web_test.exe
 
@@ -64,3 +66,5 @@ jobs:
       - run: build/noira run get.na
       - run: build/noira test tests.na
       - run: build/noira build main.na --window --out build/nofu
+      - run: build/noira build apart_test.na --out build/apart_test
+      - run: build/apart_test
