@@ -1,5 +1,6 @@
 # What scripts ask for, on the side with the window: loads, cookies, and what websites keep on this computer. `safe.na` has the rules.
 use asking
+use bases
 use fetch
 use noice
 use nofu
@@ -577,6 +578,7 @@ fn is_open(web: Web, site: text) -> bool
 
 fn forget_stores(web: Web)
   web.stores = {}
+  forget_bases(web)
   if web.folder == ""
     return
   let files = list_folder(store_folder(web)) else []

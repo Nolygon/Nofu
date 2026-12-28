@@ -1,5 +1,6 @@
 # The side with the page. Nonion does the work here. It knows only what the other side tells it: it has no window, no files and no
 # internet, so this can run in a process that isn't allowed to have them. `talk.na` says what the two sides tell each other.
+use bases
 use canvases
 use films
 use noice
@@ -247,6 +248,8 @@ fn hear_one(inside: Inside, message: text)
     take_film(inside, t)
   else if kind == int(Ask.load_begins) or kind == int(Ask.load_brings) or kind == int(Ask.load_ends)
     take_piece(inside, kind, t)
+  else if kind == int(Ask.base)
+    take_base(inside, t)
   else if kind == int(Ask.loaded)
     take_load(inside, t)
   else if contains([int(Ask.line_open), int(Ask.line_heard), int(Ask.line_sent), int(Ask.line_over)], kind)

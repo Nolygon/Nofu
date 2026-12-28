@@ -55,6 +55,8 @@ record Web
   gone:[int]
   # What websites keep on this computer, by their address, and how large pages were the last time.
   stores:{text: Store}
+  keeper:fetch.Keeper
+  last_base_user=0
   zone=""
   last_width=1024.0
   last_height=700.0

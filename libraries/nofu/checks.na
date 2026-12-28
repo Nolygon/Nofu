@@ -1,4 +1,5 @@
 # What a page's process may reach once it belongs to a stranger: `noira test libraries/nofu/checks.na`. Each test plays such a process.
+use bases
 use apart
 use drawing
 use far
@@ -769,3 +770,35 @@ fn test_no_process_no_page()
     end_link(own.link)
   else
     expect(page.problem != "")
+
+fn base_words(which: int, kind: script.Wants, name: text, body: text, by: int, number: int) -> text
+  return whole(int(Tell.base)) + whole(which) + whole(int(kind)) + words(name) + words(body) + whole(by) + whole(number) + words("")
+
+# The websites whose databases are open, how many have each, and how many wait for it.
+fn bases_in(web: Web) -> text
+  let out: [text] = []
+  if web.keeper
+    for one in web.keeper.bases
+      push(out, f"{one.origin} {length(one.waits)} {length(one.users)}")
+  return join(out, ", ")
+
+# A process gets the databases of its own website, whatever it says, and holds nothing once its page is gone.
+fn test_databases_of_websites()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  hears(web, window, base_words(1, script.Wants.base_open, "a", "", 0, 0))
+  let own = web.pages[0].own
+  expect(own)
+  if own
+    expect(bases_in(web) == own.site + " 0 1" and length(own.base_users) == 1)
+    # Another page of the same process, which isn't there.
+    hears(web, window, base_words(7, script.Wants.base_open, "b", "", 0, 0))
+    expect(bases_in(web) == own.site + " 0 1")
+    leave_bases_of(web, own, true)
+    expect(length(own.base_users) == 0 and (bases_in(web) == "" or ends_with(bases_in(web), " 0 0")))
+    # The frame of another website keeps nothing of its own in the folder.
+    own.bare = true
+    hears(web, window, base_words(1, script.Wants.base_open, "c", "", 0, 0))
+    expect(own.keeper and own.keeper.folder == "" and length(own.keeper.bases) == 1)
+  # A kind that there isn't ends the process.
+  expect(hears(web, window, whole(int(Tell.base)) + whole(1) + whole(0) + words("a") + words("") + whole(0) + whole(0) + words("")) == "refused")

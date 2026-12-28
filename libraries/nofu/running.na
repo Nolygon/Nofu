@@ -1,5 +1,6 @@
 # The scripts of a page, on the side with the page. `script`, a folder of Nonion, runs them. Whatever they want from outside goes to the
 # window as a message, and the window decides.
+use bases
 use canvases
 use noice
 use nonion
@@ -49,6 +50,7 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
   let engine = script.new_engine()
   engine.most_time = most_time
   engine.takes_frames = true
+  engine.keeps_bases = true
   if inside.can_wait
     engine.asks_now = address_of(answer_now)
     engine.asks_with = asks_with(inside.waits_at, which)
@@ -272,9 +274,10 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
       tell(inside, Tell.line_says, whole(want.number) + whole(yes(want.has_words)) + words(without_zeros(want.body)))
     script.Wants.socket_end
       tell(inside, Tell.line_ends, whole(want.number) + whole(want.by) + words(want.words))
-    else
-      # Printing, and what only comes once `keeps_bases` is true.
+    script.Wants.print
       return
+    else
+      ask_base(inside, want)
 
 fn forget_number(all: [int], one: int)
   let at = find(all, one)

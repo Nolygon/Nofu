@@ -1,0 +1,198 @@
+# The databases of websites (`indexedDB`). Nonion's `fetch` keeps them in files, this carries what pages want of them and the answers. A page
+# says neither who it is nor whose databases it means: both come from what the window knows.
+use noice
+use nofu
+use nonion
+use script
+use fetch
+use inside
+use own
+use safe
+use talk
+
+# How much one page can write in one go, how much the databases may take that are only in memory, and how many can be open.
+const most_of_wish = 268435456
+const most_in_memory = 209715200
+const most_open = 5000
+# A longer wish goes to the window in parts of this size.
+const part_of_wish = 16777216
+
+# The page's side.
+
+fn ask_base(inside: Inside, want: script.Want)
+  let body = without_zeros(want.body)
+  if length(body) > most_of_wish
+    tell(inside, Tell.says, whole(1) + words("error") + words("a website wrote more into a database than fits through at once"))
+    return
+  while length(body) > part_of_wish
+    tell(inside, Tell.base_part, words(slice(body, 0, part_of_wish)))
+    let rest = slice(body, part_of_wish, length(body))
+    body = rest
+  tell(inside, Tell.base, whole(int(want.what)) + words(without_zeros(want.address)) + words(body) + whole(want.by) + whole(want.number) + words(without_zeros(want.words)))
+
+fn take_base(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let kind = next_whole(t)
+  let name = with_zeros(next_words(t))
+  let what = with_zeros(next_words(t))
+  let how = next_whole(t)
+  let names = next_list(t)
+  let versions: [int] = []
+  for i in 0..length(names)
+    push(versions, next_whole(t))
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  leaf.more = true
+  if kind == int(fetch.KeptKinds.came)
+    script.base_came(e, name, what, how)
+  else if kind == int(fetch.KeptKinds.grew)
+    script.base_grew(e, name, what)
+  else if kind == int(fetch.KeptKinds.held)
+    script.base_held(e, name, how)
+  else if kind == int(fetch.KeptKinds.wanted)
+    script.base_wanted(e, name)
+  else if kind == int(fetch.KeptKinds.told)
+    script.base_told(e, name, what)
+  else
+    script.bases_are(e, how, names, versions)
+
+# The window's side.
+
+# Which databases a page gets. Those of a page without an address of its own, and of a frame of another website, go with the tab.
+fn keeper_of(web: Web, own: Own) -> fetch.Keeper
+  if own.bare or not is_web(own.site)
+    if not own.keeper
+      own.keeper = fetch.new_keeper("")
+    return own.keeper
+  if not web.keeper
+    web.keeper = fetch.new_keeper(web.folder)
+  return web.keeper
+
+fn hear_base(web: Web, own: Own, which: int, t: Talk)
+  let what = next_whole(t)
+  let name = with_zeros(next_words(t))
+  let body = own.base_body + next_words(t)
+  own.base_body = ""
+  let by = next_whole(t)
+  let number = next_whole(t)
+  let said = with_zeros(next_words(t))
+  if t.bad or length(body) > most_of_wish
+    t.bad = true
+    return
+  if not is_kept(own, which) or which <= 0
+    return
+  if not contains(own.base_users, which)
+    web.last_base_user += 1
+    own.base_users[which] = web.last_base_user
+  let who = own.base_users[which]
+  let site = own.site
+  let k = keeper_of(web, own)
+  if what == int(script.Wants.base_open)
+    if length(k.bases) < most_open
+      fetch.open_kept(k, who, site, name)
+  else if what == int(script.Wants.base_add) or what == int(script.Wants.base_set)
+    if k.folder == "" and size_in_memory(k) + length(body) > most_in_memory
+      warn(own, "A website wants to keep more than there is room for.", -1.0, -1.0)
+      return
+    if what == int(script.Wants.base_add)
+      fetch.add_kept(k, who, site, name, with_zeros(body), by)
+    else
+      fetch.put_kept(k, who, site, name, with_zeros(body), by)
+  else if what == int(script.Wants.base_hold)
+    fetch.hold_kept(k, who, site, name, by, number)
+  else if what == int(script.Wants.base_tell)
+    fetch.tell_kept(k, who, site, name, said)
+  else if what == int(script.Wants.base_close)
+    fetch.close_kept(k, who, site, name)
+  else if what == int(script.Wants.base_list)
+    fetch.list_kept(k, who, site, number)
+  else
+    t.bad = true
+
+fn size_in_memory(k: fetch.Keeper) -> int
+  let out = 0
+  for one in k.bases
+    out += one.size
+  return out
+
+# Pages that are gone hold nothing any more, and all others get their answers.
+fn work_on_bases(web: Web)
+  for page in web.pages
+    if page.own
+      leave_bases_of(web, page.own, false)
+  if web.keeper
+    for one in fetch.take_kept(web.keeper)
+      for page in web.pages
+        if page.own
+          hand_base(page.own, one, false)
+  for page in web.pages
+    if page.own
+      work_in_memory(page.own)
+
+fn work_in_memory(own: Own)
+  if own.keeper
+    for one in fetch.take_kept(own.keeper)
+      hand_base(own, one, true)
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        work_in_memory(child.own)
+
+# With `only_here`, frames don't count, because they have a keeper of their own.
+fn hand_base(own: Own, one: fetch.KeptAnswer, only_here: bool)
+  for which, who in own.base_users
+    if who == one.who
+      let out = whole(which) + whole(int(one.kind)) + words(without_zeros(one.name)) + words(without_zeros(one.words)) + whole(one.how) + list_words(one.names)
+      for version in one.versions
+        out += whole(version)
+      say_to(own, Ask.base, out)
+      return
+  if only_here
+    return
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        hand_base(child.own, one, false)
+
+fn leave_bases_of(web: Web, own: Own, all: bool)
+  let gone: [int] = []
+  for which, who in own.base_users
+    if all or not is_kept(own, which)
+      push(gone, which)
+  for which in gone
+    let who = own.base_users[which]
+    if web.keeper
+      fetch.leave_kept(web.keeper, who)
+    if own.keeper
+      fetch.leave_kept(own.keeper, who)
+    remove(own.base_users, which)
+  if all
+    own.base_body = ""
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        leave_bases_of(web, child.own, all)
+
+fn forget_bases(web: Web)
+  let k = web.keeper
+  if k
+    let origins: [text] = []
+    for one in k.sites
+      push(origins, copy(one.origin))
+    for one in k.bases
+      push(origins, copy(one.origin))
+    for one in origins
+      fetch.forget_kept(k, one)
+  if web.folder == ""
+    return
+  let place = web.folder + "/bases"
+  let folders = list_folder(place) else []
+  for folder in folders
+    let files = list_folder(place + "/" + folder) else []
+    for file in files
+      delete_file(place + "/" + folder + "/" + file) else problem
+        continue

@@ -92,6 +92,7 @@ People can mark words on a page with the mouse, with two clicks for a word and t
 - Cookies and what websites keep are encrypted on Windows with the key of the person who is signed in. On Linux only that person's programs can read these files. A program that the person starts can read them in both cases.
 - A page from the disk can lead to other pages there (`.html`, `.htm`, `.xhtml`, `.svg`), but not to any other file.
 - Scripts can read an answer while it still arrives, as chats do that write word by word, and `EventSource` works. When a server packs an answer with gzip, the script gets it at the end.
+- Websites can keep databases with `indexedDB`, up to 4 GB for each website, in the folder of your app. `clear_cookies` deletes them too. They aren't encrypted.
 - A page can keep up to 200 connections open with `WebSocket`, for chats and live news. They end when the person goes to another page. The app makes the connections, so a page can't hide where it is from, and a page from the internet can't reach your network at home this way.
 - `alert`, `confirm` and `prompt` show their question above the page, with the name of the website, and only this page waits for the answer. From the second question on, the person can tell the page to stop asking. Pages of other websites in frames can't ask, as in other browsers. Without `run_page`, `alert` only writes a line at the bottom, and the other two get no answer.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.

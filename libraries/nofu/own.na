@@ -2,6 +2,7 @@
 # says, hands on the mouse and the keys, and keeps where the person was for going back. The page itself is in inside.na, most of the
 # time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
 # nothing that it says is trusted here.
+use bases
 use canvases
 use noice
 use nofu
@@ -72,6 +73,10 @@ record Own
   grants:[Grant]
   cookies=""
   stores:{text: Store}
+  # The numbers of its pages that use databases, what came of a long wish so far, and databases that go with this page.
+  base_users:{int: int}
+  base_body=""
+  keeper:fetch.Keeper
   # Whether the other side knows that somebody sees the page.
   seen=true
   # Since when nobody sees it, and the pictures that the window has let go of because of that.
@@ -333,6 +338,7 @@ fn hear_own(web: Web, window: noice.Window)
   web.gone = []
   work_on_loads(web, window)
   work_on_downloads(web)
+  work_on_bases(web)
   save_stores(web, false)
   for page in web.pages
     let own = page.own
@@ -830,6 +836,12 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     let value = with_zeros(next_words(t))
     if not t.bad
       change_store(web, own, stays, name, there, value)
+    return not t.bad
+  if kind == int(Tell.base_part)
+    own.base_body += next_words(t)
+    return not t.bad and length(own.base_body) <= most_of_wish
+  if kind == int(Tell.base)
+    hear_base(web, own, which, t)
     return not t.bad
   if which <= 0 or own.at < 0 or own.stops[own.at].number != which
     # It is about a page that the person left.
@@ -1655,6 +1667,7 @@ fn close_own(web: Web, page: Page)
   own.frames = {}
   end_page_load(web, own)
   end_films(web, own)
+  leave_bases_of(web, own, true)
   lose(page, own, "")
   for id in own.ended
     end_load(web, id)
