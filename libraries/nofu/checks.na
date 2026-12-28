@@ -888,3 +888,12 @@ fn test_hosts_file()
   looks_up(b, "https://x.ads.example/", "https://one.example/", k_image, true)
   looks_up(b, "https://track.example/", "https://one.example/", k_image, true)
   looks_up(b, "https://localhost/", "https://one.example/", k_image, false)
+
+# While a page waits for the sizes of its words, it can ask for style sheets too. That gave the question for sizes another number, and
+# Twitch waited forever.
+fn test_sizes_come_after_other_questions()
+  let inside = Inside(waits=true, ticket=4, sizes_ticket=3)
+  take_sizes(inside, Talk(what=whole(4)))
+  expect(inside.waits)
+  take_sizes(inside, Talk(what=whole(3)))
+  expect(not inside.waits)

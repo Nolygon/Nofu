@@ -161,6 +161,8 @@ record Inside
   asked_words:[text]
   # The number of the last question, which its answer has too.
   ticket=0
+  # The one of the last question for sizes. Style sheets can be asked for while it waits for them.
+  sizes_ticket=0
   # While it waits for an answer, what the person does comes later.
   waits=false
   later:[text]
@@ -704,6 +706,7 @@ fn asks_sizes(inside: Inside, pane: Pane, document: nonion.Document, looks: noni
   if length(new_faces) + length(new_words) > 0
     inside.sized = length(new_faces)
     inside.ticket += 1
+    inside.sizes_ticket = inside.ticket
     tell(inside, Tell.measure, whole(inside.ticket) + whole(length(inside.faces) - length(new_faces)) + whole(length(new_faces)) + join(new_faces, "") + whole(length(new_words)) + join(new_words, ""))
     inside.waits = true
     return true
@@ -718,7 +721,7 @@ fn asks_sizes(inside: Inside, pane: Pane, document: nonion.Document, looks: noni
   return false
 
 fn take_sizes(inside: Inside, t: Talk)
-  if not inside.waits or next_whole(t) != inside.ticket
+  if not inside.waits or next_whole(t) != inside.sizes_ticket
     return
   for i in length(inside.faces) - inside.sized..length(inside.faces)
     let face = inside.faces[i]
