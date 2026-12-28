@@ -33,6 +33,10 @@ const bits_of_sound = "f2deb57f-40fa-4764-aa33-ed4f2d1ff669"
 const aac_kind = "bfbabe79-7434-4d1c-94f0-72a3b9e17188"
 const setup_of_sound = "b6bc765f-4c3b-40a4-bd51-2535b66fe09d"
 
+# Sound can begin a little before 0, and not every decoder expects a time like that. So all times are this much later in there. Pictures
+# keep theirs, because the decoder of Wine counts them by itself, from 0 on.
+const time_ahead = 100000000
+
 const needs_more = -1072861838
 const has_changed = -1072861855
 const not_now = -1072875851
@@ -288,6 +292,11 @@ fn asked_block(block: int) -> int
     return 0
   return whole_in(out, 0)
 
+fn ahead_of(d: Decoder) -> int
+  if d.kind == media.Kind.sound
+    return time_ahead
+  return 0
+
 # False when it takes no more before `next_unpacked` was asked.
 fn give_packed(d: Decoder, data: bytes, at: int, long: int) -> bool
   if length(data) == 0
@@ -296,7 +305,7 @@ fn give_packed(d: Decoder, data: bytes, at: int, long: int) -> bool
   if sample == 0
     d.problem = "there is no memory left"
     return true
-  call(sample, 36, [at])
+  call(sample, 36, [at + ahead_of(d)])
   call(sample, 38, [long])
   let went = call(d.object, 24, [0, sample, 0])
   let_go(sample)
@@ -346,6 +355,7 @@ fn next_unpacked(d: Decoder) -> Unpacked?
     if sample == 0
       return none
     let out = unpacked_from(sample)
+    out.at -= ahead_of(d)
     let_go(sample)
     return out
   return none

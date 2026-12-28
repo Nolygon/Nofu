@@ -7,6 +7,7 @@ use apart
 use decoders
 use locks
 use media
+use noice
 use objects
 use talk
 
@@ -26,7 +27,7 @@ const film_size = 58523904
 # The longest packed picture or sound.
 const most_packed = 16777216
 
-record Job what=FilmJob.sample at=0 long=0 w=0 h=0 channels=0 hertz=0 data:bytes
+record Job what=FilmJob.sample pack=0 at=0 long=0 w=0 h=0 channels=0 hertz=0 data:bytes
 
 enum FilmJob setup sample over
 
@@ -36,6 +37,8 @@ record Half
   jobs:[Job]
   decoders:[Decoder]
   setup:[Job]
+  # For MP3, which Noice unpacks.
+  frames:noice.Frames
   drains=false
   ends=false
 
@@ -71,7 +74,7 @@ fn live_film(words_of: [text])
   if link.view == 0
     return
   let functions = begin_decoders()
-  let work = Work(view=link.view, ways=[Half(), Half(is_sound=true)], taken=[])
+  let work = Work(view=link.view, ways=[Half(frames=noice.Frames()), Half(is_sound=true, frames=noice.Frames())], taken=[])
   for i in 0..slots
     push(work.taken, false)
   let why = ""
@@ -154,10 +157,13 @@ fn hear_window(work: Work, message: text)
       way.ends = false
       for d in way.decoders
         flush_decoder(d)
+      let frames = way.frames
+      if frames
+        noice.forget_frames(frames)
   else if one.turn != work.turn
     return
   else if one.what == film_setup
-    push(work.ways[which].jobs, Job(what=FilmJob.setup, w=one.w, h=one.h, channels=one.channels, hertz=one.hertz, data=take one.data))
+    push(work.ways[which].jobs, Job(what=FilmJob.setup, pack=one.pack, w=one.w, h=one.h, channels=one.channels, hertz=one.hertz, data=take one.data))
   else if one.what == film_sample
     push(work.ways[which].jobs, Job(at=one.at, long=one.long, data=take one.data))
   else if one.what == film_over
@@ -175,7 +181,8 @@ fn step_work(work: Work) -> bool
   return step_way(work, work.ways[0])
 
 fn step_way(work: Work, way: Half) -> bool
-  if length(way.setup) > 0
+  let is_mp3 = length(way.setup) > 0 and way.setup[0].pack == pack_mp3
+  if length(way.setup) > 0 and not is_mp3
     let d = way.decoders[0]
     let out = next_unpacked(d)
     if d.problem != ""
@@ -183,7 +190,7 @@ fn step_way(work: Work, way: Half) -> bool
       return false
     if out
       if way.is_sound
-        give_sound(work, d, out)
+        give_sound(work, d.hertz, d.channels, out.at, out.data)
       else
         give_picture(work, d, out)
       return true
@@ -193,7 +200,8 @@ fn step_way(work: Work, way: Half) -> bool
       way.ends = false
       say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
     else
-      flush_decoder(way.decoders[0])
+      if not is_mp3
+        flush_decoder(way.decoders[0])
       clear(way.setup)
     return true
   if length(way.jobs) == 0
@@ -207,7 +215,15 @@ fn step_way(work: Work, way: Half) -> bool
           return true
         # The rest of the old one comes out first, and then this job is there again.
         way.drains = true
-        drain(way.decoders[0])
+        if not is_mp3
+          drain(way.decoders[0])
+        return true
+      if job.pack == pack_mp3
+        if not way.is_sound
+          fail_work(work, "pictures can't be packed as MP3")
+          return false
+        way.setup = [copy(job)]
+        remove(way.jobs, 0)
         return true
       let kind = media.Kind.picture
       if way.is_sound
@@ -220,7 +236,9 @@ fn step_way(work: Work, way: Half) -> bool
       if length(way.setup) == 0
         fail_work(work, "a sample came before its setup")
         return false
-      if not give_packed(way.decoders[0], job.data, job.at, job.long)
+      if is_mp3
+        unpack_mp3_job(work, way, job)
+      else if not give_packed(way.decoders[0], job.data, job.at, job.long)
         # It gave nothing and takes nothing.
         fail_work(work, "the decoder is stuck")
         return false
@@ -228,7 +246,8 @@ fn step_way(work: Work, way: Half) -> bool
       if length(way.setup) > 0
         way.drains = true
         way.ends = true
-        drain(way.decoders[0])
+        if not is_mp3
+          drain(way.decoders[0])
       else
         say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
   remove(way.jobs, 0)
@@ -238,14 +257,22 @@ fn is_same(way: Half, job: Job) -> bool
   if length(way.setup) == 0
     return false
   let old = way.setup[0]
-  return old.w == job.w and old.h == job.h and old.channels == job.channels and old.hertz == job.hertz and old.data == job.data
+  return old.pack == job.pack and old.w == job.w and old.h == job.h and old.channels == job.channels and old.hertz == job.hertz and old.data == job.data
 
-fn give_sound(work: Work, d: Decoder, out: Unpacked)
-  let each = d.channels * 2
-  let count = length(out.data) // each
-  if count == 0 or out.at + count * 10000000 // d.hertz <= work.from
+fn unpack_mp3_job(work: Work, way: Half, job: Job)
+  let frames = way.frames
+  if frames
+    let out = noice.unpack_frame(frames, job.data)
+    # A frame that is broken is left out, and the window fills the hole with silence.
+    if length(out) > 0
+      give_sound(work, frames.rate, frames.channels, job.at, out)
+
+fn give_sound(work: Work, hertz: int, channels: int, at: int, data: bytes)
+  let each = channels * 2
+  let count = length(data) // each
+  if count == 0 or at + count * 10000000 // hertz <= work.from
     return
-  say_window(work, FilmTell.sound, whole(work.turn) + whole(out.at) + whole(d.hertz) + whole(d.channels) + whole(count) + words(packed(out.data, count * each)))
+  say_window(work, FilmTell.sound, whole(work.turn) + whole(at) + whole(hertz) + whole(channels) + whole(count) + words(packed(data, count * each)))
 
 fn give_picture(work: Work, d: Decoder, out: Unpacked)
   if out.at + max(out.long, 1) <= work.from

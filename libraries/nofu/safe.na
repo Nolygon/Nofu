@@ -84,7 +84,17 @@ fn is_plain_header(name: text, value: text) -> bool
     return false
   if name == "content-type"
     return contains(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], lower(trim(split(value + ";", ";")[0])))
+  if name == "range"
+    # Only from one place to another one, as films ask for it.
+    let ends = split(slice(value, min(6, length(value)), length(value)), "-")
+    return starts_with(value, "bytes=") and length(ends) == 2 and is_a_number(ends[0]) and is_a_number(ends[1])
   return contains(["accept", "accept-language", "content-language"], name)
+
+fn is_a_number(what: text) -> bool
+  for i in 0..length(what)
+    if what[i] < 48 or what[i] > 57
+      return false
+  return what != ""
 
 fn is_plain_request(method: text, headers: [text]) -> bool
   if not contains(["GET", "HEAD", "POST"], method)

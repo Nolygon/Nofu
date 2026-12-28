@@ -85,6 +85,8 @@ record Own
   dots=0
   letters_sent=0
   films:[Show]
+  # Addresses of films whose website doesn't say what they are, see `may_be_film`.
+  known_films:[text]
   gone:[int]
   # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
   # of the rest went out, and whether it took too long.

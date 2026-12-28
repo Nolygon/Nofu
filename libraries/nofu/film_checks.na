@@ -64,6 +64,31 @@ fn test_pictures()
   expect(length(unpack_all(d, r)) == 90)
   close_decoder(d)
 
+# A film with pictures that need later ones, out of a whole file. Wine fails here, because its decoder makes up the times.
+fn test_whole_file()
+  if platform() != "windows"
+    return
+  let what = read_file("build/Nonion/tests/media/front.mp4") else ""
+  let data = bytes(length(what))
+  for i in 0..length(what)
+    put_byte(data, i, what[i])
+  let w = media.Whole(size=length(data))
+  media.take_bytes(w, data, 0)
+  expect(w.ready and w.problem == "")
+  let d = open_decoder(begin_decoders(), media.Kind.picture) else problem
+    print(problem.message)
+    expect(false)
+    return
+  let row = w.rows[0]
+  expect(set_up(d, row.about[0]))
+  let r = media.Reader(samples=copy(row.samples))
+  let all = unpack_all(d, r)
+  print(f"{length(all)} pictures of {d.w} x {d.h}")
+  expect(length(all) == 200)
+  for i, one in all
+    expect(abs(one.at - i * 400000) < 10)
+  close_decoder(d)
+
 fn test_sound()
   if platform() != "windows"
     return

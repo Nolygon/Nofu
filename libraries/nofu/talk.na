@@ -305,6 +305,10 @@ const film_rate = 6
 const film_volume = 7
 const film_close = 8
 
+# How samples are packed, with the numbers of `Pack` in Nonion.
+const pack_usual = 0
+const pack_mp3 = 1
+
 const film_plays = 0
 const film_waits = 1
 const film_ended = 2
@@ -313,14 +317,14 @@ const film_failed = 3
 # No film is longer than this, 14 years.
 const longest_film = 4503599627370496
 
-record Order film=0 picture=0 turn=0 what=0 is_sound=false at=0 long=0 by=0.0 w=0 h=0 channels=0 hertz=0 data:bytes
+record Order film=0 picture=0 turn=0 what=0 is_sound=false pack=0 at=0 long=0 by=0.0 w=0 h=0 channels=0 hertz=0 data:bytes
 
 # Reads such an order, from behind the kind of the message and the number of the page.
 fn next_order(t: Talk) -> Order
-  let one = Order(film=next_whole(t), picture=next_whole(t), turn=next_whole(t), what=next_whole(t), is_sound=next_yes(t), at=next_whole(t), long=next_whole(t), by=next_fine(t), w=next_whole(t), h=next_whole(t), channels=next_whole(t), hertz=next_whole(t))
+  let one = Order(film=next_whole(t), picture=next_whole(t), turn=next_whole(t), what=next_whole(t), is_sound=next_yes(t), pack=next_whole(t), at=next_whole(t), long=next_whole(t), by=next_fine(t), w=next_whole(t), h=next_whole(t), channels=next_whole(t), hertz=next_whole(t))
   let count = next_whole(t)
   let data = next_words(t)
-  if count < 0 or count > 16777216 or one.what < 0 or one.what > film_close or one.turn < 0 or abs(one.at) > longest_film or one.long < 0 or one.long > longest_film
+  if count < 0 or count > 16777216 or one.what < 0 or one.what > film_close or one.pack < 0 or one.pack > pack_mp3 or one.turn < 0 or abs(one.at) > longest_film or one.long < 0 or one.long > longest_film
     t.bad = true
   if one.w < 0 or one.w > 8192 or one.h < 0 or one.h > 8192 or one.channels < 0 or one.channels > 8 or one.hertz < 0 or one.hertz > 200000
     t.bad = true

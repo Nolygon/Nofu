@@ -48,7 +48,10 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
   let body = with_zeros(next_words(t))
   trip.cookies = next_yes(t)
   let redirects = next_words(t)
-  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame", "film"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+    t.bad = true
+    return
+  if trip.kind == "film" and method != "GET"
     t.bad = true
     return
   if (trip.number == now_number) != now or now and trip.kind == "frame"
@@ -125,6 +128,9 @@ fn only_words(what: text) -> text
 # A page from the disk gets scripts from there, and nothing else.
 fn file_trip(own: Own, stop: Stop, trip: Trip, address: text)
   let file = lower(local_file(address))
+  if trip.kind == "film"
+    file_film(own, stop, trip, address)
+    return
   if not may_open(stop.address, address) or not contains(["script", "module"], trip.kind) or not (ends_with(file, ".js") or ends_with(file, ".mjs"))
     lost(own, trip.page, trip.number)
     return
@@ -132,6 +138,22 @@ fn file_trip(own: Own, stop: Stop, trip: Trip, address: text)
     lost(own, trip.page, trip.number)
     return
   answer_script(own, trip.number, whole(trip.page) + whole(trip.number) + whole(1) + whole(200) + words("OK") + words(address) + list_words(["content-type", "text/javascript", "access-control-allow-origin", "null"]) + words(without_zeros(what)))
+
+# A film or a sound from the disk, for a page from there.
+fn file_film(own: Own, stop: Stop, trip: Trip, address: text)
+  let file = lower(local_file(address))
+  let known = false
+  for one in [".mp4", ".m4a", ".m4v", ".mp3"]
+    if ends_with(file, one)
+      known = true
+  if not known or not may_open(stop.address, address)
+    lost(own, trip.page, trip.number)
+    return
+  let what = read_file(local_file(address)) else ""
+  if what == "" or length(what) > most_answer
+    lost(own, trip.page, trip.number)
+    return
+  answer_script(own, trip.number, whole(trip.page) + whole(trip.number) + whole(1) + whole(200) + words("OK") + words(address) + list_words([]) + words(without_zeros(what)))
 
 fn end_trip(web: Web, own: Own, page: int, number: int)
   for i, trip in own.trips
@@ -230,6 +252,15 @@ fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
     return about + list_words(shown_headers(load, true, false)) + words("")
   if trip.kind == "nothing"
     return head + whole(1) + whole(204) + words("") + words(trip.address) + whole(0) + words("")
+  if trip.kind == "film"
+    let good = lets_read(load, whose(stop), trip.cookies)
+    if other and not good and not may_be_film(own, trip, load)
+      return head + whole(0)
+    let shown = shown_headers(load, other, trip.cookies)
+    if other
+      # The page has to know which part of the file this is. Scripts don't get to see it.
+      push(shown, "content-range", header_of(load, "content-range"))
+    return about + list_words(shown) + words(packed(load.body, length(load.body)))
   if other
     let good = lets_read(load, whose(stop), trip.cookies)
     if trip.kind == "script" and not good and not may_be_script(load)
@@ -238,6 +269,29 @@ fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
       # Only that something came. Not even what it was.
       return head + whole(1) + whole(200) + words("") + words(trip.address) + whole(0) + words("")
   return about + list_words(shown_headers(load, other, trip.cookies)) + words(packed(load.body, length(load.body)))
+
+# Whether another website sent a film or a sound, and not something private that only claims to be one. When the website doesn't say what
+# it is, the start of the file has to, and then the rest of the same file may come, too.
+fn may_be_film(own: Own, trip: Trip, load: fetch.Load) -> bool
+  if load.status != 200 and load.status != 206
+    return false
+  let type = lower(trim(split(load.type + ";", ";")[0]))
+  if starts_with(type, "video/") or starts_with(type, "audio/")
+    return true
+  if not contains(["", "application/octet-stream", "binary/octet-stream", "application/mp4"], type)
+    return false
+  let address = before_sign(trip.address)
+  if contains(own.known_films, address)
+    return true
+  if load.status == 206 and not starts_with(trim(header_of(load, "content-range")), "bytes 0-")
+    return false
+  let start = first_of(load.body, 12)
+  let known = length(start) == 12 and (slice(start, 4, 8) == "ftyp" or starts_with(start, "ID3") or start[0] == 255 and start[1] >= 226)
+  if known
+    if length(own.known_films) >= 200
+      remove(own.known_films, 0)
+    push(own.known_films, address)
+  return known
 
 fn clean_letters(what: text) -> text
   if are_letters(what)

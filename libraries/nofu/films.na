@@ -78,7 +78,8 @@ fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
   if t.bad
     return
   let i = 0
-  while i < length(own.films) and (own.films[i].which != which or own.films[i].number != one.film)
+  # One that ended can still be in the list, when the page has closed it and plays something else in the same place.
+  while i < length(own.films) and (own.films[i].gone or own.films[i].which != which or own.films[i].number != one.film)
     i += 1
   if one.what == film_close
     if i < length(own.films)
@@ -89,15 +90,13 @@ fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
       # One that has ended, or a volume before there is anything to play. The next jump begins it.
       return
     let show = Show(which=which, number=one.film, turn=one.turn, has=[false, false], over=[false, false])
-    if web.apart and length(own.films) < most_films
+    if web.apart and count_films(own) < most_films
       show.link = new_film_link(web.signal)
     if not show.link
       say_film(own, show, film_failed)
       return
     push(own.films, show)
   let show = own.films[i]
-  if show.gone
-    return
   show.picture = one.picture
   let k = 0
   if one.is_sound
@@ -138,6 +137,13 @@ fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
       send_to(link, message)
       if length(link.left) - link.left_at > most_waiting_bytes
         fail_show(web, own, show)
+
+fn count_films(own: Own) -> int
+  let out = 0
+  for show in own.films
+    if not show.gone
+      out += 1
+  return out
 
 fn say_film(own: Own, show: Show, state: int)
   say_to(own, Ask.film, whole(show.which) + whole(show.number) + whole(show.turn) + whole(state) + whole(show.at))
@@ -481,7 +487,7 @@ fn send_films(inside: Inside, pane: Pane, p: script.Page)
     let picture = 0
     if node > 0
       picture = surface_number(inside, pane, node)
-    tell(inside, Tell.film, whole(pane.serial * numbers_of_pane + one.film) + whole(picture) + whole(one.turn) + whole(int(one.what)) + whole(yes(one.is_sound)) + whole(one.at) + whole(one.long) + fine(one.by) + whole(one.w) + whole(one.h) + whole(one.channels) + whole(one.hertz) + whole(length(one.data)) + words(packed(one.data, length(one.data))))
+    tell(inside, Tell.film, whole(pane.serial * numbers_of_pane + one.film) + whole(picture) + whole(one.turn) + whole(int(one.what)) + whole(yes(one.is_sound)) + whole(int(one.pack)) + whole(one.at) + whole(one.long) + fine(one.by) + whole(one.w) + whole(one.h) + whole(one.channels) + whole(one.hertz) + whole(length(one.data)) + words(packed(one.data, length(one.data))))
 
 # What the window says about one.
 fn take_film(inside: Inside, t: Talk)

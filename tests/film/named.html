@@ -1,0 +1,17 @@
+<!DOCTYPE html><title>Starts</title><body style='margin:0'><video id=v muted style='display:block;width:320px;height:180px'></video>
+<script src="media.js"></script>
+<script src="common.js"></script>
+<script>
+(async () => {
+  for (const name of ['front.mp4', 'vbr.mp3']) {
+    v.src = name;
+    await v.play();
+    await once(v, 'timeupdate'); await once(v, 'timeupdate');
+    if (v.currentTime <= 0 || v.currentTime > 3) throw name + ' is at ' + v.currentTime;
+    v.currentTime = 7;
+    await once(v, 'seeked'); await once(v, 'ended');
+    console.log(name + ' ends at ' + v.currentTime.toFixed(1) + ' of ' + v.duration.toFixed(1));
+  }
+  say('Named');
+})().catch(e => say('wrong: ' + e));
+</script>
