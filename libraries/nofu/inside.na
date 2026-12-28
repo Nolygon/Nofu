@@ -590,6 +590,8 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         document.stale = 3
         document.uproots = true
         continue
+    if pane.page == 0
+      choose_part(document, h)
     nonion.paint(document, p.looks[0], p.plans[0])
     document.stale = 0
     leaf.changed = true
@@ -617,6 +619,11 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
   if length(inside.slow) > 0
     inside.slow[0].settled += pane.cost
     inside.slow[0].settles += 1
+
+# Only what is around the window is drawn, with something more, so that not each step of the wheel needs a new drawing.
+fn choose_part(document: nonion.Document, h: number)
+  document.paint_from = document.top - h * 3.0
+  document.paint_to = document.top + h * 4.0
 
 # Everything gets another place in a window of another width or zoom. The words at the top of the window should still be there afterwards.
 fn hold_place(pane: Pane, document: nonion.Document, plan: nonion.Plan)
@@ -1180,6 +1187,9 @@ fn report_page(inside: Inside, leaf: Leaf, e: script.Engine, document: nonion.Do
     # More than can be seen, so that scrolling has something to show before the next part is there.
     leaf.from = floor(max(document.top - inside.height * 1.5, 0.0))
     leaf.to = document.top + inside.height * 2.5
+    if leaf.from < plan.from and plan.from > 0.0 or leaf.to > plan.to
+      choose_part(document, inside.height)
+      nonion.paint(document, looks, plan)
     tell(inside, Tell.drawn, drawn(inside, leaf, e))
   let line = ""
   let typing = e.pages[leaf.keys].documents[0]
