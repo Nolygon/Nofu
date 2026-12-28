@@ -135,7 +135,7 @@ On Windows, `<video>` and `<audio>` play films that a website's script hands ove
 
 ## Build
 
-Nofu needs Noira 0.3.184 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.187 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na
