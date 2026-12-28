@@ -370,6 +370,7 @@ fn take_dots(window: noice.Window, own: Own, number: int, t: Talk)
     drop_picture(own, which)
   let painting = noice.Painting(w=w, h=h, dots=dots)
   noice.add_painting(window, painting)
+  noice.enlarge_smoothly(window, painting)
   # They are on the graphics card now.
   painting.dots = bytes(0)
   own.pictures[which] = Shot(painting=painting, number=number)

@@ -455,6 +455,7 @@ fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Read
     let painting = noice.Painting(w=one.w, h=one.h, dots=bytes(size))
     copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
     noice.add_painting(window, painting)
+    noice.enlarge_smoothly(window, painting)
     own.pictures[which] = Shot(painting=painting, number=show.which)
     own.dots += one.w * one.h + dots_more
   else

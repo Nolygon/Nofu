@@ -538,6 +538,9 @@ fn start_windows_page(link: Link) -> bool
   w_close(thread)
   return works
 
+# How long a page's process goes on, in millionths of a second, before it gives unused memory back when it has nothing to do.
+const tidy_after = 3000000
+
 # The whole life of a page's process: it does what the window says until that is gone.
 fn live(words_of: [text])
   let link = Link(page=true, room=bytes(one_go + 1))
@@ -554,12 +557,26 @@ fn live(words_of: [text])
     link.socket = 3
   lock_page()
   let inside = Inside()
+  # Since when it has given no memory back, and whether it did anything after that.
+  let tidied = clock()
+  let worked = true
   while not link.broken
     let rest = time_to_rest(inside)
+    # A page that moves never rests, so there it happens now and then.
+    if worked and (rest < 0 or rest >= 500 or clock() - tidied >= tidy_after * 5)
+      if clock() - tidied >= tidy_after
+        # Reading a page and its scripts takes a lot of memory that nobody needs afterwards.
+        free_unused()
+        tidied = clock()
+        worked = false
+      else if rest < 0 or rest > 1000
+        rest = 1000
     if rest > 0
       wait_for_window(link, rest)
     # An answer of -1 means that only the window can change anything.
-    for one in take_in(inside, messages_of(link, rest < 0))
+    let news = messages_of(link, rest < 0)
+    worked = worked or rest != 1000 or length(news) > 0
+    for one in take_in(inside, news)
       send_to(link, one)
     push_out(link)
     while link.left != "" and not link.broken

@@ -416,6 +416,8 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         let looks = nonion.new_looks(room_of(pane), pane.height)
         looks.dots = inside.scale
         looks.files = copy(p.looks[0].files)
+        # The old ones go first, since both can be large.
+        p.looks = [nonion.new_looks(1.0, 1.0)]
         nonion.dress(document, looks)
         ask_files(inside, pane, p, looks.missing)
         p.looks = [take looks]
