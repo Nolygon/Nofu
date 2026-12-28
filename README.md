@@ -84,7 +84,7 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 `page.safety` is `Safety.encrypted` when the page came over https from the website that its address says, and `Safety.open` when anybody on the way could have read or changed it. It's `Safety.distrusted` when nothing shows because the certificate doesn't prove that this is the right website. `page.problem` says why, and there is no way to open such a page all the same. In all other cases it's `Safety.unknown`, for example for files.
 
-Lists of `block` count for scripts, pictures, style sheets, fonts, films, frames and what scripts ask for. Rules that hide a part of a page, change a request or use regular expressions don't count, and neither do those about new windows. When an address that is allowed leads on to one that isn't, that one loads. Nofu brings no list along.
+Lists of `block` count for scripts, pictures, style sheets, fonts, films, frames and what scripts ask for. Rules that change a request or use regular expressions don't count, and neither do those about new windows. Rules that hide a part of a page, such as `one.example##.ad`, count when they are plain CSS. They also take away the empty room of an ad that was blocked. A page gets only the rules for the classes and ids that it has, so all of EasyList adds about 0.2 MB to each page. They count for pages that open after the call. When an address that is allowed leads on to one that isn't, that one loads. Nofu brings no list along.
 
 A form on a page that came over https isn't sent by POST to an address without encryption. The page says so to the person.
 

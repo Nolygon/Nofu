@@ -1,6 +1,7 @@
 # What a page's process may reach once it belongs to a stranger: `noira test libraries/nofu/checks.na`. Each test plays such a process.
 use bases
 use blocks
+use hiding
 use apart
 use drawing
 use far
@@ -971,3 +972,27 @@ fn test_sizes_come_after_other_questions()
   expect(inside.waits)
   take_sizes(inside, Talk(what=whole(3)))
   expect(not inside.waits)
+
+# Rules that hide a part of a page.
+fn test_rules_that_hide()
+  let b = new_blocks()
+  let list = "! note ##.no\n##.Ad\n###top-ad\n##.ad-box > a[href*=\"x\"]\n##div[id^=\"ads-\"]\none.example,~sub.one.example##.own\n~two.example##.most\nthree.example#@#.Ad\n#@#.never\n##.never\none.example#?#.odd:has-text(x)\none.example##.odd:has-text(x)\none.example##+js(x)\n##.bad{}\none.*##.wide\n@@||four.example^$elemhide\n@@||five.example^$generichide\nfive.example##.five\n##.a, .b\n"
+  expect(add_hides(b, list) == 11)
+  expect(add_rules(b, list) == 2)
+  expect(add_hides(b, "# note\n0.0.0.0 ads.example # why ## not\n") == 0)
+  let names = [".Ad", "#top-ad", ".ad-box", ".other", ".most", ".never"]
+  let sheet = hiding_sheet(b, "https://www.one.example/x", "one.example", names, true)
+  for one in [".own{display:none!important}", ".Ad{", "#top-ad{", ".ad-box > a[href*=\"x\"]{", "div[id^=\"ads-\"]{", ".most{", ".a, .b{"]
+    expect(contains(sheet, one))
+  expect(not contains(sheet, "never") and not contains(sheet, "wide") and not contains(sheet, "five") and not contains(sheet, "odd") and not contains(sheet, "bad"))
+  expect(not contains(hiding_sheet(b, "https://sub.one.example/", "one.example", names, true), ".own"))
+  expect(hiding_sheet(b, "https://one.example/", "one.example", [".other"], false) == "")
+  expect(hiding_sheet(b, "https://one.example/", "one.example", ["#top-ad"], false) == "#top-ad{display:none!important}\n")
+  expect(not contains(hiding_sheet(b, "https://two.example/", "two.example", names, true), ".most"))
+  expect(not contains(hiding_sheet(b, "https://three.example/", "three.example", names, true), ".Ad"))
+  expect(hiding_sheet(b, "https://a.four.example/", "four.example", names, true) == "")
+  expect(hiding_sheet(b, "https://five.example/", "five.example", names, true) == ".five{display:none!important}\n")
+  # A page that has no address of its own counts as part of the website in the address bar.
+  expect(contains(hiding_sheet(b, "about:srcdoc", "one.example", names, true), ".own"))
+  b.spared["one.example"] = true
+  expect(hiding_sheet(b, "https://one.example/", "one.example", names, true) == "")

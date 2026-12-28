@@ -9,6 +9,7 @@ use noice
 use nonion
 use apart
 use blocks
+use hiding
 use choosing
 use filmwork
 use films
@@ -525,13 +526,14 @@ fn close_web(web: Web)
   web.engine = ""
 
 # From now on, no page asks for what a list is against, such as ads and trackers. `list` is the text of a list for ad blockers, such as
-# EasyList, or of a `hosts` file, and several calls add up. Gives back how many of its rules count. Those that only hide a part of a page,
-# or that change requests, don't. An address that the person opens is never blocked.
+# EasyList, or of a `hosts` file, and several calls add up. Gives back how many of its rules count. Those that change requests don't. Rules that
+# hide a part of a page only count for pages that open later in a new process. An address that the person opens is never blocked.
 fn block(web: Web, list: text) -> int
   if not web.blocks
     web.blocks = new_blocks()
-  if web.blocks
-    return add_rules(web.blocks, list)
+  let blocks = web.blocks
+  if blocks
+    return add_rules(blocks, list) + add_hides(blocks, list)
   return 0
 
 # Forgets all of these lists. What `spare` said stays.

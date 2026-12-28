@@ -3,6 +3,7 @@
 # time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
 # nothing that it says is trusted here.
 use blocks
+use hiding
 use choosing
 use bases
 use canvases
@@ -648,6 +649,7 @@ fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
   if own.depth > 0
     say_to(own, Ask.focus, whole(yes(own.focus)))
   first_letters(web, own)
+  say_hides(web, own)
 
 # Shows a page that is there now.
 fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, answer: Answer)
@@ -1083,6 +1085,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     if t.bad or number < 1 or length(accepts) > 10000
       return false
     ask_for_files(page, own, number, accepts, several)
+  else if kind == int(Tell.names)
+    return answer_names(web, own, stop, which, t)
   else if kind == int(Tell.full)
     hear_full(page, own, next_yes(t))
   else if kind == int(Tell.unframed)

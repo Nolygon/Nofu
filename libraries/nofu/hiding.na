@@ -1,0 +1,257 @@
+# Hides the parts of pages that the lists of `blocks` are against, such as the empty room of an ad. A list can have more than 10,000 of
+# these rules for all websites, and a page needs few of them. So it says which classes and ids it has, and gets only the rules for those.
+
+use blocks
+use inside
+use nonion
+use own
+use script
+use talk
+
+# How often a page may ask, in millionths of a second, and how much of both sides goes over at once.
+const hides_after = 200000
+const most_hide_names = 20000
+const most_hide_name = 200
+const most_hiding = 4194304
+
+# A rule in `hiding` of the list: its selector, and the next one with the same first word.
+record Hide from:int32 to:int32 next:int32=-1
+
+# What a website says about a rule: whether it has it or not, or that its selector hides nothing there, and what else the website says.
+enum Says hides leaves shows
+record HideAt hide:int32 says=Says.hides next:int32=-1
+
+# Reads the rules of a list that hide something, such as `one.example##.ad`, and gives back how many of them count.
+fn add_hides(b: Blocks, list: text) -> int
+  let count = 0
+  let at = 0
+  let size = length(list)
+  while at < size
+    let end = at
+    let sign = -1
+    while end < size and list[end] != 10
+      if sign < 0 and list[end] == 35 and end + 1 < size and (list[end + 1] == 35 or list[end + 1] == 64 and end + 2 < size and list[end + 2] == 35)
+        sign = end
+      end += 1
+    # A note in a `hosts` file has a space before it or stands at the beginning, and then it has one behind it as well.
+    if sign >= at and list[at] != 33 and (sign == at or list[sign - 1] > 32) and read_hide(b, list, at, sign, end)
+      count += 1
+    at = end + 1
+  return count
+
+fn read_hide(b: Blocks, list: text, start: int, sign: int, end: int) -> bool
+  let shows = list[sign + 1] == 64
+  let from = sign + 2
+  if shows
+    from += 1
+  let what = trim(slice(list, from, end))
+  if what == "" or list[from] == 32 or starts_with(what, "##") or starts_with(what, "^") or not is_plain_selector(what)
+    return false
+  let which = length(b.hides)
+  let some = false
+  let listed = false
+  if sign > start
+    for whole_one in split(lower(slice(list, start, sign)), ",")
+      let one = trim(whole_one)
+      let says = Says.hides
+      if starts_with(one, "~")
+        one = slice(one, 1, length(one))
+        says = Says.leaves
+        if shows
+          continue
+      else
+        listed = true
+        if shows
+          says = Says.shows
+      if one == "" or contains(one, "*") or contains(one, "/")
+        continue
+      let spot = HideAt(hide=which, says=says)
+      if contains(b.hide_hosts, one)
+        spot.next = b.hide_hosts[one]
+      b.hide_hosts[one] = length(b.hide_spots)
+      push(b.hide_spots, spot)
+      some = true
+  if shows and sign == start
+    b.never_hides[what] = true
+    return true
+  if listed and not some
+    return false
+  let rule = Hide(from=length(b.hiding), to=length(b.hiding) + length(what))
+  b.hiding += what
+  if not listed and not shows
+    let key = first_word(what)
+    if contains(b.hide_words, key)
+      rule.next = b.hide_words[key]
+    b.hide_words[key] = which
+  push(b.hides, rule)
+  return true
+
+# Whether it's a selector of CSS, and none of the additions that some ad blockers have.
+fn is_plain_selector(what: text) -> bool
+  for i in 0..length(what)
+    if what[i] == 123 or what[i] == 125
+      return false
+  if contains(what, "/*") or starts_with(what, "+js(")
+    return false
+  if not contains(what, ":")
+    return true
+  for one in [":-abp-", ":has-text(", ":style(", ":remove", ":upward(", ":matches-", ":xpath(", ":others(", ":contains(", ":min-text-length(", ":watch-attr"]
+    if contains(what, one)
+      return false
+  return true
+
+# The class or id that a selector begins with, as `.ad`, or "" for one that begins with something else or that is several.
+fn first_word(what: text) -> text
+  if what[0] != 46 and what[0] != 35 or contains(what, ",")
+    return ""
+  let end = 1
+  while end < length(what) and (is_name_letter(int(what[end])) or what[end] >= 65 and what[end] <= 90) and what[end] != 46
+    end += 1
+  if end == 1 or end < length(what) and what[end] == 92
+    return ""
+  return slice(what, 0, end)
+
+# The sheet for a page at `address` with these classes and ids. `begins` asks for the rules that don't depend on them too.
+fn hiding_sheet(b: Blocks, address: text, home: text, names: [text], begins: bool) -> text
+  let host = lower(host_of_page(address))
+  if host == ""
+    host = copy(home)
+  if host == "" or length(b.hides) == 0 or contains(b.spared, home) or verdict(b, address, address, home, k_hide) < 0
+    return ""
+  # What this website says. The longest name counts.
+  let says: {int: bool} = {}
+  let shown = copy(b.never_hides)
+  let name = copy(host)
+  while name != ""
+    let at = -1
+    if contains(b.hide_hosts, name)
+      at = b.hide_hosts[name]
+    while at >= 0
+      let spot = b.hide_spots[at]
+      let hide = int(spot.hide)
+      if spot.says == Says.shows
+        shown[words_of_hide(b, hide)] = true
+      else if not contains(says, hide)
+        says[hide] = spot.says == Says.hides
+      at = int(spot.next)
+    let dot = find(name, ".")
+    if dot < 0
+      break
+    name = slice(name, dot + 1, length(name))
+  let out: [text] = []
+  let size = 0
+  if begins
+    for hide, yes_or_no in says
+      if yes_or_no
+        size += put_hide(b, hide, shown, out)
+  if verdict(b, address, address, home, k_generic) < 0
+    return join(out, "")
+  let keys = copy(names)
+  if begins
+    push(keys, "")
+  for key in keys
+    let at = -1
+    if contains(b.hide_words, key)
+      at = b.hide_words[key]
+    while at >= 0 and size < most_hiding
+      if not contains(says, at)
+        size += put_hide(b, at, shown, out)
+      at = int(b.hides[at].next)
+  return join(out, "")
+
+fn words_of_hide(b: Blocks, which: int) -> text
+  return slice(b.hiding, int(b.hides[which].from), int(b.hides[which].to))
+
+# Each selector gets a rule of its own, because one that Nonion can't read would take the others with it.
+fn put_hide(b: Blocks, which: int, shown: {text: bool}, out: [text]) -> int
+  let what = words_of_hide(b, which)
+  if contains(shown, what)
+    return 0
+  push(out, what + "{display:none!important}\n")
+  return length(what) + 26
+
+# The side with the page.
+
+# Says which classes and ids came since the last time.
+fn ask_hides(inside: Inside, pane: Pane, document: nonion.Document)
+  if not inside.hides or pane.hides_edits == document.edits or clock() - pane.hides_at < hides_after or length(document.nodes) < 2
+    return
+  let begins = pane.hides_edits < 0
+  pane.hides_edits = document.edits
+  pane.hides_at = clock()
+  let new: [text] = []
+  for i in 0..length(document.nodes)
+    if document.nodes[i].kind != nonion.Kind.element
+      continue
+    let id = nonion.attribute(document, i, "id")
+    if id != ""
+      note_name(pane, "#" + id, new)
+    let classes = nonion.attribute(document, i, "class")
+    if classes != "" and not contains(pane.hides_classes, classes)
+      if length(pane.hides_classes) < most_hide_names
+        pane.hides_classes[classes] = true
+      for one in split(classes)
+        note_name(pane, "." + one, new)
+  if begins or length(new) > 0
+    let out = whole(pane.serial) + words(document.address) + whole(yes(begins)) + whole(length(new))
+    for one in new
+      out += words(one)
+    tell(inside, Tell.names, out)
+
+fn note_name(pane: Pane, name: text, new: [text])
+  if length(name) > most_hide_name or length(pane.hides_names) >= most_hide_names or contains(pane.hides_names, name)
+    return
+  pane.hides_names[name] = true
+  push(new, copy(name))
+
+# How long until a page asks again, or -1.
+fn time_to_ask_hides(inside: Inside, pane: Pane, document: nonion.Document) -> int
+  if not inside.hides or pane.hides_edits == document.edits
+    return -1
+  return max(pane.hides_at + hides_after - clock(), 0)
+
+fn take_hides(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let serial = next_whole(t)
+  let sheet = next_words(t)
+  if t.bad or not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  for i, pane in leaf.panes
+    if pane.serial == serial and i < length(e.pages) and script.has_page(e, i)
+      let document = e.pages[i].documents[0]
+      document.hides += sheet
+      document.stale = 3
+      document.uproots = true
+      leaf.more = true
+
+# The side with the window.
+
+fn answer_names(web: Web, own: Own, stop: Stop, which: int, t: Talk) -> bool
+  let serial = next_whole(t)
+  let address = next_words(t)
+  let begins = next_yes(t)
+  let count = next_count(t)
+  if t.bad or count > most_hide_names
+    return false
+  let names: [text] = []
+  for i in 0..count
+    push(names, next_words(t))
+  if t.bad
+    return false
+  let blocks = web.blocks
+  if not blocks
+    return true
+  let sheet = hiding_sheet(blocks, address, stop.home, names, begins)
+  if sheet != ""
+    say_to(own, Ask.hides, whole(which) + whole(serial) + words(sheet))
+  return true
+
+# A new process hears whether there are any such rules.
+fn say_hides(web: Web, own: Own)
+  let blocks = web.blocks
+  if blocks and length(blocks.hides) > 0
+    say_to(own, Ask.hiding, whole(1))

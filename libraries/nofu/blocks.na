@@ -14,6 +14,9 @@ const k_line = 128
 const k_ping = 256
 const k_other = 512
 const k_all = 1023
+# Whether anything is hidden on a website, and whether the rules for all websites count there. Only exceptions are about these.
+const k_hide = 1024
+const k_generic = 2048
 
 # How a rule counts: whether it lets something through, whether its words begin at a website's name, at the start of the address or at any
 # place, whether they have to reach the end, and whether it's only for requests to another website or to the same one.
@@ -34,6 +37,14 @@ record Places yes:[text] no:[text]
 # `hosts` has the first rule of those that are only about a website, by its name, `words` of those with a word that has to be in the address,
 # and `rest` of all others. `spared` are the websites on which nothing is blocked.
 record Blocks source="" rules:[Rule] places:[Places] hosts:{text: int} words:{text: int} rest=-1 spared:{text: bool}
+  # The rules that hide something, see hiding.na: their selectors, the first one for each class or id, what websites say about them, and the
+  # selectors that never count.
+  hiding=""
+  hides:[Hide]
+  hide_words:{text: int}
+  hide_hosts:{text: int}
+  hide_spots:[HideAt]
+  never_hides:{text: bool}
 
 # How much of an address is looked at.
 const most_looked = 4096
@@ -43,7 +54,8 @@ fn new_blocks() -> Blocks
   push(b.places, Places())
   return b
 
-# Reads one list. Gives back how many rules of it count: those that hide parts of a page don't, and neither do those that change requests.
+# Reads one list. Gives back how many rules of it count: those that change requests don't, and those that
+# hide parts of a page are for hiding.na.
 fn add_rules(b: Blocks, list: text) -> int
   let before = length(b.rules)
   let shift = length(b.source)
@@ -255,6 +267,10 @@ fn kind_named(word: text) -> int
     return k_ping
   if word == "other" or word == "object"
     return k_other
+  if word == "elemhide" or word == "ehide"
+    return k_hide
+  if word == "generichide" or word == "ghide"
+    return k_generic
   return 0
 
 fn is_at(what: text, from: int, to: int, start: text) -> bool
@@ -277,11 +293,15 @@ fn parts_words(c: int) -> bool
 
 # Whether a page at `from` may not ask for `address`. `home` is the website in the address bar.
 fn is_blocked(b: Blocks, address: text, from: text, home: text, kind: int) -> bool
-  if length(b.rules) == 0 or contains(b.spared, home)
-    return false
+  return not contains(b.spared, home) and verdict(b, address, from, home, kind) > 0
+
+# 1 when a rule is against it, -1 when one lets it through, and 0 when none is about it.
+fn verdict(b: Blocks, address: text, from: text, home: text, kind: int) -> int
+  if length(b.rules) == 0
+    return 0
   let start = find(address, "://") + 3
   if start < 3
-    return false
+    return 0
   # A name and a password before the website don't count, however long they are, and neither does a dot behind it.
   let end = start
   let after = start
@@ -317,7 +337,7 @@ fn is_blocked(b: Blocks, address: text, from: text, home: text, kind: int) -> bo
         let rule = b.rules[at]
         if counts_for(b, rule, kind, other, page)
           if bit_and(rule.how, r_allows) != 0
-            return false
+            return -1
           bad = true
         at = int(rule.next)
     let dot = find(name, ".")
@@ -349,10 +369,12 @@ fn is_blocked(b: Blocks, address: text, from: text, home: text, kind: int) -> bo
       let allows = bit_and(rule.how, r_allows) != 0
       if (allows or not bad) and counts_for(b, rule, kind, other, page) and fits(b, rule, what, begin, port)
         if allows
-          return false
+          return -1
         bad = true
       at = int(rule.next)
-  return bad
+  if bad
+    return 1
+  return 0
 
 fn host_of_page(address: text) -> text
   let begin = find(address, "://") + 3

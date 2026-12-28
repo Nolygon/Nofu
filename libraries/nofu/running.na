@@ -165,6 +165,12 @@ fn time_to_rest(inside: Inside) -> int
     if not inside.seen and e.pages[0].is_loaded
       # Nobody looks at it, so it doesn't have to be quick.
       out = max(out, 1000)
+  if inside.hides
+    for i, pane in leaf.panes
+      if script.has_page(e, i)
+        let wait = time_to_ask_hides(inside, pane, e.pages[i].documents[0])
+        if wait >= 0
+          out = sooner(out, wait)
   if needs_frame(inside, leaf, e)
     out = sooner(out, one_frame - clock() + leaf.framed)
   if leaf.is_drawn

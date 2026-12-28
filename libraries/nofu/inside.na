@@ -13,6 +13,7 @@ use running
 use webfonts
 use talk
 use frames
+use hiding
 
 # How wide the bar for scrolling is, with a little room.
 const bar_wide = 10.0
@@ -97,6 +98,11 @@ record Pane
   # The node with the words that stay at the top of the window while everything gets a new place, or 0, and which part of it is there.
   holds=0
   holds_at=0.0
+  # For hiding.na: the classes and ids that the window knows, `edits` of the page at that time, and when it was.
+  hides_names:{text: bool}
+  hides_classes:{text: bool}
+  hides_edits=-1
+  hides_at=-1000000
 
 # The style sheets of one question, and the pane that they are for.
 record AskedFiles pane=0 names:[text] places:[text]
@@ -167,6 +173,8 @@ record Inside
   cut_size=0
   weighs=false
   is_over=false
+  # Whether the lists of the window have rules that hide something.
+  hides=false
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
   asked_files:{int: AskedFiles}
   parts:[Part]
@@ -278,6 +286,10 @@ fn hear_one(inside: Inside, message: text)
     take_posted(inside, t)
   else if kind == int(Ask.letters)
     take_letters(inside, t)
+  else if kind == int(Ask.hiding)
+    inside.hides = next_yes(t)
+  else if kind == int(Ask.hides)
+    take_hides(inside, t)
   else if kind == int(Ask.forget)
     let which = next_whole(t)
     forget_surface(inside, which)
@@ -439,6 +451,9 @@ fn settle(inside: Inside, now: bool)
   if not e
     return
   settle_panes(inside, leaf, e)
+  if inside.hides
+    for i, pane in leaf.panes
+      ask_hides(inside, pane, e.pages[i].documents[0])
   let soon = now or leaf.hurries
   # A page comes before those in it, because it says how large they are.
   for i in pages_in_order(e)
