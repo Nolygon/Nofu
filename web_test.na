@@ -156,6 +156,7 @@ fn downloads(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: n
   let until = clock() + 10000000
   while clock() < until and (length(web.downloads) == 0 or web.downloads[0].state == nofu.Loads.going or length(page.picture) == 0)
     turn(t, window, ui, web, page)
+  print(f"pictures: {page.pictures}, bytes in the last one: {length(page.picture)}")
   same(t, "whether the picture of the website came", text(length(page.picture) > 8 and get_byte(page.picture, 1) == 80), "true")
   same(t, "how many downloads there are", text(length(web.downloads)), "1")
   if length(web.downloads) == 1

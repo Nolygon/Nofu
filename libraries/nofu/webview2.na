@@ -354,7 +354,7 @@ fn read_stream(stream: int) -> bytes
   let at = 0
   while at < most
     if call(stream, 3, [place_of(block, block, 0) + at, most - at, place_of(count, count, 0)]) < 0
-      return bytes(0)
+      return slice(block, 0, at)
     let got = get_int32(count, 0)
     if got <= 0
       return slice(block, 0, at)
