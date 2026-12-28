@@ -358,10 +358,16 @@ fn hear_one(inside: Inside, message: text)
           else
             use_input(inside, leaf, e, kind, t)
 
-fn tidy_pages(inside: Inside)
+# A page that `rests` has time for moving what its scripts still use closer together, which can take half a second. Otherwise somebody could
+# see that it stands still, so that only happens for a lot of memory.
+fn tidy_pages(inside: Inside, rests: bool)
   for number, leaf in inside.leaves
-    if leaf.engine
-      script.tidy(leaf.engine)
+    let e = leaf.engine
+    if e
+      e.least_scattered = 131072
+      if not rests
+        e.least_scattered = 4194304
+      script.tidy(e)
 
 # Looks for words on the page. With "" that is over.
 fn seek_on_page(inside: Inside, e: script.Engine, kind: int, t: Talk)
