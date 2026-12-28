@@ -11,12 +11,13 @@ use fonts
 use inside
 use internet
 use pictures
+use safe
 use talk
 use webfonts
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`.
-record Stop number=0 offset=0.0 address="" title="" problem=""
+record Stop number=0 offset=0.0 address="" title="" problem="" near=false
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
@@ -28,6 +29,8 @@ record Sheets ticket=0 number=0 since=0 ids:[int] texts:[text]
 
 record Own
   stops:[Stop]
+  # Whose pages the other side has, by `site_of`. Those of another website get a process of their own.
+  site=""
   at=-1
   # The number of the newest page.
   last=0
@@ -38,6 +41,8 @@ record Own
   from=""
   type=""
   body=""
+  # Whether only the internet will do: a website can't send a form to the network at home, or go there without a click.
+  public=false
   # What is on its way from the internet: the page, by the number that `fetch` has for it, and style sheets. `ends` stops all that.
   load=0
   since=0
@@ -74,6 +79,7 @@ record Own
   cuts:[text]
   cut_size=0
   letters:{text: noice.Shapes}
+  ready=0
   # Whether the button of the mouse went down on the page, and where the mouse was last.
   held=false
   x=-1.0
@@ -94,6 +100,9 @@ record Own
   turned=0.0
   # Whether the person copies, so that the page may put something on the clipboard.
   copies=false
+  # When the person clicked or typed on the page, and how many files it saved since then.
+  wished=0
+  saves=0
   # Whether the next frame gives the keys to the page.
   asks_keys=false
   # Whether something came that the program hasn't seen.
@@ -104,6 +113,11 @@ const most_sheets = 200
 
 # The most pages that are kept for going back.
 const most_kept = 20
+
+# What one message may hold: letters to measure, and things to draw. And how many kinds of letters a process may use.
+const most_measured = 33554432
+const most_drawings = 500000
+const most_faces = 5000
 
 # How long a page may think before the program says so, in millionths of a second.
 const most_thinking = 5000000
@@ -217,7 +231,7 @@ fn hear_own(web: Web, window: noice.Window)
     if window.was_reset
       # The graphics card forgot them.
       drop_pictures(own, -1)
-    take_loads(web, page, own)
+    take_loads(web, window, page, own)
     take_ways(web, own)
     take_icon_file(web, own)
     if own.going
@@ -285,6 +299,8 @@ fn lose(page: Page, own: Own, why: text)
   own.slow = false
   own.shown = none
   own.faces = []
+  own.site = ""
+  own.ready = 0
   own.cuts = []
   own.cut_size = 0
   own.letters = {}
@@ -310,17 +326,14 @@ fn watch(page: Page, own: Own)
   else if page.problem == no_answer
     page.problem = copy(own.stops[own.at].problem)
 
-# A page from the web gets nothing from the disk.
-fn may_open(from: text, to: text) -> bool
-  return not starts_with(lower(to), "file:") or starts_with(lower(from), "file:")
-
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem))
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near)
   leave_later(own)
   push(own.stops, next)
   own.at += 1
+  leave_oldest(own)
   arrive(page, own)
 
 # Forgets the steps after this one, and the pages that nothing leads to any more.
@@ -328,6 +341,15 @@ fn leave_later(own: Own)
   while length(own.stops) > own.at + 1
     let which = own.stops[length(own.stops) - 1].number
     pop(own.stops)
+    if which > 0 and not is_kept(own, which)
+      say_to(own, Ask.drop, whole(which))
+
+# A page can make as many steps as it likes.
+fn leave_oldest(own: Own)
+  while length(own.stops) > most_stops and own.at > 0
+    let which = own.stops[0].number
+    remove(own.stops, 0)
+    own.at -= 1
     if which > 0 and not is_kept(own, which)
       say_to(own, Ask.drop, whole(which))
 
@@ -345,6 +367,10 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   let address = nonion.resolve("about:blank", wanted)
   if address == ""
     address = wanted
+  if own.from != "" and not may_open(own.from, address)
+    page.loading = false
+    warn(own, "A website can't open this address.", -1.0, -1.0)
+    return
   if own.slow
     # It would never hear of the new page.
     lose(page, own, "")
@@ -352,27 +378,38 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
     say_to(own, Ask.show, whole(own.stops[own.at].number) + words(address) + whole(1))
     step_inside(page, own, address, own.stops[own.at].offset)
     return
-  if not own.link and not own.inside
-    if web.apart
-      if web.signal == 0
-        web.signal = new_signal()
-        if web.signal != 0
-          noice.also_wait(window, web.signal)
-      own.link = new_link(web.signal)
-      if own.link
-        page.process = own.link.number
-    if not own.link
-      own.inside = Inside()
   end_loads(web, own)
   if is_web(address)
     own.load = begin_page(web, own, address)
     own.since = clock()
     page.loading = true
     return
-  come_in(page, own, address, answer_from(address))
+  come_in(web, window, page, own, address, answer_from(address))
+
+# Starts the other side.
+fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
+  if own.link or own.inside
+    return
+  if web.apart
+    if web.signal == 0
+      web.signal = new_signal()
+      if web.signal != 0
+        noice.also_wait(window, web.signal)
+    own.link = new_link(web.signal)
+    if own.link
+      page.process = own.link.number
+  if not own.link
+    own.inside = Inside()
 
 # Shows a page that is there now.
-fn come_in(page: Page, own: Own, address: text, answer: Answer)
+fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, answer: Answer)
+  let site = site_of(address, answer.near)
+  if own.site != site
+    # Whoever got hold of the process with a page of one website must not get the pages of another.
+    if own.site != ""
+      lose(page, own, "")
+    own.site = site
+  begin_side(web, window, page, own)
   own.last += 1
   let aims = true
   if own.again and own.at >= 0
@@ -381,14 +418,16 @@ fn come_in(page: Page, own: Own, address: text, answer: Answer)
     stop.number = own.last
     stop.address = copy(address)
     stop.problem = answer.problem
+    stop.near = answer.near
     aims = stop.offset < 0.0
     say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source))
     if before > 0 and not is_kept(own, before)
       say_to(own, Ask.drop, whole(before))
   else
     leave_later(own)
-    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem))
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near))
     own.at = length(own.stops) - 1
+    leave_oldest(own)
     say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source))
     keep_few(own)
   arrive(page, own)
@@ -411,7 +450,8 @@ fn keep_few(own: Own)
       if one.number == gone
         one.number = 0
 
-record Answer source="" problem=""
+# `near` says that it came from the network at home.
+record Answer source="" problem="" near=false
 
 fn answer_from(address: text) -> Answer
   let source = got(address) else problem
@@ -438,7 +478,10 @@ fn local_file(address: text) -> text
     let at = find(out, sign)
     if at >= 0
       out = slice(out, 0, at)
-  out = plain_letters(out)
+  out = replace(plain_letters(out), "\\", "/")
+  if starts_with(out, "//")
+    # On Windows, that is another computer, which would hear who the person is.
+    return ""
   if length(out) > 2 and out[2] == 58
     # `/C:/pages`
     out = slice(out, 1, length(out))
@@ -477,10 +520,10 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.told_at = clock()
     return true
   if kind == int(Tell.pictures)
-    get_pictures(web, own, address_of_page(own, which), t, picture_kinds)
+    get_pictures(web, own, which, t, false)
     return not t.bad
   if kind == int(Tell.fonts)
-    get_pictures(web, own, address_of_page(own, which), t, "font/woff2,font/ttf,font/otf,*/*;q=0.5")
+    get_pictures(web, own, which, t, true)
     return not t.bad
   if kind == int(Tell.font)
     keep_font(own, next_whole(t), t)
@@ -488,7 +531,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   if kind == int(Tell.dots)
     take_dots(window, own, which, t)
     return not t.bad
-  if own.at < 0 or own.stops[own.at].number != which
+  if which <= 0 or own.at < 0 or own.stops[own.at].number != which
     # It is about a page that the person left.
     return true
   let stop = own.stops[own.at]
@@ -504,14 +547,14 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   else if kind == int(Tell.needs)
     let sheets = Sheets(ticket=next_whole(t), number=which, since=clock())
     for i in 0..next_count(t)
-      let address = next_letters(t)
+      let address = real_address(next_letters(t))
       let what = ""
       let id = 0
       if t.bad or length(sheets.ids) >= most_sheets
         break
       if is_web(address)
-        id = begin_part(web, stop.address, address, "text/css,*/*;q=0.1")
-      else if may_open(stop.address, address)
+        id = begin_part(web, stop, address, "text/css,*/*;q=0.1")
+      else if may_open(stop.address, address) and ends_with(lower(local_file(address)), ".css")
         what = got(address) else ""
       push(sheets.ids, id)
       push(sheets.texts, what)
@@ -547,7 +590,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       noice.copy_text(what)
     own.copies = false
   else if kind == int(Tell.sends)
-    let address = next_letters(t)
+    let address = real_address(next_letters(t))
     let type = next_letters(t)
     let body = next_words(t)
     if t.bad
@@ -559,6 +602,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       own.going = true
       own.again = false
       own.from = copy(stop.address)
+      own.public = not stop.near
       own.type = type
       own.body = body
     else
@@ -571,7 +615,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   else if kind == int(Tell.inside)
     let address = next_letters(t)
     let top = next_far(t)
-    if t.bad or before_sign(address) != before_sign(stop.address)
+    if t.bad or length(address) > most_address or before_sign(address) != before_sign(stop.address)
       return false
     if top < 0.0
       top = stop.offset
@@ -586,12 +630,12 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     return false
   return not t.bad
 
-# Where the page with this number is, or "" when nobody can go back to it.
-fn address_of_page(own: Own, number: int) -> text
+# The place of the page with this number, if somebody can still go back to it. Pages that the other side doesn't have are 0.
+fn stop_of_page(own: Own, number: int) -> Stop?
   for stop in own.stops
-    if stop.number == number
-      return copy(stop.address)
-  return ""
+    if number > 0 and stop.number == number
+      return stop
+  return none
 
 # How much of a text to take for at most so many bytes, without cutting a letter.
 fn whole_part(what: text, most: int) -> int
@@ -609,12 +653,17 @@ fn warn(own: Own, what: text, left: number, bottom: number)
   own.news = true
 
 # The page wants another address, in a window with this name.
-fn wants(page: Page, own: Own, stop: Stop, address: text, name: text)
+fn wants(page: Page, own: Own, stop: Stop, said: text, name: text)
   own.news = true
-  if not may_open(stop.address, address)
-    warn(own, "A website can't open files of this computer.", -1.0, -1.0)
-  else if starts_with(lower(address), "mailto:")
-    noice.open_link(address)
+  let address = real_address(said)
+  if starts_with(lower(address), "mailto:")
+    if takes_wish(own)
+      noice.open_link(address)
+  else if not may_open(stop.address, address)
+    if is_file_address(address)
+      warn(own, "A website can't open files of this computer.", -1.0, -1.0)
+    else
+      warn(own, "Nofu can't open this kind of address.", -1.0, -1.0)
   else if contains(["", "_self", "_top", "_parent"], lower(name))
     page.problem = ""
     page.wanted = copy(address)
@@ -622,10 +671,13 @@ fn wants(page: Page, own: Own, stop: Stop, address: text, name: text)
     own.going = true
     own.again = false
     own.from = copy(stop.address)
+    own.public = not takes_wish(own) and not stop.near
     own.type = ""
     own.body = ""
-  else if length(page.wants) < 20
+  else if takes_wish(own)
     push(page.wants, copy(address))
+  else
+    warn(own, "The website tried to open a new page by itself.", -1.0, -1.0)
 
 # Measures fonts and words for the page.
 fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
@@ -636,6 +688,9 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
   if known < 0 or known > length(own.faces)
     t.bad = true
     return
+  if length(t.what) > most_measured
+    t.bad = true
+    return
   while length(own.faces) > known
     pop(own.faces)
   for i in 0..next_count(t)
@@ -643,6 +698,9 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
     if t.bad
       return
     let face = sizes_for(fonts, own, name)
+    if length(own.faces) >= most_faces
+      t.bad = true
+      return
     push(own.faces, name)
     out += fine(face.up) + fine(face.down) + fine(face.gap) + fine(face.low) + fine(face.average) + fine(face.widest)
   for i in 0..next_count(t)
@@ -662,7 +720,11 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
   out.height = max(next_far(t), 0.0)
   out.width = max(next_far(t), 0.0)
   let deep = 0
-  for i in 0..next_count(t)
+  let count = next_count(t)
+  if count > most_drawings
+    t.bad = true
+    return Shown()
+  for i in 0..count
     let kind = next_whole(t)
     let one = nonion.Drawing(kind=kind_of(kind))
     if kind < 0 or kind > int(nonion.Draw.shadow)
@@ -849,6 +911,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
   own.down = offset
   if own.held and not ui.down
     own.held = false
+    note_wish(own)
     say_to(own, Ask.released, far(x) + far(y) + whole(yes(ui.ctrl)))
   else if ui.click and on_page
     own.held = true
@@ -879,6 +942,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
     say_to(own, Ask.typed, words(noice.copied_text()))
     return
   own.copies = ui.ctrl and (ui.key == "C" or ui.key == "X" or ui.key == "Insert") or ui.shift and ui.key == "Delete"
+  note_wish(own)
   say_to(own, Ask.key, words(ui.key) + whole(yes(ui.ctrl)) + whole(yes(ui.shift)) + whole(yes(ui.alt)))
 
 # What the page has no use for scrolls it, and Tab goes on to the next widget.

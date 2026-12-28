@@ -1,0 +1,102 @@
+# What a page may reach. The process of a page can belong to a stranger by now, so all of this is decided on the side with the window, and
+# always about the address that will really be opened: "fi\nle:" and " file:" lead to a file as well.
+use fetch
+use internet
+use nonion
+use own
+
+# The longest address that a page can ask for, and how long a click or a key counts as a wish of the person, in millionths of a second.
+const most_address = 65536
+const most_wish = 5000000
+
+# The most steps for going back, and how many of a website's fonts are made ready to draw.
+const most_stops = 500
+const most_ready = 1000
+
+# A small picture takes room as well, so each counts as this many dots more.
+const dots_more = 2048
+
+# The address that something leads to, or "" when it is none, or too long.
+fn real_address(what: text) -> text
+  if length(what) > most_address
+    return ""
+  return nonion.resolve("about:blank", what)
+
+fn is_file_address(address: text) -> bool
+  return starts_with(lower(slice(address, 0, min(length(address), 5))), "file:")
+
+# Whether a page may open this, by its `real_address`. One from the web gets nothing from the disk.
+fn may_open(from: text, to: text) -> bool
+  if is_web(to) or lower(before_sign(to)) == "about:blank"
+    return true
+  return is_file_address(to) and is_file_address(from)
+
+# Pages with the same of these can share a process. `near` says that the page came from the network at home, because a name can lead there
+# today and somewhere else tomorrow.
+fn site_of(address: text, near: bool) -> text
+  if is_file_address(address)
+    return "file:"
+  if not is_web(address)
+    return lower(slice(address, 0, max(find(address, ":"), 0))) + ":"
+  let rest = slice(address, find(address, "://") + 3, length(address))
+  let end = 0
+  while end < length(rest) and rest[end] != 47 and rest[end] != 63 and rest[end] != 35
+    end += 1
+  let out = lower(slice(address, 0, find(address, "://") + 3) + slice(rest, 0, end))
+  if near
+    return out + " near"
+  return out
+
+# The first bytes of an answer.
+fn first_of(what: bytes, most: int) -> text
+  let out: [int] = []
+  for i in 0..min(length(what), most)
+    push(out, get_byte(what, i))
+  return from_bytes(out)
+
+# Whether these are the first bytes of a picture. A page that asks for a picture must not get to read anything else that way.
+fn is_picture(start: text) -> bool
+  for sign in [[137, 80, 78, 71], [255, 216, 255], [71, 73, 70, 56], [66, 77], [0, 0, 1, 0]]
+    if starts_with(start, from_bytes(sign))
+      return true
+  if starts_with(start, "RIFF") and length(start) >= 12
+    return slice(start, 8, 12) == "WEBP"
+  let what = start
+  if starts_with(what, from_bytes([239, 187, 191]))
+    what = slice(what, 3, length(what))
+  what = lower(trim(what))
+  if starts_with(what, "<svg")
+    return true
+  # What can stand in front of that. A page has it too, but then no `<svg` comes before its own beginning.
+  if not (starts_with(what, "<?xml") or starts_with(what, "<!--") or starts_with(what, "<!doctype svg"))
+    return false
+  let svg = find(what, "<svg")
+  let page = find(what, "<html")
+  return svg >= 0 and (page < 0 or svg < page) and find(what, "<!doctype html") < 0
+
+fn is_font(start: text) -> bool
+  for sign in ["wOF2", "wOFF", "OTTO", "true", "ttcf", from_bytes([0, 1, 0, 0])]
+    if starts_with(start, sign)
+      return true
+  return false
+
+# What a part of a page may have of an answer.
+fn may_have(font: bool, start: text) -> bool
+  if font
+    return is_font(start)
+  return is_picture(start)
+
+# Whether an answer is a style sheet, by what the website says.
+fn is_sheet(load: fetch.Load) -> bool
+  return contains(["", "text/css"], lower(trim(split(load.type + ";", ";")[0])))
+
+# The person did something on the page.
+fn note_wish(own: Own)
+  own.wished = clock()
+  own.saves = 0
+
+# Whether the person did something just now. Each click or key counts for one new tab.
+fn takes_wish(own: Own) -> bool
+  let out = own.wished > 0 and clock() - own.wished < most_wish
+  own.wished = 0
+  return out

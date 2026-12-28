@@ -5,6 +5,7 @@ use noice
 use nofu
 use nonion
 use own
+use safe
 use saving
 use talk
 
@@ -38,7 +39,7 @@ fn work_on_loads(web: Web, window: noice.Window)
       return
 
 fn begin_page(web: Web, own: Own, address: text) -> int
-  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8")
+  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public)
   if own.type != ""
     asks.method = "POST"
     asks.type = copy(own.type)
@@ -46,10 +47,11 @@ fn begin_page(web: Web, own: Own, address: text) -> int
   return begin_load(web, asks)
 
 # A part of a page, such as a style sheet. A page that came safely gets nothing that somebody on the way could have changed.
-fn begin_part(web: Web, from: text, address: text, accepts: text) -> int
-  if starts_with(lower(from), "https:") and not starts_with(lower(address), "https:")
+# One from the internet gets nothing from the network at home, such as the pages of the router.
+fn begin_part(web: Web, from: Stop, address: text, accepts: text) -> int
+  if starts_with(lower(from.address), "https:") and not starts_with(lower(address), "https:")
     return 0
-  return begin_load(web, fetch.Request(address=address, from=from, opens=false, accepts=accepts))
+  return begin_load(web, fetch.Request(address=address, from=from.address, opens=false, accepts=accepts, public=not from.near))
 
 fn begin_load(web: Web, asks: fetch.Request) -> int
   let net = web.internet
@@ -75,7 +77,7 @@ fn end_loads(web: Web, own: Own)
   end_sheets(web, own)
 
 # Uses what has come.
-fn take_loads(web: Web, page: Page, own: Own)
+fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
   take_sheets(web, own)
   let net = web.internet
   if own.load == 0 or not net
@@ -83,10 +85,16 @@ fn take_loads(web: Web, page: Page, own: Own)
   let begun = fetch.look(net, own.load)
   if begun
     if is_file(begun)
-      # The page that is there stays.
+      # The page that is there stays. One file may come without a click.
+      page.loading = false
+      if own.from != "" and own.saves > 0
+        end_load(web, own.load)
+        own.load = 0
+        warn(own, "The website tried to save another file by itself.", -1.0, -1.0)
+        return
+      own.saves += 1
       begin_download(web, page, own, own.load, copy(begun.address), copy(begun.name), begun.expected)
       own.load = 0
-      page.loading = false
       return
   if not is_over(net, own.load, own.since)
     return
@@ -96,7 +104,7 @@ fn take_loads(web: Web, page: Page, own: Own)
     let answer = page_from(load)
     end_load(web, own.load)
     own.load = 0
-    come_in(page, own, address, answer)
+    come_in(web, window, page, own, address, answer)
 
 # Whether nothing more will come: it is done, or the website didn't answer for too long.
 fn is_over(net: fetch.Web, id: int, since: int) -> bool
@@ -120,11 +128,11 @@ fn as_sentence(what: text) -> text
 
 fn page_from(load: fetch.Load) -> Answer
   if load.problem != ""
-    return Answer(problem=as_sentence(load.problem))
+    return Answer(problem=as_sentence(load.problem), near=load.near)
   let type = lower(trim(split(load.type + ";", ";")[0]))
   if starts_with(type, "image/")
     # It comes once more as a part of this page.
-    return Answer(source="<!doctype html><body style='margin:0'><img src='" + replace(load.address, "'", "%27") + "'>")
+    return Answer(source="<!doctype html><body style='margin:0'><img src='" + replace(load.address, "'", "%27") + "'>", near=load.near)
   let source = fetch.page_text(load)
   if not contains(["", "text/html", "application/xhtml+xml"], type)
     # Such as a text file or a program.
@@ -132,7 +140,7 @@ fn page_from(load: fetch.Load) -> Answer
   let problem = ""
   if length(load.body) == 0 and load.status >= 400
     problem = f"The website answers with the number {load.status} and no page."
-  return Answer(source=source, problem=problem)
+  return Answer(source=source, problem=problem, near=load.near)
 
 # Hands the style sheets on once all of them are there.
 fn take_sheets(web: Web, own: Own)
@@ -148,7 +156,7 @@ fn take_sheets(web: Web, own: Own)
         continue
       let load = fetch.look(net, id)
       if load
-        if load.problem == "" and load.status < 400
+        if load.problem == "" and load.status < 400 and is_sheet(load)
           sheets.texts[i] = fetch.page_text(load)
       fetch.stop(net, id)
     sheets.ids[i] = 0

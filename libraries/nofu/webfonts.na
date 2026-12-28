@@ -6,6 +6,7 @@ use nonion
 use fonts
 use inside
 use own
+use safe
 use pictures
 use talk
 
@@ -17,6 +18,9 @@ record Wanted name="" cuts:[int] hides=false
 
 # How large all fonts of one process can be together, and how many letters of a new one are tried.
 const most_cut = 50331648
+
+# How many files can be one kind of letters. Large scripts come in many.
+const most_together = 200
 
 fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, which: int, asks: [text]) -> Wanted
   let out = Wanted()
@@ -36,7 +40,7 @@ fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, p
     if file.state <= 0
       continue
     let cut = cut_of(inside, address, file.data, choice.weight, choice.slanted)
-    if cut > 0
+    if cut > 0 and not contains(out.cuts, cut) and length(out.cuts) < most_together
       if length(out.cuts) == 0
         bolder = choice.bolder
       push(out.cuts, cut)
@@ -106,6 +110,7 @@ fn read_wanted(fonts: Fonts, own: Own, t: Talk) -> text
   let bolder = next_yes(t)
   let cuts = ""
   let file = ""
+  let seen: [int] = []
   for i in 0..next_count(t)
     let cut = next_whole(t)
     let family = next_letters(t)
@@ -115,6 +120,10 @@ fn read_wanted(fonts: Fonts, own: Own, t: Talk) -> text
     if file != ""
       continue
     if cut > 0
+      if contains(seen, cut) or length(seen) >= most_together
+        t.bad = true
+        return ""
+      push(seen, cut)
       cuts += f"{cut},"
     else
       file = family_file(fonts, family, weight, slanted)
@@ -145,12 +154,18 @@ fn brought_letters(window: noice.Window, own: Own, name: text) -> noice.Shapes
     if one == ""
       continue
     let cut = int(one) else 1
+    if own.ready >= most_ready
+      # Each takes some of the memory.
+      break
+    own.ready += 1
     if first
       out = noice.read_letters(own.cuts[cut - 1], 16.0) else noice.system_letters(window, 16.0)
       first = false
     else
       noice.add_font_data(out, own.cuts[cut - 1]) else problem
         continue
+  if first
+    out = noice.system_letters(window, 16.0)
   let file = join(slice(parts, 1, length(parts)), ":")
   if file != ""
     noice.add_font(out, file) else problem

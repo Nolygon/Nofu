@@ -1,0 +1,184 @@
+# What a page's process may reach once it belongs to a stranger: `noira test libraries/nofu/checks.na`. Each test plays such a process.
+use apart
+use fetch
+use inside
+use noice
+use nofu
+use nonion
+use own
+use pictures
+use safe
+use talk
+
+const secret = "build/checks/secret.txt"
+
+# A page of a website, as if it had just come. Its number is 1.
+fn from_web(window: noice.Window, address: text) -> Web
+  let web = open_web(window, "build/checks")
+  web.apart = false
+  open_page(web, "about:blank")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    return web
+  own.going = false
+  page.wanted = ""
+  come_in(web, window, page, own, address, Answer(source="<title>Good</title>"))
+  return web
+
+# What the window says to the other side about this message, or "refused" when it ends that side.
+fn hears(web: Web, window: noice.Window, message: text) -> text
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    return "nothing there"
+  own.sends = []
+  if web.fonts
+    if not hear_page(web, window, web.fonts, page, own, message)
+      return "refused"
+  return join(own.sends, "\n")
+
+fn asks_for(kind: Tell, number: int, address: text) -> text
+  return whole(int(kind)) + whole(number) + whole(1) + whole(7) + words(address)
+
+fn put_secret() -> text
+  create_folder("build/checks") else problem
+    print_error(problem.message)
+  write_file(secret, "<svg secret") else problem
+    print_error(problem.message)
+  write_file("build/checks/plain.txt", "secret words") else problem
+    print_error(problem.message)
+  let here = replace(environment("PWD"), "\\", "/")
+  if not starts_with(here, "/")
+    here = "/" + here
+  return "file://" + here + "/build/checks/"
+
+fn test_no_way_to_files()
+  let folder = put_secret()
+  let window = noice.Window()
+  for lead in ["", " ", "\t", "\n "]
+    for name in ["secret.txt", "plain.txt"]
+      let address = lead + folder + name
+      let web = from_web(window, "https://one.example/")
+      for number in 0..3
+        for kind in [Tell.pictures, Tell.fonts]
+          expect(not contains(hears(web, window, asks_for(kind, number, address)), "secret"))
+        expect(not contains(hears(web, window, whole(int(Tell.needs)) + whole(number) + whole(5) + whole(1) + words(address)), "secret"))
+        expect(not contains(hears(web, window, whole(int(Tell.about)) + whole(number) + words("x") + words(address)), "secret"))
+      for name_of_window in ["", "_blank"]
+        hears(web, window, whole(int(Tell.opens)) + whole(1) + words(address) + words(name_of_window))
+        expect(web.pages[0].wanted == "" and length(web.pages[0].wants) == 0)
+  # Letters inside of the word.
+  let web = from_web(window, "https://one.example/")
+  hears(web, window, whole(int(Tell.opens)) + whole(1) + words("fi\tle" + slice(folder, 4, length(folder)) + "secret.txt") + words(""))
+  expect(web.pages[0].wanted == "")
+
+fn test_files_get_only_parts_of_pages()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = from_web(window, folder + "page.html")
+  expect(contains(hears(web, window, asks_for(Tell.pictures, 1, folder + "secret.txt")), "<svg secret"))
+  expect(not contains(hears(web, window, asks_for(Tell.pictures, 1, folder + "plain.txt")), "secret"))
+  expect(not contains(hears(web, window, asks_for(Tell.fonts, 1, folder + "secret.txt")), "secret"))
+  expect(not contains(hears(web, window, whole(int(Tell.needs)) + whole(1) + whole(5) + whole(1) + words(folder + "plain.txt")), "secret"))
+  # Another computer.
+  expect(local_file("file:////host/share/a.png") == "" and local_file("file:///%5C%5Chost/share") == "" and local_file("file:///%2Fhost/a") == "")
+
+fn test_each_website_has_its_own_process()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = from_web(window, folder + "page.html")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  come_in(web, window, page, own, "https://one.example/", Answer())
+  # The other side has forgotten the file, and can't speak for it, by its old number or by none.
+  expect(own.stops[0].number == 0 and own.stops[1].number == 2)
+  for number in 0..2
+    expect(not contains(hears(web, window, asks_for(Tell.pictures, number, folder + "secret.txt")), "secret"))
+  come_in(web, window, page, own, "https://one.example/two", Answer())
+  expect(own.stops[1].number == 2)
+  come_in(web, window, page, own, "https://two.example/", Answer())
+  expect(own.stops[1].number == 0 and own.stops[3].number == 4)
+  # While the person goes back to the file, the other side still belongs to the website.
+  own.at = 0
+  expect(not contains(hears(web, window, asks_for(Tell.pictures, 0, folder + "secret.txt")), "secret"))
+  expect(not contains(hears(web, window, whole(int(Tell.needs)) + whole(0) + whole(5) + whole(1) + words(folder + "a.css")), folder))
+
+fn test_sites()
+  expect(site_of("https://One.example/a?b#c", false) == "https://one.example" and site_of("https://one.example:8443?x", false) == "https://one.example:8443")
+  expect(site_of("http://one.example/", false) != site_of("https://one.example/", false))
+  expect(site_of("http://one.example/", true) != site_of("http://one.example/", false))
+  expect(site_of("file:///a", false) == "file:" and site_of("about:blank", false) == "about:")
+
+fn test_kinds_of_files()
+  for good in ["<svg xmlns=''>", " <?xml version='1.0'?><!DOCTYPE svg><svg>", "<!-- made by hand --><SVG>", "GIF89a", "RIFF1234WEBPVP8 "]
+    expect(is_picture(good))
+  for bad in ["", "{\"token\": 1}", "<!doctype html><svg>", "<!-- x --><html><svg>", "<!-- x --><!doctype html><svg>", "RIFF1234WAVE", "<p><svg>"]
+    expect(not is_picture(bad))
+  expect(is_font("wOF2...") and is_font(from_bytes([0, 1, 0, 0, 0])) and not is_font("<svg>") and not is_font(""))
+
+fn test_new_tabs_need_a_click()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let asks = whole(int(Tell.opens)) + whole(1) + words("https://two.example/") + words("_blank")
+  hears(web, window, asks)
+  expect(length(page.wants) == 0)
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  note_wish(own)
+  for i in 0..5
+    hears(web, window, asks)
+  expect(length(page.wants) == 1)
+
+fn test_limits()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let step = whole(int(Tell.inside)) + whole(1)
+  expect(hears(web, window, step + words("https://one.example/#" + join(filled(70000, "a"), "")) + whole(-1)) == "refused")
+  for i in 0..2000
+    hears(web, window, step + words(f"https://one.example/#{i}") + whole(-1))
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  expect(length(own.stops) <= 500 and page.address == "https://one.example/#1999" and own.stops[own.at].number == 1)
+  # One font many times.
+  own.cuts = ["no font"]
+  let list = ""
+  for i in 0..1000
+    list += whole(1) + words("")
+  expect(hears(web, window, whole(int(Tell.measure)) + whole(1) + whole(5) + whole(0) + whole(1) + whole(400) + whole(0) + whole(0) + whole(1000) + list + whole(0)) == "refused")
+  expect(hears(web, window, whole(int(Tell.drawn)) + whole(1) + whole(0) + whole(0) + whole(0) + whole(0) + whole(3000000) + join(filled(3000000, "0 "), "")) == "refused")
+
+# A server on this computer, which is as much at home as a router is.
+fn test_nothing_from_home()
+  let window = noice.Window()
+  let web = from_web(window, "http://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  for address in ["http://127.0.0.1:8765/a.png", "http://[::1]:8765/a.png", "http://localhost:8765/a.png"]
+    own.sends = []
+    hears(web, window, asks_for(Tell.pictures, 1, address))
+    expect(length(own.ways) == 1)
+    let net = web.internet
+    if not net
+      expect(false)
+      return
+    let begun = clock()
+    while length(own.ways) > 0 and clock() - begun < 5000000
+      fetch.work(net, 1)
+      for load in net.loads
+        if load.done
+          expect(contains(load.problem, "network at home"))
+      take_ways(web, own)
+    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words(""))

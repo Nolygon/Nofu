@@ -7,6 +7,7 @@ use nonion
 use inside
 use internet
 use own
+use safe
 use webfonts
 use talk
 
@@ -25,7 +26,7 @@ const most_ways = 1000
 record Shot painting:noice.Painting number=0
 
 # One that is on its way, by its own number and the one that `fetch` has for it.
-record Way which=0 id=0 since=0
+record Way which=0 id=0 since=0 font=false
 
 # The number that both sides have for the picture at an address.
 fn picture_number(inside: Inside, address: text, shape: bool) -> int
@@ -130,25 +131,39 @@ fn forget_size(inside: Inside, which: int)
 # From here on, the side with the window.
 
 const picture_kinds = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+const font_kinds = "font/woff2,font/ttf,font/otf,*/*;q=0.5"
 
 # Gets the pictures or fonts that a page asks for.
-fn get_pictures(web: Web, own: Own, from: text, t: Talk, accepts: text)
+fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
+  let accepts = picture_kinds
+  if font
+    accepts = font_kinds
   for i in 0..next_count(t)
     let which = next_whole(t)
-    let address = next_letters(t)
+    let address = real_address(next_letters(t))
     if t.bad
       return
-    if from != "" and is_web(address) and length(own.ways) < most_ways
+    let from = stop_of_page(own, number)
+    if from and is_web(address) and length(own.ways) < most_ways
       let id = begin_part(web, from, address, accepts)
       if id > 0
-        push(own.ways, Way(which=which, id=id, since=clock()))
+        push(own.ways, Way(which=which, id=id, since=clock(), font=font))
         continue
     let data = ""
-    if from != "" and not is_web(address) and may_open(from, address)
-      let file = local_file(address)
-      if file != ""
-        data = read_file(file) else ""
+    if from and is_file_address(address)
+      if may_open(from.address, address)
+        data = part_from_disk(address, font)
     say_to(own, Ask.picture, whole(which) + words(without_zeros(data)))
+
+# A picture or a font from a file, and nothing else.
+fn part_from_disk(address: text, font: bool) -> text
+  let file = local_file(address)
+  if file == ""
+    return ""
+  let out = read_file(file) else ""
+  if may_have(font, slice(out, 0, min(length(out), 4096)))
+    return out
+  return ""
 
 # Hands on those that came.
 fn take_ways(web: Web, own: Own)
@@ -164,7 +179,7 @@ fn take_ways(web: Web, own: Own)
     let data = ""
     let load = fetch.look(net, way.id)
     if load
-      if load.problem == "" and load.status < 400
+      if load.problem == "" and load.status < 400 and may_have(way.font, first_of(load.body, 4096))
         data = packed(load.body, length(load.body))
     say_to(own, Ask.picture, whole(way.which) + words(data))
     fetch.stop(net, way.id)
@@ -184,9 +199,9 @@ fn take_dots(window: noice.Window, own: Own, number: int, t: Talk)
   if t.bad or w < 1 or h < 1 or w > 8192 or h > 8192 or w * h > most_handed
     t.bad = true
     return
-  if own.dots + w * h > many_dots and own.at >= 0
+  if own.dots + w * h + dots_more > many_dots and own.at >= 0
     drop_pictures(own, own.stops[own.at].number)
-  if own.dots + w * h > most_dots_kept
+  if own.dots + w * h + dots_more > most_dots_kept
     return
   let dots = unpacked(packed_dots, w * h * 4)
   if length(dots) == 0
@@ -199,14 +214,14 @@ fn take_dots(window: noice.Window, own: Own, number: int, t: Talk)
   # They are on the graphics card now.
   painting.dots = bytes(0)
   own.pictures[which] = Shot(painting=painting, number=number)
-  own.dots += w * h
+  own.dots += w * h + dots_more
   own.news = true
 
 fn drop_picture(own: Own, which: int)
   let shot = own.pictures[which]
   if shot.painting
     push(own.gone, shot.painting.picture)
-    own.dots -= shot.painting.w * shot.painting.h
+    own.dots -= shot.painting.w * shot.painting.h + dots_more
   remove(own.pictures, which)
 
 # Drops all pictures but those of the page with this number, and tells the other side.
@@ -229,7 +244,9 @@ fn free_pictures(window: noice.Window, gone: [int])
 # Without a word from the page, websites have it at /favicon.ico.
 fn begin_icon(web: Web, page: Page, own: Own, stop: Stop, said: text)
   let address = said
-  if address == "" and is_web(stop.address)
+  if not starts_with(lower(slice(said, 0, min(length(said), 5))), "data:")
+    address = real_address(said)
+  if said == "" and is_web(stop.address)
     address = nonion.resolve(stop.address, "/favicon.ico")
   if address == own.icon_address
     return
@@ -241,13 +258,13 @@ fn begin_icon(web: Web, page: Page, own: Own, stop: Stop, said: text)
     page.picture = bytes(0)
     page.pictures += 1
   if is_web(address)
-    let id = begin_part(web, stop.address, address, "image/*,*/*;q=0.5")
+    let id = begin_part(web, stop, address, "image/*,*/*;q=0.5")
     if id > 0
       own.icon = Way(which=stop.number, id=id, since=clock())
-  else if starts_with(lower(address), "data:")
+  else if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
     say_to(own, Ask.icon, words(without_zeros(nonion.data_of(address))))
   else if may_open(stop.address, address)
-    let data = read_file(local_file(address)) else ""
+    let data = part_from_disk(address, false)
     say_to(own, Ask.icon, words(without_zeros(data)))
 
 fn take_icon_file(web: Web, own: Own)
@@ -260,7 +277,7 @@ fn take_icon_file(web: Web, own: Own)
   let data = ""
   let load = fetch.look(net, way.id)
   if load
-    if load.problem == "" and load.status < 400
+    if load.problem == "" and load.status < 400 and is_picture(first_of(load.body, 4096))
       data = packed(load.body, length(load.body))
   fetch.stop(net, way.id)
   if data != ""

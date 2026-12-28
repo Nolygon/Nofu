@@ -68,9 +68,11 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 - Menus, dialogs, tips and messages of Noice are above the page, which doesn't react while a dialog is open.
 - While somebody types in a page, keys that the app asks for with `nofu.shortcut` don't reach it, and everything else does.
-- A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there.
+- A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there. It gets nothing from the network at home or from this computer's own servers either. A link that somebody clicks may lead there, because the page can't read what comes.
+- Each website gets a process of its own. When a link leads to another website, the old process ends, and pages of before load again when somebody goes back to them. All files from the disk count as one website.
+- A page can only open a new page, a mail or a second download after a click or a key, and each of them counts once. Addresses in `wants` begin with `http:`, `https:` or `about:blank`, or with `file:` when a file asked for them.
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
-- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and hands on only what is a picture, a font or a style sheet. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
 - Files from websites go to the folder for downloads of the person, and `web.downloads` has them. Unless `web.own_downloads` is true, a few words at the bottom of the page say so. `resume_download` begins again from the start. Windows marks the files as coming from the internet.
@@ -96,7 +98,7 @@ noira build main.na --window --out build/nofu.exe
 
 `get.na` puts [Noice](https://github.com/kynthesis/Noice) and [Nonion](https://github.com/kynthesis/Nonion) into `libraries`, with `fetch`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion`, `fetch` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
+`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `noira test libraries/nofu/checks.na` plays a process that belongs to a stranger, and tries to get at files, the network at home and the memory of the app. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 

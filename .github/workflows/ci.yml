@@ -42,6 +42,7 @@ jobs:
           cp build/Noira/build/bootstrap/stage2.exe build/noira.exe
       - run: build/noira.exe run get.na
       - run: build/noira.exe test tests.na
+      - run: build/noira.exe test libraries/nofu/checks.na
       - run: build/noira.exe build main.na --window --out build/nofu.exe
       - run: build/noira.exe build apart_test.na --out build/apart_test.exe
       - run: build/apart_test.exe
@@ -67,6 +68,7 @@ jobs:
           build/old build build/Noira/compiler/main.na --out build/noira
       - run: build/noira run get.na
       - run: build/noira test tests.na
+      - run: build/noira test libraries/nofu/checks.na
       - run: build/noira build main.na --window --out build/nofu
       - run: build/noira build apart_test.na --out build/apart_test
       - run: build/apart_test
