@@ -37,6 +37,7 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
   let leaf = Leaf(aims=next_yes(t), begun=clock())
   let document = nonion.begin_reading(next_words(t))
   document.address = address
+  document.policies = next_list(t)
   let around = script.PagesAround(depth=next_whole(t))
   leaf.is_framed = around.depth > 0
   if leaf.is_framed

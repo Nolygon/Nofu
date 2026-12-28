@@ -29,7 +29,7 @@ use webfonts
 # `back` is how far it was scrolled before it had to load again, or 0. `from` and `public` are those of `Own` at the time, so that nobody
 # goes on for the person later what a website began. `alone` is for a page in a frame that counts as no website, and `bare` for one that
 # gets no cookies, because the address bar has another website. With `secure`, a page around it came over https.
-record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false alone=false bare=false secure=false
+record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false alone=false bare=false secure=false policies:[text]
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
@@ -531,7 +531,7 @@ fn watch(page: Page, own: Own)
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public, alone=now.alone, bare=now.bare, secure=now.secure)
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public, alone=now.alone, bare=now.bare, secure=now.secure, policies=copy(now.policies))
   leave_later(own)
   push(own.stops, next)
   own.at += 1
@@ -617,7 +617,14 @@ fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
 # Shows a page that is there now.
 fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, answer: Answer)
   let site = site_of(address, answer.near)
-  own.bare = is_bare(own, address)
+  if own.depth == 0
+    own.alone = answer.alone
+  else
+    own.alone = own.alone or answer.alone
+  own.bare = is_bare(own, address) or answer.alone
+  if answer.alone
+    # Not in one process with the other pages of its website either.
+    site += " alone"
   if own.site != site
     # Whoever got hold of the process with a page of one website must not get the pages of another.
     if own.site != ""
@@ -654,20 +661,21 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     stop.public = own.public
     stop.alone = own.alone
     stop.bare = own.bare
+    stop.policies = copy(answer.policies)
     stop.secure = own.secure
     aims = stop.offset < 0.0
     if stop.offset > 0.0
       stop.back = stop.offset
     stop.step = 0
-    say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source) + about_pages_around(own, address) + about_browser(web, own, address))
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source) + list_words(answer.policies) + about_pages_around(own, address) + about_browser(web, own, address))
     if before > 0 and not is_kept(own, before)
       say_to(own, Ask.drop, whole(before))
   else
     leave_later(own)
-    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public, alone=own.alone, bare=own.bare, secure=own.secure))
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public, alone=own.alone, bare=own.bare, secure=own.secure, policies=copy(answer.policies)))
     own.at = length(own.stops) - 1
     leave_oldest(own)
-    say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + about_pages_around(own, address) + about_browser(web, own, address))
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + list_words(answer.policies) + about_pages_around(own, address) + about_browser(web, own, address))
     keep_few(own)
   arrive(page, own)
   # Until the other side has read it.
@@ -736,7 +744,8 @@ fn forget_stop(own: Own, gone: int)
       one.number = 0
 
 # `near` says that it came from the network at home.
-record Answer source="" problem="" near=false
+# `policies` is what the website says in `Content-Security-Policy`, and `alone` that the page may not count as a page of its website.
+record Answer source="" problem="" near=false policies:[text] alone=false
 
 fn answer_from(address: text) -> Answer
   let source = got(address) else problem

@@ -57,8 +57,7 @@ fn number_of(inside: Inside, address: text, picture: nonion.Picture) -> int
   return which
 
 # Gives the pictures of a page their sizes, and asks for those that nobody asked for yet. The page doesn't wait for them.
-fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
-  let asks: [text] = []
+fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan, page: int)
   for picture in plan.pictures
     if picture.address == ""
       continue
@@ -82,12 +81,10 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
           inside.wide[which] = -2.0
           inside.high[which] = -2.0
       else
-        push(asks, whole(which) + words(address))
+        push(inside.parts, Part(page=page, which=which, address=address))
     picture.w = inside.wide[which]
     picture.h = inside.high[which]
     picture.fits = contains(inside.fits, which)
-  if length(asks) > 0
-    tell(inside, Tell.pictures, whole(length(asks)) + join(asks, ""))
 
 fn take_picture(inside: Inside, which: int, data: text, foreign: bool)
   if contains(inside.font_at, which)

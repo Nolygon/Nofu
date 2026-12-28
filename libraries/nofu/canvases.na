@@ -56,13 +56,12 @@ fn take_letters(inside: Inside, t: Talk)
     place_again(inside)
 
 # Looks for the fonts that canvases of this page want.
-fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
+fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks, page: int)
   let shelf = document.shelf
   if not shelf or length(shelf.wanted) == 0
     return
   let wanted = take shelf.wanted
   shelf.wanted = []
-  let asks: [text] = []
   for one in wanted
     let waits: [text] = []
     for family in one.families
@@ -73,7 +72,7 @@ fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
         if choice.address == ""
           ask_letters(inside, lower(choice.family), one.weight, one.slanted)
           continue
-        let file = font_file_at(inside, nonion.resolve(nonion.base(document), choice.address), asks)
+        let file = font_file_at(inside, nonion.resolve(nonion.base(document), choice.address), page)
         if file.state == 0
           push(waits, family)
           break
@@ -85,8 +84,6 @@ fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
               place_again(inside)
     if length(waits) > 0
       push(shelf.wanted, canvas.Wanted(weight=one.weight, slanted=one.slanted, families=waits))
-  if length(asks) > 0
-    tell(inside, Tell.fonts, whole(length(asks)) + join(asks, ""))
 
 fn surface_number(inside: Inside, pane: Pane, node: int) -> int
   return picture_number(inside, f"canvas {inside.at} {pane.serial} {node}", false)

@@ -278,6 +278,15 @@ fn whose(stop: Stop) -> text
     return ""
   return stop.address
 
+# Whether one of these policies has a `sandbox` that takes the website away from its page.
+fn stands_alone(policies: [text]) -> bool
+  for policy in policies
+    for one in split(lower(replace(policy, ",", ";")), ";")
+      let parts = split(trim(one))
+      if length(parts) > 0 and parts[0] == "sandbox" and not contains(parts, "allow-same-origin")
+        return true
+  return false
+
 # Whether a website allows that pages of all these origins, one around the other, show this answer in a frame.
 fn lets_frame(load: fetch.Load, around: [text]) -> bool
   let home = origin_of_page(load.address)

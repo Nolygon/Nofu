@@ -9,6 +9,7 @@ library "libc.so.6"
 library "kernel32.dll"
   fn w_open(how: int32, inherits: int32, number: int32) -> int = "OpenProcess"
   fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
+  fn w_memory(process: int, out: bytes, size: int32) -> int32 = "K32GetProcessMemoryInfo"
   fn w_close(which: int) -> int32 = "CloseHandle"
 
 library "ntdll.dll"
@@ -295,6 +296,10 @@ fn look_at_rights(process: int)
     check(there != 0, "it is on a desktop that nobody sees")
     w_leave(there)
     let handle = w_open(1024, 0, process)
+    let much = bytes(72)
+    put_int32(much, 0, 72)
+    if w_memory(handle, much, 72) != 0
+      print(f"it has {get_int32(much, 56) // 1048576} MB of its own")
     let token = bytes(8)
     let got = w_open_token(handle, 14, token)
     check(got != 0 and w_become(get_int32(token, 0)) != 0, "its rights can be borrowed")

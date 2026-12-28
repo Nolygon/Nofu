@@ -92,6 +92,7 @@ People can mark words on a page with the mouse, with two clicks for a word and t
 - Cookies and what websites keep are encrypted on Windows with the key of the person who is signed in. On Linux only that person's programs can read these files. A program that the person starts can read them in both cases.
 - A page from the disk can lead to other pages there (`.html`, `.htm`, `.xhtml`, `.svg`), but not to any other file.
 - Scripts can read an answer while it still arrives, as chats do that write word by word, and `EventSource` works. When a server packs an answer with gzip, the script gets it at the end.
+- A website can say which scripts, styles, pictures, fonts and frames its pages may load (`Content-Security-Policy`), and pages follow that. A page with `sandbox` in these rules gets no cookies and a process of its own. When a picture, a font or a frame is led on to another website, the new address isn't checked against the rules.
 - Websites can keep databases with `indexedDB`, up to 4 GB for each website, in the folder of your app. `clear_cookies` deletes them too. They aren't encrypted.
 - A page can keep up to 200 connections open with `WebSocket`, for chats and live news. They end when the person goes to another page. The app makes the connections, so a page can't hide where it is from, and a page from the internet can't reach your network at home this way.
 - `alert`, `confirm` and `prompt` show their question above the page, with the name of the website, and only this page waits for the answer. From the second question on, the person can tell the page to stop asking. Pages of other websites in frames can't ask, as in other browsers. Without `run_page`, `alert` only writes a line at the bottom, and the other two get no answer.
@@ -113,7 +114,7 @@ On Windows, `<video>` and `<audio>` play films that a website's script hands ove
 
 ## Build
 
-Nofu needs Noira 0.3.181 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.182 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na

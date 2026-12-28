@@ -87,7 +87,7 @@ fn note_frame(own: Own, stop: Stop, t: Talk)
     if not frame.alone or not contains(["about:srcdoc", "data:,"], address)
       t.bad = true
       return
-    push(own.fresh, Fresh(key=key, address=address, answer=Answer(source=source, near=stop.near)))
+    push(own.fresh, Fresh(key=key, address=address, answer=Answer(source=source, near=stop.near, policies=copy(stop.policies))))
 
 # Whether another process may be begun for a frame of this page.
 fn has_room(own: Own, frame: Far) -> bool

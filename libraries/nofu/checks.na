@@ -802,3 +802,19 @@ fn test_databases_of_websites()
     expect(own.keeper and own.keeper.folder == "" and length(own.keeper.bases) == 1)
   # A kind that there isn't ends the process.
   expect(hears(web, window, whole(int(Tell.base)) + whole(1) + whole(0) + words("a") + words("") + whole(0) + whole(0) + words("")) == "refused")
+
+# A policy with `sandbox` takes the cookies, the storage and the process of its website away from a page.
+fn test_policies_of_websites()
+  expect(stands_alone(["default-src 'self'; Sandbox allow-scripts"]))
+  expect(stands_alone(["img-src *, sandbox"]))
+  expect(not stands_alone(["sandbox allow-scripts allow-same-origin", "script-src sandbox"]))
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  expect(own)
+  if own
+    come_in(web, window, page, own, "https://one.example/box", Answer(source="<p>Box", policies=["sandbox"], alone=true))
+    expect(own.bare and own.stops[own.at].bare and own.stops[own.at].alone and own.site != site_of("https://one.example/", false))
+    come_in(web, window, page, own, "https://one.example/", Answer(source="<p>Page"))
+    expect(not own.bare and not own.stops[own.at].alone and own.site == site_of("https://one.example/", false))

@@ -93,9 +93,13 @@ record Pane
   holds_at=0.0
 
 # The style sheets of one question, and the pane that they are for.
-record AskedFiles pane=0 names:[text]
+record AskedFiles pane=0 names:[text] places:[text]
 
-record FrameLoad frame=0 turn=0 address="" want:script.Want
+# A style sheet, a picture or a font that the page `page` of the engine needs, before the policy of its website was asked.
+enum Parts sheet picture font
+record Part kind=Parts.picture page=0 which=0 name="" address="" leave=0
+
+record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 
 # A frame of another website: what the window calls it, which load of the frame it is, whether it's there, its size as the window knows it, and
 # how it was asked for.
@@ -152,6 +156,7 @@ record Inside
   cut_size=0
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
   asked_files:{int: AskedFiles}
+  parts:[Part]
   asked_words:[text]
   # The number of the last question, which its answer has too.
   ticket=0
@@ -187,6 +192,8 @@ fn take_in(inside: Inside, messages: [text]) -> [text]
     run_leaf(inside, inside.leaves[inside.at], most)
   settle(inside, false)
   report(inside)
+  if length(inside.parts) > 0 and contains(inside.leaves, inside.at)
+    ask_parts(inside, inside.leaves[inside.at])
   if length(messages) > 0
     push(inside.out, whole(int(Tell.heard)) + whole(inside.count))
   let out = take inside.out
@@ -334,6 +341,7 @@ fn come_to(inside: Inside, which: int)
   inside.waits = false
   inside.later = []
   inside.asked_files = {}
+  inside.parts = []
   inside.asked_words = []
   inside.sized = 0
   inside.x = -1.0
@@ -555,23 +563,70 @@ fn ask_files(inside: Inside, pane: Pane, p: script.Page, names: [text])
     if not contains(pane.sheets, name) and not contains(p.looks[0].files, name)
       push(new, copy(name))
       push(pane.sheets, copy(name))
-  if length(new) == 0
-    return
-  inside.ticket += 1
-  let out = whole(inside.ticket) + whole(length(new))
   let base = nonion.base(p.documents[0])
-  let leave = p.leave_sheets
   for name in new
-    out += words(nonion.resolve(base, name))
     # Whether the website is asked if scripts may read it, and whether that is with cookies.
-    if not contains(leave, name)
-      out += whole(0)
-    else if leave[name]
-      out += whole(2)
-    else
-      out += whole(1)
-  inside.asked_files[inside.ticket] = AskedFiles(pane=pane.serial, names=new)
-  tell(inside, Tell.needs, out)
+    let leave = 0
+    if contains(p.leave_sheets, name)
+      leave = 1 + yes(p.leave_sheets[name])
+    push(inside.parts, Part(kind=Parts.sheet, page=pane.page, name=copy(name), address=nonion.resolve(base, name), leave=leave))
+
+# Asks the window for what the pages of this engine need, as far as their websites let them load it.
+fn ask_parts(inside: Inside, leaf: Leaf)
+  let e = leaf.engine
+  let parts = take inside.parts
+  inside.parts = []
+  if not e
+    return
+  let kinds = ["sheet", "picture", "font"]
+  for page in 0..length(e.pages)
+    if not contains(leaf.panes, page)
+      continue
+    let sheets: [text] = []
+    let pictures: [text] = []
+    let fonts: [text] = []
+    let asked = AskedFiles(pane=leaf.panes[page].serial)
+    script.enter_page(e, page)
+    for one in parts
+      if one.page != page
+        continue
+      if not script.may_load(e, kinds[int(one.kind)], one.address, false)
+        leaf.more = true
+        if one.kind == Parts.sheet
+          script.got_sheet(e, one.name, "", false)
+          forget_name(leaf.panes[page].sheets, one.name)
+        else if one.kind == Parts.font
+          take_picture(inside, one.which, "", true)
+        else
+          # It won't come. The console has the reason already.
+          inside.wide[one.which] = -2.0
+          inside.high[one.which] = -2.0
+          place_again(inside)
+          note_picture(inside, one.which)
+        continue
+      match one.kind
+        Parts.sheet
+          push(sheets, words(one.address) + whole(one.leave))
+          push(asked.names, copy(one.name))
+          push(asked.places, copy(one.address))
+        Parts.picture
+          push(pictures, whole(one.which) + words(one.address))
+        Parts.font
+          push(fonts, whole(one.which) + words(one.address))
+    if length(sheets) > 0
+      inside.ticket += 1
+      tell(inside, Tell.needs, whole(inside.ticket) + whole(length(sheets)) + join(sheets, ""))
+      inside.asked_files[inside.ticket] = asked
+    if length(pictures) > 0
+      tell(inside, Tell.pictures, whole(length(pictures)) + join(pictures, ""))
+    if length(fonts) > 0
+      tell(inside, Tell.fonts, whole(length(fonts)) + join(fonts, ""))
+  script.enter_page(e, 0)
+
+fn forget_name(all: [text], one: text)
+  let at = find(all, one)
+  if at >= 0
+    remove(all, at)
 
 fn take_files(inside: Inside, t: Talk)
   let ticket = next_whole(t)
@@ -589,14 +644,17 @@ fn take_files(inside: Inside, t: Talk)
     return
   let pane = leaf.panes[i]
   script.enter_page(e, i)
-  for name in asked.names
+  for k, name in asked.names
     # What isn't there counts as empty, as in a browser.
     let there = next_yes(t)
     let what = next_words(t)
     if there
       let address = next_words(t)
       let headers = next_list(t)
-      script.got_sheet_from(e, name, what, address, headers)
+      if address != asked.places[k] and not script.may_load(e, "sheet", address, true)
+        script.got_sheet(e, name, "", false)
+      else
+        script.got_sheet_from(e, name, what, address, headers)
     else
       script.got_sheet(e, name, "", false)
     let at = find(pane.sheets, name)
@@ -612,9 +670,8 @@ fn asks_sizes(inside: Inside, pane: Pane, document: nonion.Document, looks: noni
   pane.faces = []
   pane.hidden = []
   let cuts_of: [[int]] = []
-  let asks: [text] = []
   for i in 0..length(plan.faces)
-    let wanted = wanted_font(inside, document, looks, plan, i, asks)
+    let wanted = wanted_font(inside, document, looks, plan, i, pane.page)
     let name = wanted.name
     push(pane.hidden, wanted.hides)
     push(cuts_of, take wanted.cuts)
@@ -640,9 +697,7 @@ fn asks_sizes(inside: Inside, pane: Pane, document: nonion.Document, looks: noni
       # A font that something is wrong with ends this process and not the program.
       for cut in cuts_of[word.face]
         noice.width_of(inside.tried[cut - 1], word.what)
-  if length(asks) > 0
-    tell(inside, Tell.fonts, whole(length(asks)) + join(asks, ""))
-  size_pictures(inside, document, plan)
+  size_pictures(inside, document, plan, pane.page)
   if length(new_faces) + length(new_words) > 0
     inside.sized = length(new_faces)
     inside.ticket += 1
@@ -904,7 +959,7 @@ fn report_parts(inside: Inside, leaf: Leaf, e: script.Engine, page: int)
   if document.copied != ""
     tell(inside, Tell.copied, words(document.copied))
     document.copied = ""
-  find_letters(inside, document, p.looks[0])
+  find_letters(inside, document, p.looks[0], page)
   give_drawables(inside, document)
 
 # A frame that begins somewhere in the middle of its page.
@@ -1009,6 +1064,11 @@ fn report_wish(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
           go_to_step(e, 0, 0, wish.address, true)
         tell(inside, Tell.inside, words(wish.address) + far(top_of(document, looks, plan, int(wish.node), inside.height)))
     nonion.Errand.send
+      let e = leaf.engine
+      if e
+        script.enter_page(e, 0)
+        if not script.may_load(e, "form", wish.address, false)
+          return
       tell(inside, Tell.sends, words(wish.address) + words(wish.type) + words(wish.body))
     nonion.Errand.open
       tell(inside, Tell.opens, words(wish.address) + words(wish.window))
@@ -1064,7 +1124,7 @@ fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: She
   let plan = p.plans[0]
   if plan.changes > 0
     # Slow changes of color are pictures, and they only come up when the page is drawn.
-    size_pictures(inside, document, plan)
+    size_pictures(inside, document, plan, page)
   let parts = sheet.parts
   sheet.parts = ""
   let count = 0

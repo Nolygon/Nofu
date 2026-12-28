@@ -22,7 +22,7 @@ const most_cut = 50331648
 # How many files can be one kind of letters. Large scripts come in many.
 const most_together = 200
 
-fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, which: int, asks: [text]) -> Wanted
+fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, which: int, page: int) -> Wanted
   let out = Wanted()
   let face = plan.faces[which]
   let bolder = false
@@ -34,7 +34,7 @@ fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, p
       count += 1
       continue
     let address = nonion.resolve(nonion.base(document), choice.address)
-    let file = font_file_at(inside, address, asks)
+    let file = font_file_at(inside, address, page)
     if file.state == 0
       out.hides = out.hides or choice.hides
     if file.state <= 0
@@ -49,7 +49,7 @@ fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, p
   out.name = whole(int(face.weight)) + whole(yes(face.slanted)) + whole(yes(bolder)) + whole(count) + list
   return out
 
-fn font_file_at(inside: Inside, address: text, asks: [text]) -> FontFile
+fn font_file_at(inside: Inside, address: text, page: int) -> FontFile
   if contains(inside.fonts, address)
     return inside.fonts[address]
   let file = FontFile()
@@ -59,7 +59,7 @@ fn font_file_at(inside: Inside, address: text, asks: [text]) -> FontFile
   else
     let which = picture_number(inside, "font " + address, false)
     inside.font_at[which] = copy(address)
-    push(asks, whole(which) + words(address))
+    push(inside.parts, Part(kind=Parts.font, page=page, which=which, address=copy(address)))
   inside.fonts[address] = file
   return inside.fonts[address]
 

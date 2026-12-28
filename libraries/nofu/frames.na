@@ -200,11 +200,12 @@ fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: scri
       boxed = q.is_sandboxed
       if length(q.looks) > 0
         size = far(q.looks[0].width) + far(q.looks[0].height)
+  let around = at
   while e.pages[at].parent >= 0
     at = e.pages[at].parent
     depth += 1
   let about = whole(number) + whole(depth) + whole(yes(still)) + whole(yes(want.is_alone)) + whole(yes(boxed)) + words(words_of) + words(without_zeros(want.window)) + words(want.base)
-  let one = FrameLoad(frame=want.number, turn=want.by, address=copy(want.address))
+  let one = FrameLoad(frame=want.number, turn=want.by, page=around, address=copy(want.address))
   one.want = copy(want)
   let start = lower(slice(want.address, 0, min(length(want.address), 5)))
   if before_sign(want.address) == "about:srcdoc" or start == "data:"
@@ -363,10 +364,22 @@ fn take_frame(inside: Inside, leaf: Leaf, e: script.Engine, number: int, there: 
   next_whole(t)
   next_words(t)
   let address = next_words(t)
-  next_list(t)
-  let document = nonion.begin_reading(with_zeros(next_words(t)))
+  let policies = next_list(t)
+  let source = with_zeros(next_words(t))
+  if address != one.address
+    let good = script.has_page(e, one.page)
+    if good
+      script.enter_page(e, one.page)
+      good = script.may_load(e, "frame", address, true)
+      script.enter_page(e, 0)
+    if not good
+      address = "about:blank"
+      policies = []
+      source = ""
+  let document = nonion.begin_reading(source)
   if after_sign(address) == "" and after_sign(one.address) != ""
     address += "#" + after_sign(one.address)
   document.address = address
+  document.policies = policies
   give_shelf(inside, document)
   script.begin_frame_page(e, one.frame, one.turn, document)

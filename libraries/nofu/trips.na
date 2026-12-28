@@ -322,9 +322,9 @@ fn take_frame_load(own: Own, stop: Stop, key: int, load: fetch.Load)
   if length(load.body) <= most_answer
     answer = page_from(load)
   let good = answer.problem == "" and are_letters(answer.source) and lets_frame(load, origins_around(own, stop)) and not is_file(load)
-  if good and is_for_page(own.frames[key], stop, load)
+  if good and not answer.alone and is_for_page(own.frames[key], stop, load)
     own.frames[key].ended = true
-    say_to(own, Ask.loaded, head + whole(1) + whole(load.status) + words("") + words(load.address) + whole(0) + words(without_zeros(answer.source)))
+    say_to(own, Ask.loaded, head + whole(1) + whole(load.status) + words("") + words(load.address) + list_words(answer.policies) + words(without_zeros(answer.source)))
     return
   say_to(own, Ask.loaded, head + whole(0))
   if good
