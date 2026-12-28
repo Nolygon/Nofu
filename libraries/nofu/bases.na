@@ -15,7 +15,7 @@ const most_of_wish = 268435456
 const most_in_memory = 209715200
 const most_open = 5000
 const most_open_of_site = 200
-const most_base_name = 65536
+const most_base_name = 100000
 # A longer wish goes to the window in parts of this size.
 const part_of_wish = 16777216
 
@@ -94,12 +94,19 @@ fn hear_base(web: Web, own: Own, which: int, t: Talk)
   let site = own.site
   let k = keeper_of(web, own)
   if what == int(script.Wants.base_open)
+    # Without a folder, those that nobody uses any more are here too.
+    let all = 0
     let its = 0
     for one in k.bases
-      if one.origin == site
-        its += 1
-    if length(k.bases) < most_open and its < most_open_of_site
+      if length(one.users) > 0 or length(one.waits) > 0
+        all += 1
+        if one.origin == site
+          its += 1
+    if all < most_open and its < most_open_of_site and (k.folder != "" or all_in_memory(web) + length(name) <= most_in_memory)
       fetch.open_kept(k, who, site, name)
+    else
+      # Without an answer, the page would wait forever. It gets one that it can't write into.
+      say_to(own, Ask.base, whole(which) + whole(int(fetch.KeptKinds.came)) + words(without_zeros(name)) + words("") + whole(0) + list_words([]))
   else if what == int(script.Wants.base_add) or what == int(script.Wants.base_set)
     if k.folder == "" and all_in_memory(web) + length(body) > most_in_memory
       warn(own, "A website wants to keep more than there is room for.", -1.0, -1.0)
@@ -144,7 +151,7 @@ fn size_in_memory(k: fetch.Keeper) -> int
   for one in k.bases
     # On the disk they take none.
     if k.folder == ""
-      out += one.size
+      out += one.size + length(one.name)
   return out
 
 # Pages that are gone hold nothing any more, and all others get their answers.

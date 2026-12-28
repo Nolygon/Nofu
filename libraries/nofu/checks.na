@@ -803,6 +803,15 @@ fn test_databases_of_websites()
     own.bare = true
     hears(web, window, base_words(1, script.Wants.base_open, "c", "", 0, 0))
     expect(own.keeper and own.keeper.folder == "" and length(own.keeper.bases) == 1)
+    # Those that nobody has open don't count, and more than 200 open ones get an answer without a place.
+    for i in 0..230
+      hears(web, window, base_words(1, script.Wants.base_open, f"d{i}", "", 0, 0))
+      hears(web, window, base_words(1, script.Wants.base_add, f"d{i}", "x", 1, 0))
+      hears(web, window, base_words(1, script.Wants.base_close, f"d{i}", "", 0, 0))
+    expect(own.keeper and length(own.keeper.bases) == 231)
+    for i in 0..230
+      hears(web, window, base_words(1, script.Wants.base_open, f"e{i}", "", 0, 0))
+    expect(own.keeper and length(own.keeper.bases) == 430)
   # A kind that there isn't ends the process.
   expect(hears(web, window, whole(int(Tell.base)) + whole(1) + whole(0) + words("a") + words("") + whole(0) + whole(0) + words("")) == "refused")
 
