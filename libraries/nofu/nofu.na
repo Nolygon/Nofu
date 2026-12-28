@@ -139,7 +139,7 @@ record Menu link="" picture="" marked="" types=false x=0.0 y=0.0
 
 # What a page takes when it asks for files: `accepts` as websites write it, such as "image/*,.pdf" or "" for all, see `accepts`. With
 # `several`, it can be more than one.
-record Picks accepts="" several=false
+record Picks accepts="" several=false number=0
 
 # Every font file of the system, by its name without the ending, in small letters and without signs, and those that are open.
 record Fonts
@@ -462,12 +462,16 @@ fn close_page(web: Web, number: int)
       remove(web.pages, i)
       return
 
-# Gives the page the files that the person chose after `page.picks`, or none.
-fn give_files(page: Page, files: [text])
-  page.picks = none
+# Gives the page the files that the person chose after `page.picks`, or none. `number` is the one of these `picks`, since another page can be
+# there by the time that the person has chosen, and it must not get them.
+fn give_files(page: Page, number: int, files: [text])
+  let now = page.picks
+  if now
+    if now.number == number
+      page.picks = none
   let own = page.own
-  if own
-    answer_files(own, files)
+  if own and number > 0
+    answer_files(own, files, number)
 
 # Whether a file fits what the page asked for, by its name. Pages take others too, if the person insists.
 fn takes_file(picks: Picks, file: text) -> bool

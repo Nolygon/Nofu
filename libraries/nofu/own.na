@@ -201,6 +201,13 @@ record Own
   full=false
   full_news=false
   lets_full=0
+  # When something got it, until the page hears that it has its new size.
+  goes_full=0
+  # Whether this frame may ask for it at all, and whether the frame itself counts as no website.
+  may_full=false
+  frame_alone=false
+  # When the question for files came.
+  picks_since=0
   # How often a list of `block` kept something from the page.
   refused=0
   around_bare=false
@@ -339,7 +346,8 @@ fn arrive(page: Page, own: Own)
 fn safety_of(stop: Stop) -> Safety
   if stop.distrusts
     return Safety.distrusted
-  if stop.problem != "" or not is_web(stop.address)
+  if stop.problem != "" or stop.number == 0 or not is_web(stop.address)
+    # With 0, it has to come once more, and nobody knows how until then.
     return Safety.unknown
   if starts_with(lower(stop.address), "https:")
     return Safety.encrypted
@@ -613,7 +621,8 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   if is_web(address)
     own.load = begin_page(web, own, address)
     own.since = clock()
-    page.loading = true
+    # A list can be against what a frame goes on to.
+    page.loading = own.load > 0 or own.depth == 0
     return
   come_in(web, window, page, own, address, answer_from(address))
 
@@ -646,7 +655,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
   if own.depth == 0
     own.alone = answer.alone
   else
-    own.alone = own.alone or answer.alone
+    own.alone = own.frame_alone or answer.alone
   own.bare = is_bare(own, address) or answer.alone
   if answer.alone
     # Not in one process with the other pages of its website either.
@@ -1437,7 +1446,8 @@ fn show_flat(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [n
     return
   if own.link or own.inside
     let scale = clamp(ui.scale, 0.5, 8.0)
-    if own.width != place[2] or own.height != place[3] or own.scale != scale
+    let sized = own.width != place[2] or own.height != place[3] or own.scale != scale
+    if sized
       own.scale = scale
       own.width = place[2]
       own.height = place[3]
@@ -1445,6 +1455,9 @@ fn show_flat(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [n
       web.last_height = own.height
       web.last_scale = scale
       say_to(own, Ask.size, far(place[2]) + far(place[3]) + fine(scale))
+    tell_full(own, sized)
+    if own.goes_full > 0 and (ui.soon == 0 or ui.soon > 50)
+      ui.soon = 50
     if own.shown and own.shown.number == own.stops[own.at].number and not own.asked
       take_input(window, ui, own, own.shown, place, ui.over == me, has_keys)
     let asks = length(own.sends) > 0

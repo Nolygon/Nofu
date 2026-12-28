@@ -279,21 +279,34 @@ fn parts_words(c: int) -> bool
 fn is_blocked(b: Blocks, address: text, from: text, home: text, kind: int) -> bool
   if length(b.rules) == 0 or contains(b.spared, home)
     return false
-  let what = lower(slice(address, 0, min(length(address), most_looked)))
-  let begin = find(what, "://") + 3
-  if begin < 3
+  let start = find(address, "://") + 3
+  if start < 3
     return false
-  let end = begin
-  while end < length(what) and not contains([47, 63, 35], int(what[end]))
-    if what[end] == 64
-      begin = end + 1
+  # A name and a password before the website don't count, however long they are, and neither does a dot behind it.
+  let end = start
+  let after = start
+  while end < length(address) and not contains([47, 63, 35, 92], int(address[end]))
+    if address[end] == 64
+      after = end + 1
     end += 1
-  let port = begin
-  while port < end and what[port] != 58
-    port += 1
-  let host = slice(what, begin, port)
+  let colon = after
+  while colon < end and address[colon] != 58
+    colon += 1
+  let host = lower(slice(address, after, colon))
+  while ends_with(host, ".")
+    host = slice(host, 0, length(host) - 1)
+  let what = lower(slice(address, 0, start)) + host
+  let begin = start
+  let port = length(what)
+  what += lower(slice(address, colon, min(length(address), colon + most_looked)))
   let page = lower(host_of_page(from))
-  let other = page == "" or fetch.owner_of(address) != fetch.owner_of(from)
+  if page == ""
+    # A page that another one has written, so it counts as part of the website in the address bar.
+    page = copy(home)
+  let owner = fetch.owner_of(from)
+  if owner == ""
+    owner = copy(home)
+  let other = page == "" or fetch.owner_of(address) != owner
   let bad = false
   # A rule that lets something through wins, so all of them have to be asked.
   let name = host
@@ -394,11 +407,18 @@ fn fits(b: Blocks, rule: Rule, what: text, begin: int, end: int) -> bool
     return true
   let first = b.source[from]
   for i in 0..length(what)
-    if (what[i] == first or first == 94) and fits_at(b.source, from, to, what, i, how)
-      return true
+    if what[i] == first or first == 94
+      let good = how_it_fits(b.source, from, to, what, i, how)
+      if good != 0
+        # Once the words up to the first `*` were there, the rest has been looked for in all that comes behind them.
+        return good > 0
   return false
 
 fn fits_at(source: text, from: int, to: int, what: text, start: int, how: int) -> bool
+  return how_it_fits(source, from, to, what, start, how) > 0
+
+# 1 when it fits, 0 when it doesn't, and -1 when it doesn't and can't at any place behind this one either.
+fn how_it_fits(source: text, from: int, to: int, what: text, start: int, how: int) -> int
   let p = from
   let i = start
   # Where to go on after the last `*` when the rest doesn't fit.
@@ -406,7 +426,7 @@ fn fits_at(source: text, from: int, to: int, what: text, start: int, how: int) -
   let again = 0
   while true
     if p == to and (bit_and(how, r_end) == 0 or i >= length(what))
-      return true
+      return 1
     if p < to and source[p] == 42
       star = p + 1
       again = i
@@ -417,9 +437,11 @@ fn fits_at(source: text, from: int, to: int, what: text, start: int, how: int) -
       i += 1
       continue
     if p + 1 == to and i == length(what) and source[p] == 94
-      return true
-    if star < 0 or again >= length(what)
-      return false
+      return 1
+    if star < 0
+      return 0
+    if again >= length(what)
+      return -1
     again += 1
     p = star
     i = again

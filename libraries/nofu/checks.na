@@ -188,7 +188,7 @@ fn test_nothing_from_home()
         if load.done
           expect(contains(load.problem, "network at home"))
       take_ways(web, own)
-    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1))
+    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1) + words(""))
 
 fn load_words(number: int, kind: text, method: text, address: text, headers: [text], cookies: bool, redirects: text) -> text
   return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects) + whole(0)
@@ -298,7 +298,7 @@ fn frame_words(key: int, alone: bool, sandbox: text, base: text, source: text) -
   let address = ""
   if source != ""
     address = "about:srcdoc"
-  return whole(int(Tell.frame)) + whole(1) + whole(key) + whole(0) + whole(0) + whole(yes(alone)) + whole(yes(sandbox != "")) + words(sandbox) + words("") + words(base) + whole(yes(source != "")) + words(address) + words(source)
+  return whole(int(Tell.frame)) + whole(1) + whole(key) + whole(0) + whole(0) + whole(yes(alone)) + whole(yes(sandbox != "")) + words(sandbox) + words("") + words(base) + whole(yes(source != "")) + words(address) + words(source) + whole(0) + whole(0)
 
 # A website's answer to a page that asked for it in the frame with this number, and what the page hears of it.
 fn frame_answer(web: Web, window: noice.Window, key: int, address: text, said: [text]) -> text
@@ -855,11 +855,13 @@ fn test_rules_of_lists()
 
 # A page only counts as encrypted when it is there and came over https.
 fn test_safety_of_pages()
-  expect(safety_of(Stop(address="https://one.example/")) == Safety.encrypted)
-  expect(safety_of(Stop(address="http://one.example/")) == Safety.open)
-  expect(safety_of(Stop(address="file:///a.html")) == Safety.unknown)
-  expect(safety_of(Stop(address="https://one.example/", problem="No.")) == Safety.unknown)
-  expect(safety_of(Stop(address="https://one.example/", problem="No.", distrusts=true)) == Safety.distrusted)
+  expect(safety_of(Stop(number=1, address="https://one.example/")) == Safety.encrypted)
+  expect(safety_of(Stop(number=1, address="http://one.example/")) == Safety.open)
+  expect(safety_of(Stop(number=1, address="file:///a.html")) == Safety.unknown)
+  expect(safety_of(Stop(number=1, address="https://one.example/", problem="No.")) == Safety.unknown)
+  expect(safety_of(Stop(number=1, address="https://one.example/", problem="No.", distrusts=true)) == Safety.distrusted)
+  # Going back to a page that has to come again says nothing about how it came the first time.
+  expect(safety_of(Stop(address="https://one.example/")) == Safety.unknown)
 
 # What somebody fills in on a safe page doesn't go out where others can read it.
 fn test_forms_without_encryption()
@@ -896,18 +898,27 @@ fn test_files_and_whole_screen()
     expect(contains(ends, ".png") and ends[length(ends) - 1] == ".pdf" and length(ends_of(Picks(accepts="a/b"))) == 0)
   write_file("build/checks/chosen.txt", "all") else problem
     expect(problem.message == "")
-  give_files(page, ["build/checks/chosen.txt"])
+  give_files(page, 1, ["build/checks/chosen.txt"])
+  # That was for another question.
+  expect(own.picks == 7)
+  if page.picks
+    give_files(page, page.picks.number, ["build/checks/chosen.txt"])
   expect(not page.picks and own.picks == 0)
   let said = own.sends[length(own.sends) - 1]
   expect(starts_with(said, whole(int(Ask.picked)) + whole(7) + whole(1) + words("chosen.txt") + words("text/plain")) and ends_with(said, words("all")))
   # The click was for the files.
   hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
-  expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.leave_full)))
+  expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.went_full)) + whole(0))
   note_wish(own)
   hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
   expect(page.full)
+  tell_full(own, true)
+  expect(own.sends[length(own.sends) - 1] == whole(int(Ask.went_full)) + whole(1))
   leave_full(page)
   expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.leave_full)))
+  # It can't take it back with the same click.
+  hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
+  expect(not page.full)
 
 # What the lists are against isn't asked for, and the page hears that nothing came.
 fn test_blocked_requests()
@@ -929,6 +940,25 @@ fn test_blocked_requests()
 
 fn looks_up(b: Blocks, address: text, page: text, kind: int, wanted: bool)
   expect(is_blocked(b, address, page, fetch.owner_of(page), kind) == wanted)
+
+# What a website can write into an address so that a rule doesn't know it any more, and a rule that would take long.
+fn test_names_in_disguise()
+  let b = new_blocks()
+  expect(add_rules(b, "||ads.example^\n/banner*a*b*c*zzz^\n@@||good.example^$domain=one.example\n||good.example^") == 4)
+  let page = "https://one.example/"
+  for address in ["https://ads.example./x", "https://me@ads.example/", "https://good.example:1@ads.example/", "https://" + join(filled(6000, "a"), "") + "@ads.example/", "https://ADS.example:444/?a@b"]
+    looks_up(b, address, page, k_image, true)
+  looks_up(b, "https://two.example/?https://me@ads.example/", page, k_image, false)
+  # A page that another one has written counts as part of the website in the address bar.
+  expect(not is_blocked(b, "https://good.example/", "about:srcdoc", "one.example", k_image))
+  let begun = clock()
+  looks_up(b, "https://two.example/" + join(filled(700, "banner"), "") , page, k_image, false)
+  looks_up(b, "https://two.example/" + join(filled(500, "/bannerabc"), "") , page, k_image, false)
+  expect(clock() - begun < 100000)
+
+# The policies of a page go to the frames that it has written, with its own website for `'self'`.
+fn test_own_name_in_policies()
+  expect(with_own("img-src 'SELF' data:; font-src 'self'", "https://one.example") == "img-src https://one.example data:; font-src https://one.example")
 
 fn test_hosts_file()
   let b = new_blocks()

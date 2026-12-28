@@ -30,7 +30,7 @@ const most_ways = 1000
 record Shot painting:noice.Painting number=0
 
 # One that is on its way, by its own number and the one that `fetch` has for it. `home` is the website that wants it.
-record Way which=0 id=0 since=0 font=false home="" whose=""
+record Way which=0 id=0 since=0 font=false home="" whose="" address=""
 
 # The number that both sides have for the picture at an address.
 fn picture_number(inside: Inside, address: text, shape: bool) -> int
@@ -78,7 +78,7 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan, p
       if picture.shape and sign > 0 and not starts_with(address, "data:")
         inside.drawn_parts[which] = slice(address, sign + 1, length(address))
       if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
-        if not read_picture(inside, which, with_letters(inside, document, which, nonion.data_of(address)))
+        if not lets_data(inside, page, "picture") or not read_picture(inside, which, with_letters(inside, document, which, nonion.data_of(address)))
           inside.wide[which] = -2.0
           inside.high[which] = -2.0
       else
@@ -86,6 +86,19 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan, p
     picture.w = inside.wide[which]
     picture.h = inside.high[which]
     picture.fits = contains(inside.fits, which)
+
+# Whether a page lets a "picture" or a "font" be in an address with `data:`. The console hears of it once.
+fn lets_data(inside: Inside, page: int, kind: text) -> bool
+  if not contains(inside.leaves, inside.at)
+    return true
+  let e = inside.leaves[inside.at].engine
+  if not e
+    return true
+  let was = e.realm
+  script.enter_page(e, page)
+  let out = script.may_load(e, kind, "data:", false)
+  script.enter_page(e, was)
+  return out
 
 fn take_picture(inside: Inside, which: int, data: text, foreign: bool)
   if contains(inside.font_at, which)
@@ -309,13 +322,13 @@ fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
         kind = k_font
       let id = begin_part_with(web, own, from, address, kind, asks)
       if id > 0
-        push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address), whose=whose(from)))
+        push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address), whose=whose(from), address=address))
         continue
     let data = ""
     if from and is_file_address(address)
       if may_open(from.address, address)
         data = part_from_disk(address, font)
-    say_to(own, Ask.picture, whole(which) + words(without_zeros(data)) + whole(1))
+    say_to(own, Ask.picture, whole(which) + words(without_zeros(data)) + whole(1) + words(""))
 
 # A picture or a font from a file, and nothing else.
 fn part_from_disk(address: text, font: bool) -> text
@@ -340,14 +353,17 @@ fn take_ways(web: Web, own: Own)
       continue
     let data = ""
     let foreign = true
+    let moved = ""
     let load = fetch.look(net, way.id)
     if load
       if load.problem == "" and load.status < 400 and may_have(way.font, first_of(load.body, 4096))
         data = packed(load.body, length(load.body))
+        if load.address != way.address
+          moved = clean_letters(load.address)
         foreign = load.crossed or fetch.origin_of(load.address) != way.home
         if way.font and foreign and not is_file_address(way.whose) and not lets_read(load, way.whose, false)
           data = ""
-    say_to(own, Ask.picture, whole(way.which) + words(data) + whole(yes(foreign)))
+    say_to(own, Ask.picture, whole(way.which) + words(data) + whole(yes(foreign)) + words(moved))
     fetch.stop(net, way.id)
     remove(own.ways, i)
 

@@ -54,8 +54,11 @@ fn font_file_at(inside: Inside, address: text, page: int) -> FontFile
     return inside.fonts[address]
   let file = FontFile()
   if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
-    file.data = nonion.data_of(address)
-    file.state = 1
+    if lets_data(inside, page, "font")
+      file.data = nonion.data_of(address)
+      file.state = 1
+    else
+      file.state = -1
   else
     let which = picture_number(inside, "font " + address, false)
     inside.font_at[which] = copy(address)

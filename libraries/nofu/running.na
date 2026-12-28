@@ -47,6 +47,7 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
     around.sandbox = next_words(t)
     document.base_from = next_words(t)
     leaf.still = next_yes(t)
+    around.may_full = next_yes(t)
   give_shelf(inside, document)
   let engine = script.new_engine()
   engine.most_time = most_time
@@ -102,7 +103,12 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
     settle(inside, true)
     if inside.waits
       return
-  leaf.more = script.run_page(e, number64(most))
+  if leaf.gets_full and length(e.pages[0].looks) > 0
+    # Scripts measure the page as soon as they hear of it, so it has its new size first.
+    if e.pages[0].looks[0].height == inside.height
+      leaf.gets_full = false
+      script.went_full(e, true)
+  leaf.more = script.run_page(e, number64(most)) or leaf.gets_full
   hear_scripts(inside, leaf, e)
   if needs_frame(inside, leaf, e) and clock() - leaf.framed >= one_frame
     leaf.framed = clock()
@@ -278,8 +284,72 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
       tell(inside, Tell.line_ends, whole(want.number) + whole(want.by) + words(want.words))
     script.Wants.print
       return
+    script.Wants.full
+      tell(inside, Tell.full, whole(yes(want.number == 1)))
+    script.Wants.files
+      tell(inside, Tell.picks, whole(number) + words(want.address) + whole(yes(want.by != 0)))
     else
       ask_base(inside, want)
+
+# The files that the person chose, for the page of the engine that asked. The answer to `picks`.
+fn take_picked(inside: Inside, t: Talk)
+  let number = next_whole(t)
+  let names: [text] = []
+  let types: [text] = []
+  let times: [number64] = []
+  let bodies: [text] = []
+  for i in 0..next_count(t)
+    push(names, next_words(t))
+    push(types, next_words(t))
+    push(times, number64(next_whole(t)))
+    push(bodies, with_zeros(next_words(t)))
+  if t.bad or not contains(inside.leaves, inside.at)
+    return
+  let leaf = inside.leaves[inside.at]
+  let e = leaf.engine
+  if not e
+    return
+  let page = pane_with(leaf, number // numbers_of_pane)
+  if page < 0 or not script.has_page(e, page)
+    return
+  script.enter_page(e, page)
+  script.give_files(e, number % numbers_of_pane, names, types, times, bodies)
+  script.enter_page(e, 0)
+  leaf.changed = true
+  leaf.more = true
+
+# The whole screen: the person left it, a frame of another website got it or gave it back, or what this page asked for is decided.
+fn take_full(inside: Inside, kind: int, t: Talk)
+  let key = 0
+  if kind == int(Ask.frame_full)
+    key = next_whole(t)
+  let is_so = kind != int(Ask.leave_full) and next_yes(t)
+  if not contains(inside.leaves, inside.at)
+    return
+  let leaf = inside.leaves[inside.at]
+  let e = leaf.engine
+  if not e
+    return
+  if kind == int(Ask.leave_full)
+    script.leave_full(e)
+  else if kind == int(Ask.went_full)
+    if is_so
+      leaf.gets_full = true
+      leaf.hurries = true
+    else
+      script.went_full(e, false)
+  else
+    for frame, one in leaf.fars
+      if one.key == key
+        script.frame_full(e, frame, is_so)
+    let any = false
+    for i in 0..length(e.pages)
+      if script.has_page(e, i) and length(e.pages[i].fulls) > 0
+        any = true
+    # The whole screen goes from page to page up to the window.
+    tell(inside, Tell.full, whole(yes(any)))
+  leaf.changed = true
+  leaf.more = true
 
 fn forget_number(all: [int], one: int)
   let at = find(all, one)
@@ -398,6 +468,7 @@ fn want_picture(inside: Inside, pane: Pane, e: script.Engine, address: text, fro
         inside.wide[which] = -2.0
         inside.high[which] = -2.0
     else
+      inside.askers[which] = AskedBy(leaf=inside.at, pane=pane.serial)
       tell(inside, Tell.pictures, whole(1) + whole(which) + words(from))
   if inside.wide[which] == -1.0
     pane.waited[which] = copy(address)

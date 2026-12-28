@@ -152,6 +152,27 @@ fn main()
   until_title(window, ui, web, 0, "Late")
   check(web.pages[0].problem == "", "a sheet and new words can come at once")
 
+  # The whole screen, and files for a form. Both only come after a click.
+  put(folder + "/wide.html", "<title>Wide</title><body style='margin:0'><div id=a style='height:50px'>whole screen</div><input id=b type=file multiple accept='.html,.css' style='display:block;height:50px;width:300px'><script>let says = 0; document.addEventListener('fullscreenchange', () => document.title = 'Full ' + ++says + ' ' + (document.fullscreenElement ? document.fullscreenElement.id : 'none')); document.addEventListener('fullscreenerror', () => document.title = 'Refused'); a.onclick = () => a.requestFullscreen(); b.onchange = async () => document.title = [...b.files].map(f => f.name + ' ' + f.type + ' ' + f.size).join() + ' ' + (await b.files[0].text()).slice(0, 10) + ' ' + (Date.now() - b.files[0].lastModified < 86400000); b.oncancel = () => document.title = 'None'</script>")
+  nofu.go(web.pages[0], at("wide.html"))
+  until_title(window, ui, web, 0, "Wide")
+  check(not web.pages[0].full, "a page begins without the whole screen")
+  click(window, ui, web, 20.0, 60.0)
+  until_title(window, ui, web, 0, "Full 1 a")
+  check(web.pages[0].full, "a click gives a part of the page the whole screen")
+  nofu.leave_full(web.pages[0])
+  until_title(window, ui, web, 0, "Full 2 none")
+  check(not web.pages[0].full, "the person can leave it")
+  click(window, ui, web, 20.0, 115.0)
+  until_picks(window, ui, web)
+  nofu.give_files(web.pages[0], number_of_picks(web.pages[0]), [folder + "/two.html", folder + "/style.css"])
+  until_title(window, ui, web, 0, "two.html text/html 66,style.css text/css 16 <title>Two true")
+  check(number_of_picks(web.pages[0]) == 0, "a form gets the files that the person chose")
+  click(window, ui, web, 20.0, 115.0)
+  until_picks(window, ui, web)
+  nofu.give_files(web.pages[0], number_of_picks(web.pages[0]), [])
+  until_title(window, ui, web, 0, "None")
+
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
   until_title(window, ui, web, 0, "Much")
@@ -234,6 +255,20 @@ fn until_title(window: noice.Window, ui: noice.Ui, web: nofu.Web, which: int, ti
       give_up(f"page {which} isn't at {title} but at {web.pages[which].title}, with the problem \"{web.pages[which].problem}\"")
     turn(window, ui, web, noice.Input())
     sleep(1000)
+
+fn until_picks(window: noice.Window, ui: noice.Ui, web: nofu.Web)
+  let begun = clock()
+  while number_of_picks(web.pages[0]) == 0
+    if clock() - begun > 20000000
+      give_up("the page never asks for files")
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+
+fn number_of_picks(page: nofu.Page) -> int
+  let picks = page.picks
+  if picks
+    return picks.number
+  return 0
 
 fn until_loaded(window: noice.Window, ui: noice.Ui, web: nofu.Web)
   turn(window, ui, web, noice.Input())

@@ -17,7 +17,7 @@ use choosing
 # A frame in the page with the number `which`. `pages` is empty until its page is there. `depth` counts the pages of the same website
 # between it and the page of the process. `name`, `sandbox` and `base` are as Nonion's `PagesAround` and `Want` have them, and `still` says
 # that it can't be scrolled. `asked` is true once its page is on the way, because there is only one for each. `tells` is true until the page around it heard that all of it is there.
-record Far which=0 pages:[Page] depth=0 name="" is_sandboxed=false sandbox="" alone=false still=false base="" w=300.0 h=150.0 tells=true ended=false asked=false
+record Far which=0 pages:[Page] depth=0 name="" is_sandboxed=false sandbox="" alone=false still=false base="" w=300.0 h=150.0 tells=true ended=false asked=false may_full=false
 
 # What the person did with the mouse, until the page around a frame has said if that was for the frame. `x` and `y` are in the
 # window of the page, and `rest` is what else the message has.
@@ -40,6 +40,8 @@ const most_events = 200
 
 # The largest message from one page to another.
 const most_letter = 67108864
+# Of the policies that a page has for a frame which it has written itself.
+const most_policies = 1048576
 # Of marked text, for a menu.
 const most_marked = 100000
 
@@ -75,7 +77,13 @@ fn note_frame(own: Own, stop: Stop, t: Talk)
   let there = next_yes(t)
   let address = next_letters(t)
   let source = next_letters(t)
-  if t.bad or key <= 0 or frame.depth < 0 or frame.depth > 1000 or contains(own.frames, key) or length(own.frames) >= most_far or length(frame.sandbox) + length(frame.name) + length(frame.base) > most_address
+  frame.may_full = next_yes(t)
+  let policies: [text] = []
+  let size = 0
+  for one in next_list(t)
+    size += length(one)
+    push(policies, clean_letters(one))
+  if t.bad or size > most_policies or key <= 0 or frame.depth < 0 or frame.depth > 1000 or contains(own.frames, key) or length(own.frames) >= most_far or length(frame.sandbox) + length(frame.name) + length(frame.base) > most_address
     t.bad = true
     return
   own.frames[key] = frame
@@ -88,7 +96,7 @@ fn note_frame(own: Own, stop: Stop, t: Talk)
     if not frame.alone or not contains(["about:srcdoc", "data:,"], address)
       t.bad = true
       return
-    push(own.fresh, Fresh(key=key, address=address, answer=Answer(source=source, near=stop.near, policies=copy(stop.policies))))
+    push(own.fresh, Fresh(key=key, address=address, answer=Answer(source=source, near=stop.near, policies=policies)))
 
 # Whether another process may be begun for a frame of this page.
 fn has_room(own: Own, frame: Far) -> bool
@@ -112,7 +120,7 @@ fn open_far(web: Web, window: noice.Window, page: Page, own: Own, stop: Stop, ke
     frame_is_there(own, key)
     return
   own.room -= 1
-  let its = Own(depth=own.depth + frame.depth + 1, frame_name=copy(frame.name), is_sandboxed=frame.is_sandboxed, sandbox=copy(frame.sandbox), base=copy(frame.base), alone=frame.alone, still=frame.still)
+  let its = Own(depth=own.depth + frame.depth + 1, frame_name=copy(frame.name), is_sandboxed=frame.is_sandboxed, sandbox=copy(frame.sandbox), base=copy(frame.base), alone=frame.alone, frame_alone=frame.alone, still=frame.still, may_full=frame.may_full and (own.depth == 0 or own.may_full))
   for i in 0..frame.depth + 1
     push(its.origins, origin_of_stop(stop))
   for one in own.origins
@@ -126,6 +134,7 @@ fn open_far(web: Web, window: noice.Window, page: Page, own: Own, stop: Stop, ke
         push(both, word)
     its.sandbox = join(both, " ")
     its.alone = its.alone or not contains(both, "allow-same-origin")
+    its.frame_alone = its.alone
   its.around_bare = own.bare
   its.top_owner = copy(own.top_owner)
   if own.depth == 0
@@ -209,7 +218,7 @@ fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
   child.wants = []
   if child.picks
     if page.picks
-      answer_files(its, [])
+      answer_files(its, [], 0)
     else
       page.picks = take child.picks
       own.news = true
@@ -479,11 +488,15 @@ fn show_frames(web: Web, window: noice.Window, ui: noice.Ui, own: Own)
         continue
       if its.at < 0
         continue
-      if its.width != frame.w or its.height != frame.h or its.scale != own.scale
+      let sized = its.width != frame.w or its.height != frame.h or its.scale != own.scale
+      if sized
         its.width = frame.w
         its.height = frame.h
         its.scale = own.scale
         say_to(its, Ask.size, far_size(its))
+      tell_full(its, sized)
+      if its.goes_full > 0 and (ui.soon == 0 or ui.soon > 50)
+        ui.soon = 50
       let stop = its.stops[its.at]
       if its.shown
         if stop.offset > 0.0
@@ -539,5 +552,5 @@ fn about_pages_around(own: Own, address: text) -> text
     let base = ""
     if address == "about:srcdoc" or address == "data:,"
       base = copy(own.base)
-    out += words(own.frame_name) + list_words(own.origins) + whole(yes(own.is_sandboxed)) + words(own.sandbox) + words(base) + whole(yes(own.still))
+    out += words(own.frame_name) + list_words(own.origins) + whole(yes(own.is_sandboxed)) + words(own.sandbox) + words(base) + whole(yes(own.still)) + whole(yes(own.may_full))
   return out

@@ -76,6 +76,10 @@ fn hold_down(net: fetch.Web)
     fetch.end_with(net, which, "the website sends more than fits in here")
 
 fn begin_page(web: Web, own: Own, address: text) -> int
+  let blocks = web.blocks
+  if own.depth > 0 and blocks and is_blocked(blocks, address, own.from, own.top_owner, k_frame)
+    own.refused += 1
+    return 0
   let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public, most=most_answer)
   if own.depth > 0
     asks.opens = false
@@ -85,6 +89,8 @@ fn begin_page(web: Web, own: Own, address: text) -> int
       asks.cookies = "none"
   if own.type != ""
     asks.method = "POST"
+    # Nor when the website leads on to an address without it.
+    asks.only_https = asks.only_https or starts_with(lower(own.from), "https:")
     asks.type = copy(own.type)
     asks.body = copy(own.body)
   return begin_load(web, asks)

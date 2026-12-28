@@ -13,27 +13,30 @@ use talk
 const most_chosen = 134217728
 const most_files = 1000
 
+# How long a page waits for the size of the whole screen, in millionths of a second. A window that is as large already gets no other one.
+const most_growing = 400000
+
 # The page asks for files. It only may after a click or a key, and once at a time.
 fn ask_for_files(page: Page, own: Own, number: int, accepts: text, several: bool)
   if own.picks > 0 or page.picks or not takes_wish(own)
     say_to(own, Ask.picked, whole(number) + whole(0))
     return
   own.picks = number
-  page.picks = Picks(accepts=accepts, several=several)
+  own.picks_since = max(clock(), own.picks_since + 1)
+  page.picks = Picks(accepts=accepts, several=several, number=own.picks_since)
   own.news = true
 
-# Hands the files to the page that asked, which can be a frame.
-fn answer_files(own: Own, files: [text])
-  if own.picks > 0
+# Hands the files to the page that asked, which can be a frame. `since` says which question they are for, or 0 for all.
+fn answer_files(own: Own, files: [text], since: int)
+  if own.picks > 0 and (since == 0 or since == own.picks_since)
     let number = own.picks
     own.picks = 0
     say_to(own, Ask.picked, whole(number) + files_for(own, files))
   for key, frame in own.frames
     for child in frame.pages
-      child.picks = none
       let its = child.own
       if its
-        answer_files(its, files)
+        answer_files(its, files, since)
 
 # The count, and for each file its name, its type, when it was changed, and what is in it.
 fn files_for(own: Own, files: [text]) -> text
@@ -114,9 +117,19 @@ fn drop_on(own: Own, x: number, y: number, file: text)
 # The page wants the whole screen for a part of it, or doesn't any more. `lets_full` is when a frame in it was allowed to.
 fn hear_full(page: Page, own: Own, full: bool)
   let now = clock()
-  if full and not (own.wished > 0 and now - own.wished < most_wish or own.lets_full > 0 and now - own.lets_full < most_wish)
-    say_to(own, Ask.leave_full, "")
+  if full and own.full
+    # Another part of it takes the place of the first.
+    say_to(own, Ask.went_full, whole(1))
     return
+  if full and (own.depth > 0 and not own.may_full or not (own.wished > 0 and now - own.wished < most_wish or own.lets_full > 0 and now - own.lets_full < most_wish))
+    say_to(own, Ask.went_full, whole(0))
+    return
+  own.goes_full = 0
+  if full
+    # One click is good for one time, or the page could take it back as soon as the person has left.
+    own.wished = 0
+    own.lets_full = 0
+    own.goes_full = now
   if own.full == full
     return
   own.full = full
@@ -126,9 +139,16 @@ fn hear_full(page: Page, own: Own, full: bool)
   else
     own.full_news = true
 
+# Tells the page that it has the whole screen, once it has its new size or doesn't get another one.
+fn tell_full(own: Own, sized: bool)
+  if own.goes_full > 0 and (sized or clock() - own.goes_full > most_growing)
+    own.goes_full = 0
+    say_to(own, Ask.went_full, whole(1))
+
 # Another page is there, so nothing of the one before has the screen.
 fn forget_full(page: Page, own: Own)
   own.lets_full = 0
+  own.goes_full = 0
   if own.full
     own.full = false
     page.full = false
@@ -137,6 +157,9 @@ fn forget_full(page: Page, own: Own)
 
 # The person leaves the whole screen.
 fn end_full(page: Page, own: Own)
+  own.wished = 0
+  own.lets_full = 0
+  own.goes_full = 0
   if own.full
     own.full = false
     say_to(own, Ask.leave_full, "")

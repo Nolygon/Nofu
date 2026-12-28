@@ -98,6 +98,8 @@ fn main()
     if full
       # A film or a game has the whole screen, until Esc.
       nofu.show_page_at(web, window, ui, page, [0.0, 0.0, number(window.w), number(window.h)])
+      for row in rows
+        noice.skip(ui)
       continue
 
     if seeks
@@ -173,9 +175,9 @@ fn main()
       files.several = picks.several
       let which = noice.ask_open(ui, files, "Files for this page", nofu.ends_of(picks))
       if which == 0
-        nofu.give_files(page, copy(files.files))
+        nofu.give_files(page, picks.number, copy(files.files))
       else if which == 1
-        nofu.give_files(page, [])
+        nofu.give_files(page, picks.number, [])
 
     if page.menu
       let menu = page.menu

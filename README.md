@@ -85,6 +85,12 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 Lists of `block` count for scripts, pictures, style sheets, fonts, films, frames and what scripts ask for. Rules that hide a part of a page, change a request or use regular expressions don't count, and neither do those about new windows. When an address that is allowed leads on to one that isn't, that one loads. Nofu brings no list along.
 
+A form on a page that came over https isn't sent by POST to an address without encryption. The page says so to the person.
+
+When a click on a page asks for files, `page.picks` is set. Show a dialog, for example with `noice.ask_open`, and call `give_files(page, picks.number, files)`, with an empty list when the person chose none. `picks.several` says whether it can be more than one file, `ends_of(picks)` gives the endings for the dialog, and `takes_file(picks, file)` says whether one fits. The page only gets what is in these files, with their names and dates, and never where they are. It can have 128 MB at once.
+
+A part of a page, such as a film, can ask for the whole screen after a click or a key. `page.full` is true then, so give the page all of a window without borders, as `main.na` does. Esc and `leave_full(page)` end it. Pages in frames can only ask when the page around them allows it. A website can draw something there that looks like your app, so say for a moment which website has the screen, and that Esc leaves it.
+
 `set_zoom(page, 1.25)` shows a page larger or smaller, from 0.25 to 5, and `step_zoom(page, 1)` or `-1` goes to the next step. The page is laid out again, as in other browsers, and the words at the top of the window stay there. Ctrl with the wheel does the same without the program, unless the website wants the wheel for itself. `page.zoom` always says how large the page is.
 
 After a click with the right mouse button, `page.menu` says what was there: `link`, `picture`, `marked` with the marked text, and `types` for a field to type in, with `x` and `y` in the window. It stays empty when the website shows a menu of its own. The program draws the menu and then sets `page.menu` to none. For the items there are `copy_marked`, `cut_marked`, `paste`, `mark_all` and `save_file(web, page, address)`. The example in `main.na` uses all of them except `cut_marked`.
@@ -110,7 +116,7 @@ When your app starts with `NOFU_WEIGH=1` in its environment, each page's process
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
 - Files from websites go to the folder for downloads of the person, and `web.downloads` has them. Unless `web.own_downloads` is true, a few words at the bottom of the page say so. `resume_download` begins again from the start. Windows marks the files as coming from the internet.
 - A website that doesn't answer for 20 seconds makes a `problem`.
-- `full` only works with WebView2 so far. GIFs don't move. `reload` gets a page again without sending the form that led to it.
+- GIFs don't move. `reload` gets a page again without sending the form that led to it.
 
 With WebView2:
 

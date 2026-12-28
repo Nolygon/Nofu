@@ -49,6 +49,11 @@ record Leaf
   # The address, and the title and icon, that the window knows.
   address=""
   about=""
+  # The address of the small icon, and whether the website is against it.
+  icon=""
+  no_icon=false
+  # Something in it has the whole screen, which its scripts hear when the page has its new size.
+  gets_full=false
   # Whether the page has to go to what its address names.
   aims=false
   # Whether the other side has to draw it again, and which part it has.
@@ -98,6 +103,9 @@ record AskedFiles pane=0 names:[text] places:[text]
 # A style sheet, a picture or a font that the page `page` of the engine needs, before the policy of its website was asked.
 enum Parts sheet picture font
 record Part kind=Parts.picture page=0 which=0 name="" address="" leave=0
+
+# Which page of which leaf asked for a picture or a font.
+record AskedBy leaf=0 pane=0
 
 record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 
@@ -158,6 +166,7 @@ record Inside
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
   asked_files:{int: AskedFiles}
   parts:[Part]
+  askers:{int: AskedBy}
   asked_words:[text]
   # The number of the last question, which its answer has too.
   ticket=0
@@ -227,12 +236,20 @@ fn hear_one(inside: Inside, message: text)
   else if kind == int(Ask.picture)
     let which = next_whole(t)
     let data = with_zeros(next_words(t))
-    take_picture(inside, which, data, next_yes(t))
+    let foreign = next_yes(t)
+    let moved = next_words(t)
+    if moved != "" and not may_come(inside, which, moved)
+      data = ""
+    take_picture(inside, which, data, foreign)
   else if kind == int(Ask.icon)
     read_icon(inside, with_zeros(next_words(t)))
-  else if kind == int(Ask.picked) or kind == int(Ask.dropped) or kind == int(Ask.leave_full) or kind == int(Ask.frame_full)
-    # Nonion has no functions for these yet.
+  else if kind == int(Ask.picked)
+    take_picked(inside, t)
+  else if kind == int(Ask.dropped)
+    # Nonion has no function for these yet.
     return
+  else if kind == int(Ask.leave_full) or kind == int(Ask.frame_full) or kind == int(Ask.went_full)
+    take_full(inside, kind, t)
   else if kind == int(Ask.weigh)
     inside.weighs = true
   else if kind == int(Ask.freeze)
@@ -579,6 +596,27 @@ fn ask_files(inside: Inside, pane: Pane, p: script.Page, names: [text])
       leave = 1 + yes(p.leave_sheets[name])
     push(inside.parts, Part(kind=Parts.sheet, page=pane.page, name=copy(name), address=nonion.resolve(base, name), leave=leave))
 
+# Whether the page that asked for a picture or a font lets it come from the address that a website led to.
+fn may_come(inside: Inside, which: int, address: text) -> bool
+  if not contains(inside.askers, which)
+    return true
+  let asker = remove(inside.askers, which)
+  if not contains(inside.leaves, asker.leaf)
+    return true
+  let leaf = inside.leaves[asker.leaf]
+  let e = leaf.engine
+  let page = pane_with(leaf, asker.pane)
+  if not e or page < 0 or not script.has_page(e, page)
+    return true
+  let kind = "picture"
+  if contains(inside.font_at, which)
+    kind = "font"
+  script.enter_page(e, page)
+  let out = script.may_load(e, kind, address, true)
+  script.enter_page(e, 0)
+  leaf.more = true
+  return out
+
 # Asks the window for what the pages of this engine need, as far as their websites let them load it.
 fn ask_parts(inside: Inside, leaf: Leaf)
   let e = leaf.engine
@@ -618,8 +656,10 @@ fn ask_parts(inside: Inside, leaf: Leaf)
           push(asked.names, copy(one.name))
           push(asked.places, copy(one.address))
         Parts.picture
+          inside.askers[one.which] = AskedBy(leaf=inside.at, pane=leaf.panes[page].serial)
           push(pictures, whole(one.which) + words(one.address))
         Parts.font
+          inside.askers[one.which] = AskedBy(leaf=inside.at, pane=leaf.panes[page].serial)
           push(fonts, whole(one.which) + words(one.address))
     if length(sheets) > 0
       inside.ticket += 1
@@ -929,7 +969,18 @@ fn report(inside: Inside)
     let p = e.pages[0]
     let document = p.documents[0]
     if leaf.is_drawn or nonion.is_read(document)
-      let about = words(slice(nonion.title(document), 0, whole_part(nonion.title(document), 1000))) + words(nonion.icon(document))
+      let icon = nonion.icon(document)
+      if icon != "" and icon != leaf.icon
+        # The same rules hold for it as for other pictures.
+        leaf.icon = copy(icon)
+        script.enter_page(e, 0)
+        let address = nonion.resolve(nonion.base(document), icon)
+        if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
+          address = "data:"
+        leaf.no_icon = not script.may_load(e, "picture", address, false)
+      if icon != "" and leaf.no_icon
+        icon = "about:blank"
+      let about = words(slice(nonion.title(document), 0, whole_part(nonion.title(document), 1000))) + words(icon)
       if about != leaf.about
         leaf.about = about
         tell(inside, Tell.about, about)
