@@ -51,6 +51,8 @@ record Leaf
   framed=0
   # Whether all that moves by itself is far from what the person sees, and what that was found out for.
   is_far=false
+  # When it last moved.
+  moved=0
   far_known=-1
   # Whether the window has a first picture of the page, and whether everything has to get its place soon because somebody waits for it.
   is_drawn=false

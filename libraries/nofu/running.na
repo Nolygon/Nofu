@@ -128,6 +128,11 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
     for i, pane in leaf.panes
       pane.looked = true
     begun = clock()
+    # Scripts can ask for each picture, also when what moves is far away.
+    let rests = clock() - leaf.moved < far_frame and moves_far(inside, leaf, e)
+    if not rests
+      leaf.moved = clock()
+    script.hold_motion(e, rests)
     script.begin_frame(e)
     if length(inside.slow) > 0
       inside.slow[0].framed += clock() - begun
@@ -140,7 +145,7 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
 fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
   if not inside.seen or not leaf.is_drawn
     return false
-  if script.moves(e) and (clock() - leaf.framed >= far_frame or not moves_far(inside, leaf, e))
+  if script.moves(e) and (clock() - leaf.moved >= far_frame or not moves_far(inside, leaf, e))
     return true
   for i, pane in leaf.panes
     if not script.has_page(e, i)
@@ -193,8 +198,12 @@ fn moves_far(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
   return true
 
 # Whether an element is in the window or less than half a window away from it.
-fn is_near(p: script.Page, node: int, w: number, h: number) -> bool
+fn is_near(p: script.Page, which: int, w: number, h: number) -> bool
   let document = p.documents[0]
+  let node = which
+  # The parts of a drawing have no box of their own.
+  while document.nodes[node].space == nonion.Space.svg and nonion.name_of(document, node) != "svg" and document.nodes[node].parent > 0
+    node = int(document.nodes[node].parent)
   let extent = nonion.current_extent(document, p.looks[0], p.plans[0], node)
   if not extent.shown
     return false
@@ -234,7 +243,7 @@ fn time_to_rest(inside: Inside) -> int
   if needs_frame(inside, leaf, e)
     out = sooner(out, one_frame - clock() + leaf.framed)
   else if inside.seen and leaf.is_drawn and script.moves(e)
-    out = sooner(out, far_frame - clock() + leaf.framed)
+    out = sooner(out, far_frame - clock() + leaf.moved)
   if leaf.is_drawn
     for i, pane in leaf.panes
       if script.has_page(e, i) and e.pages[i].documents[0].stale > 0 and not holds_back(leaf, pane, e.pages[i])
