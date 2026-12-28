@@ -1024,6 +1024,34 @@ fn led_load(web: Web, to: text) -> int
     load.leads_to = to
   return id
 
+# A page puts something onto the clipboard once for each click or key, and gets a dropped file only when it wants it, once.
+fn test_copies_and_drops()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  expect(own)
+  if not own
+    return
+  expect(not takes_copy(own))
+  note_wish(own)
+  expect(takes_copy(own) and not takes_copy(own))
+  own.copies = true
+  expect(takes_copy(own) and not takes_copy(own))
+  note_wish(own)
+  own.may_copy -= most_wish + 1
+  expect(not takes_copy(own))
+  write_file("build/checks/dropped.txt", "all") else problem
+    expect(problem.message == "")
+  let yes_to_it = whole(int(Tell.drops)) + whole(1) + whole(1)
+  expect(hears(web, window, yes_to_it) == "")
+  offer_file(own, "build/checks/dropped.txt", 5.0, 6.0, 0.0)
+  expect(own.sends[length(own.sends) - 1] == whole(int(Ask.offered)) + far(5.0) + far(6.0) + words("text/plain"))
+  let said = hears(web, window, yes_to_it)
+  expect(starts_with(said, whole(int(Ask.dropped)) + whole(1) + words("dropped.txt")) and ends_with(said, words("all")))
+  expect(hears(web, window, yes_to_it) == "")
+  offer_file(own, "build/checks/dropped.txt", 5.0, 6.0, 0.0)
+  expect(hears(web, window, whole(int(Tell.drops)) + whole(1) + whole(0)) == "" and hears(web, window, yes_to_it) == "")
+
 # A page can only say something about what waits for its word, and only when it asked for that itself.
 fn test_hops_of_others()
   let window = noice.Window()

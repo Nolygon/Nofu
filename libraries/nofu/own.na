@@ -177,6 +177,8 @@ record Own
   copies=false
   # When the person clicked or typed on the page, and how many files it saved since then.
   wished=0
+  # The same for putting something onto the clipboard, which has its own turn.
+  may_copy=0
   saves=0
   # Whether the next frame gives the keys to the page.
   asks_keys=false
@@ -215,6 +217,9 @@ record Own
   frame_alone=false
   # When the question for files came.
   picks_since=0
+  # The file that was dropped on the page last, until the page says whether it takes it, and since when.
+  drops=""
+  drops_since=0
   # How often a list of `block` kept something from the page.
   refused=0
   around_bare=false
@@ -529,6 +534,8 @@ fn lose(page: Page, own: Own, why: text)
   own.unread = 0
   # A click on the page of before says nothing about the next one.
   own.wished = 0
+  own.may_copy = 0
+  own.drops = ""
   if own.icon
     push(own.ended, own.icon.id)
   own.icon = none
@@ -997,9 +1004,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.news = true
   else if kind == int(Tell.copied)
     let what = next_letters(t)
-    if own.copies and not t.bad
+    if not t.bad and takes_copy(own)
       noice.copy_text(what)
-    own.copies = false
   else if kind == int(Tell.menu)
     let menu = Menu(link=real_address(next_letters(t)), picture=real_address(next_letters(t)), marked=next_letters(t), types=next_yes(t))
     if t.bad or length(menu.marked) > most_marked
@@ -1093,6 +1099,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     if t.bad or number < 1 or length(accepts) > 10000
       return false
     ask_for_files(page, own, number, accepts, several)
+  else if kind == int(Tell.drops)
+    hear_drop(own, next_yes(t) and not t.bad)
   else if kind == int(Tell.hop)
     hear_hop(web, own, t)
   else if kind == int(Tell.names)
@@ -1606,8 +1614,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
     own.over = on_page or own.held
   own.down = offset
   if on_page and window.dropped != ""
-    # Pages can't take files that are dropped yet, so none of them hears of it. When they can, only the names may go there first, and the
-    # files once the page wants them.
+    offer_file(own, window.dropped, x, y - offset, offset)
     window.dropped = ""
   let down = ui.down
   if own.button == 1
@@ -1679,7 +1686,8 @@ fn take_keys(window: noice.Window, ui: noice.Ui, own: Own, left: number, top: nu
       say_to(own, Ask.typed, words(letters) + whole(0))
     return
   if own.types and (ui.ctrl and ui.key == "V" or ui.shift and ui.key == "Insert")
-    say_to(own, Ask.typed, words(noice.copied_text()) + whole(1))
+    note_wish(own)
+    paste_in(window, own)
     return
   own.copies = ui.ctrl and (ui.key == "C" or ui.key == "X" or ui.key == "Insert") or ui.shift and ui.key == "Delete"
   note_wish(own)

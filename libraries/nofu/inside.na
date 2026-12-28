@@ -38,6 +38,9 @@ record Leaf
   hit=0
   far_over=0
   far_held=0
+  # Which page a file was dropped on, by its `serial`, and where.
+  dropped_on=-1
+  dropped_at:[number]
   far_keys=0
   # Whether this page is such a frame itself, and whether it can't be scrolled.
   is_framed=false
@@ -827,6 +830,10 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     script.enter_page(e, page)
     script.move_mouse(e, inside.x - corner[0], inside.y - offset - corner[1], script.Keys())
     scroll_with_marks(inside, e, page)
+  else if kind == int(Ask.offered)
+    take_offered(inside, leaf, e, t)
+  else if kind == int(Ask.dropped)
+    take_dropped(leaf, e, t)
   else if kind == int(Ask.left)
     inside.x = -1.0
     if leaf.far_over > 0
@@ -905,6 +912,11 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let what = next_words(t)
     script.enter_page(e, leaf.keys)
     script.type_text(e, what, next_yes(t))
+  else if kind == int(Ask.pasted)
+    let files = files_said(t)
+    script.enter_page(e, leaf.keys)
+    if not t.bad
+      script.paste_into(e, "", "", files.names, files.types, files.times, files.bodies)
   else if kind == int(Ask.key)
     let name = next_words(t)
     let keys = script.Keys(ctrl=next_yes(t), shift=next_yes(t), alt=next_yes(t))

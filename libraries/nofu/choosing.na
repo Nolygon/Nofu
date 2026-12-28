@@ -65,6 +65,33 @@ fn files_for(own: Own, files: [text]) -> text
     push(out, words(name_in(file)) + words(type_of_file(file)) + whole(noice.file_time(file)) + words(without_zeros(what)))
   return whole(length(out)) + join(out, "")
 
+# A file that somebody dropped on the page. The page first hears that there is one and of which type, and gets it when it has a use for it.
+fn offer_file(own: Own, file: text, x: number, y: number, offset: number)
+  own.drops = file
+  own.drops_since = clock()
+  say_to(own, Ask.offered, far(x) + far(y + offset) + words(type_of_file(file)))
+
+# Ctrl+V: the words on the clipboard, or the picture when there are none, as a file.
+fn paste_in(window: noice.Window, own: Own)
+  let what = noice.copied_text()
+  if what == "" and noice.picture_copied(window)
+    let painting = noice.copied_painting(window) else problem
+      warn(own, "This picture can't be pasted: " + problem.message, -1.0, -1.0)
+      return
+    let file = noice.png_of_painting(painting)
+    if length(file) <= most_chosen
+      say_to(own, Ask.pasted, whole(1) + words("image.png") + words("image/png") + whole(noice.moment_now()) + words(without_zeros(file)))
+    return
+  say_to(own, Ask.typed, words(what) + whole(1))
+
+fn hear_drop(own: Own, takes: bool)
+  let file = own.drops
+  own.drops = ""
+  if file == "" or not takes or clock() - own.drops_since > most_wish
+    return
+  note_wish(own)
+  say_to(own, Ask.dropped, files_for(own, [file]))
+
 fn name_in(file: text) -> text
   let parts = split(replace(file, "\\", "/"), "/")
   return parts[length(parts) - 1]

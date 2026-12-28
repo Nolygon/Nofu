@@ -39,6 +39,9 @@ use apart
 #   leave_full  nothing of the page has the whole screen any more
 #   frame_full  whether something in the frame with this number wants the whole screen
 #   went_full   whether what asked for the whole screen has it now
+#   offered   somebody dropped a file there: where, and its type. The page only gets it once it says `drops`
+#   dropped   that file, as `picked` has them without a question. None means that it can't be had
+#   pasted    a picture from the clipboard, in the same way
 #   finish    the process goes on with what the program does after `run_page`, for tests
 #   weigh     from now on, says in the console with 0 what it keeps each time it gives memory back, see weighing.na, and with 1 where the
 #             time goes, see slow.na
@@ -57,7 +60,7 @@ use apart
 #   load_brings  some bytes of it
 #   load_ends    whether that was all of it
 #   base      an answer for a database: the number of its page, and then what `KeptAnswer` of Nonion's `fetch` has
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh picked leave_full frame_full went_full finish hiding hides hop
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh picked leave_full frame_full went_full finish hiding hides hop offered dropped pasted
 
 # From the page to the window. `picks` asks for files: a number, which types the page accepts, and whether it can be several. `full` says
 # whether a part of the page wants the whole screen. All but `heard` begin with the number of the page that they are about.
@@ -114,7 +117,8 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   found     how often the words of `seek` are there, and which one is the current one, from 1 on
 #   names     for hiding.na: which page or frame, its address, whether it asks for the first time, and the classes and ids in it that are new
 #   hop       for hops.na: the number of something that a website wants to lead on, and whether the page allows it
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part picks full names hop
+#   drops     whether something on the page takes the file that was `offered`
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part picks full names hop drops
 
 record Talk what="" at=0 bad=false
 

@@ -313,15 +313,7 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
 # The files that the person chose, for the page of the engine that asked. The answer to `picks`.
 fn take_picked(inside: Inside, t: Talk)
   let number = next_whole(t)
-  let names: [text] = []
-  let types: [text] = []
-  let times: [number64] = []
-  let bodies: [text] = []
-  for i in 0..next_count(t)
-    push(names, next_words(t))
-    push(types, next_words(t))
-    push(times, number64(next_whole(t)))
-    push(bodies, with_zeros(next_words(t)))
+  let files = files_said(t)
   if t.bad or not contains(inside.leaves, inside.at)
     return
   let leaf = inside.leaves[inside.at]
@@ -332,10 +324,58 @@ fn take_picked(inside: Inside, t: Talk)
   if page < 0 or not script.has_page(e, page)
     return
   script.enter_page(e, page)
-  script.give_files(e, number % numbers_of_pane, names, types, times, bodies)
+  script.give_files(e, number % numbers_of_pane, files.names, files.types, files.times, files.bodies)
   script.enter_page(e, 0)
   leaf.changed = true
   leaf.more = true
+
+record Given names:[text] types:[text] times:[number64] bodies:[text]
+
+fn files_said(t: Talk) -> Given
+  let out = Given()
+  for i in 0..next_count(t)
+    push(out.names, next_words(t))
+    push(out.types, next_words(t))
+    push(out.times, number64(next_whole(t)))
+    push(out.bodies, with_zeros(next_words(t)))
+  return out
+
+# A file was dropped on the page. Scripts hear at once that one is over it, and get it when the window has sent it.
+fn take_offered(inside: Inside, leaf: Leaf, e: script.Engine, t: Talk)
+  let x = next_far(t)
+  let y = next_far(t) - e.pages[0].documents[0].top
+  let type = next_words(t)
+  if t.bad
+    return
+  let page = page_at(leaf, e, x, y)
+  let takes = false
+  # A page of another website in a frame doesn't get files yet.
+  if leaf.hit == 0
+    let corner = corner_of(e, page)
+    script.enter_page(e, page)
+    takes = script.drag_files(e, x - corner[0], y - corner[1], [type], script.Keys())
+    if takes
+      leaf.dropped_on = leaf.panes[page].serial
+      leaf.dropped_at = [x - corner[0], y - corner[1]]
+    else
+      script.drag_ends(e)
+    script.enter_page(e, 0)
+  tell(inside, Tell.drops, whole(yes(takes)))
+
+fn take_dropped(leaf: Leaf, e: script.Engine, t: Talk)
+  let files = files_said(t)
+  let page = pane_with(leaf, leaf.dropped_on)
+  leaf.dropped_on = -1
+  if t.bad or page < 0
+    return
+  if not script.has_page(e, page)
+    return
+  script.enter_page(e, page)
+  if length(files.names) == 0
+    script.drag_ends(e)
+  else
+    script.drop_files(e, leaf.dropped_at[0], leaf.dropped_at[1], files.names, files.types, files.times, files.bodies, script.Keys())
+  script.enter_page(e, 0)
 
 # The whole screen: the person left it, a frame of another website got it or gave it back, or what this page asked for is decided.
 fn take_full(inside: Inside, kind: int, t: Talk)

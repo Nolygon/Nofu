@@ -265,12 +265,20 @@ fn is_sheet(load: fetch.Load, page: text) -> bool
 # The person did something on the page.
 fn note_wish(own: Own)
   own.wished = clock()
+  own.may_copy = own.wished
   own.saves = 0
 
 # Whether the person did something just now. Each click or key counts for one new tab.
 fn takes_wish(own: Own) -> bool
   let out = own.wished > 0 and clock() - own.wished < most_wish
   own.wished = 0
+  return out
+
+# Whether the page may put something onto the clipboard: once after Ctrl+C, and once for each click or key, as buttons that copy need it.
+fn takes_copy(own: Own) -> bool
+  let out = own.copies or own.may_copy > 0 and clock() - own.may_copy < most_wish
+  own.copies = false
+  own.may_copy = 0
   return out
 
 # Whose word a page has: the address of its website, or "" for one that counts as none.
