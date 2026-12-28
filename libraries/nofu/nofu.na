@@ -1,4 +1,4 @@
-# Needs Noira 0.3.158 or newer, and Noice 0.1.142 or newer, and Nonion 0.0.11 or newer.
+# Needs Noira 0.3.158 or newer, and Noice 0.1.143 or newer, and Nonion 0.0.11 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
@@ -10,6 +10,7 @@ use nonion
 use apart
 use internet
 use own
+use saving
 use webview2
 
 # Web pages for one window.
@@ -99,7 +100,7 @@ enum Loads going paused done failed
 #   state     what became of it, and `problem` says why it failed
 #   page      the number of the page that began it
 #   number    stays the same as long as the program runs
-record Download address="" file="" size=-1 got=0 state=Loads.going problem="" page=0 number=0 object=0
+record Download address="" file="" size=-1 got=0 state=Loads.going problem="" page=0 number=0 object=0 load=0 out=-1 wish=0
 
 # Runs a page when this process is one that Nofu started for it, and then gives back true. Such a process is the same program once more,
 # so a program begins with this, before it opens a window or does anything else. Without it, all pages run in the program itself, and a
@@ -295,17 +296,21 @@ fn give_keys(page: Page)
   else if platform() == "windows"
     keys_to_view(page)
 
-# Stops a download for now, and goes on with it. Some websites can't go on, and then it fails.
+# Stops a download for now, and goes on with it. Some websites can't go on, and then it fails. With Nonion, it begins
+# again.
 fn pause_download(download: Download)
+  download.wish = 1
   if platform() == "windows"
     tell_download(download, 19)
 
 fn resume_download(download: Download)
+  download.wish = 2
   if platform() == "windows"
     tell_download(download, 20)
 
 # Ends a download. What was there of the file is deleted.
 fn stop_download(download: Download)
+  download.wish = 3
   if platform() == "windows"
     tell_download(download, 18)
 
@@ -344,6 +349,7 @@ fn close_web(web: Web)
       end_engine(web)
   for page in web.pages
     close_own(web, page)
+  end_downloads(web)
   if web.internet
     # That also keeps the cookies for the next time.
     fetch.close(web.internet)

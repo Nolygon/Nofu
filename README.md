@@ -73,7 +73,9 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. Pictures are read in the page's process too, and your app only gets their dots. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
-- `downloads`, `full` and `picture` only work with WebView2 so far. GIFs don't move. `reload` gets a page again without sending the form that led to it.
+- Files from websites go to the folder for downloads of the person, and `web.downloads` has them. Unless `web.own_downloads` is true, a few words at the bottom of the page say so. `resume_download` begins again from the start. Windows marks the files as coming from the internet.
+- A website that doesn't answer for 20 seconds makes a `problem`.
+- `full` only works with WebView2 so far, because it takes scripts. GIFs don't move. `reload` gets a page again without sending the form that led to it.
 
 With WebView2:
 

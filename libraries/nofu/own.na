@@ -23,7 +23,7 @@ record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Draw
 
 # The style sheets that a page waits for: the number of its question, the number of the page, what `fetch` calls each of them, or 0 for
 # one that is there, and what is in them.
-record Sheets ticket=0 number=0 ids:[int] texts:[text]
+record Sheets ticket=0 number=0 since=0 ids:[int] texts:[text]
 
 record Own
   stops:[Stop]
@@ -39,9 +39,13 @@ record Own
   body=""
   # What is on its way from the internet: the page, by the number that `fetch` has for it, and style sheets. `ends` stops all that.
   load=0
+  since=0
   ends=false
   sheets:Sheets
   ways:[Way]
+  # The icon that is on its way, and the address of the one that is there.
+  icon:Way
+  icon_address=""
   # What `fetch` still has to end.
   ended:[int]
   # The pictures that the window has, by their number, how many dots those are, and those to free.
@@ -186,6 +190,7 @@ fn hear_own(web: Web, window: noice.Window)
   free_pictures(window, web.gone)
   web.gone = []
   work_on_loads(web, window)
+  work_on_downloads(web)
   for page in web.pages
     let own = page.own
     if not own
@@ -209,6 +214,7 @@ fn hear_own(web: Web, window: noice.Window)
       drop_pictures(own, -1)
     take_loads(web, page, own)
     take_ways(web, own)
+    take_icon_file(web, own)
     if own.going
       own.going = false
       let address = page.wanted
@@ -260,6 +266,10 @@ fn lose(page: Page, own: Own, why: text)
   # Their numbers mean nothing to the next process.
   while length(own.ways) > 0
     push(own.ended, pop(own.ways).id)
+  if own.icon
+    push(own.ended, own.icon.id)
+  own.icon = none
+  own.icon_address = ""
   for which, shot in own.pictures
     if shot.painting
       push(own.gone, shot.painting.picture)
@@ -348,6 +358,7 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   end_loads(web, own)
   if is_web(address)
     own.load = begin_page(web, own, address)
+    own.since = clock()
     page.loading = true
     return
   come_in(page, own, address, answer_from(address))
@@ -469,13 +480,15 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   let stop = own.stops[own.at]
   if kind == int(Tell.about)
     let title = next_letters(t)
+    let icon = next_letters(t)
     if not t.bad
+      begin_icon(web, page, own, stop, icon)
       stop.title = slice(title, 0, whole_part(title, 1000))
       page.title = copy(stop.title)
       page.loading = false
       own.news = true
   else if kind == int(Tell.needs)
-    let sheets = Sheets(ticket=next_whole(t), number=which)
+    let sheets = Sheets(ticket=next_whole(t), number=which, since=clock())
     for i in 0..next_count(t)
       let address = next_letters(t)
       let what = ""
@@ -495,6 +508,9 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     measure(window, fonts, own, stop, t)
   else if kind == int(Tell.drawn)
     own.shown = shown_from(own, which, t)
+  else if kind == int(Tell.small)
+    take_icon(page, t)
+    own.news = true
   else if kind == int(Tell.scroll)
     stop.offset = max(next_far(t), 0.0)
     own.news = true

@@ -1,0 +1,227 @@
+# Files that somebody downloads through our own engine. What came is written in every frame, into a file that ends with .part until
+# all of it is there, so that a large one needs no memory.
+use fetch
+use noice
+use nofu
+use internet
+use objects
+use own
+use locks
+
+library "libc.so.6"
+  fn s_open(path: text, how: int32, rights: int32) -> int32 = "open"
+  fn s_write(file: int32, from: int, count: int) -> int = "write"
+  fn s_close(file: int32) -> int32 = "close"
+
+library "kernel32.dll"
+  fn v_open(path: bytes, how: int32, share: int32, safety: int, make: int32, flags: int32, like: int) -> int = "CreateFileW"
+  fn v_write(file: int, from: int, count: int32, done: bytes, way: int) -> int32 = "WriteFile"
+  fn v_close(file: int) -> int32 = "CloseHandle"
+
+# Whether this isn't something to show, but a file to keep.
+fn is_file(load: fetch.Load) -> bool
+  if load.status < 200 or load.status > 299 or load.name == ""
+    return false
+  let type = lower(trim(split(load.type + ";", ";")[0]))
+  return load.saves or not (starts_with(type, "text/") or starts_with(type, "image/") or contains(["", "application/xhtml+xml", "application/xml", "application/json", "application/javascript"], type))
+
+# Turns what a page began to load into a download.
+fn begin_download(web: Web, page: Page, own: Own, id: int, address: text, name: text, size: int)
+  web.last_download += 1
+  let folder = noice.folder_of_person("downloads")
+  if folder == ""
+    folder = noice.folder_of_person("home")
+  let download = Download(number=web.last_download, page=page.number, address=copy(address), size=size, load=id)
+  if folder == ""
+    end_load(web, id)
+    download.load = 0
+    download.state = Loads.failed
+    download.problem = "There is no folder for downloads."
+  else
+    download.file = free_name(folder, name)
+    let file = new_file(download.file + ".part")
+    if file < 0
+      end_load(web, id)
+      download.load = 0
+      download.state = Loads.failed
+      download.problem = "Nothing can be written into " + folder + "."
+    download.out = file
+  if not web.own_downloads
+    if download.state == Loads.failed
+      warn(own, download.problem, -1.0, -1.0)
+    else
+      warn(own, "Saving " + name + " to the folder for downloads", -1.0, -1.0)
+  push(web.downloads, download)
+
+# A name that no file has yet, such as "a (2).zip".
+fn free_name(folder: text, name: text) -> text
+  let out = folder + "/" + name
+  let dot = length(name) - 1
+  while dot > 0 and name[dot] != 46
+    dot -= 1
+  if dot <= 0
+    dot = length(name)
+  let count = 1
+  while exists(out) or exists(out + ".part")
+    count += 1
+    out = f"{folder}/{slice(name, 0, dot)} ({count}){slice(name, dot, length(name))}"
+  return out
+
+# Opens a file that isn't there yet, or gives -1.
+fn new_file(path: text) -> int
+  if platform() == "windows"
+    return v_open(wide(replace(path, "/", "\\")), 1073741824, 1, 0, 1, 128, 0)
+  if platform() == "linux" or platform() == "linux-arm"
+    # To write, new, and only when there is none. Programs that this one starts don't get it.
+    return int(s_open(path, 524481, 420))
+  return -1
+
+fn end_file(file: int)
+  if file < 0
+    return
+  if platform() == "windows"
+    v_close(file)
+  else if platform() == "linux" or platform() == "linux-arm"
+    s_close(file)
+
+# Writes this part of a block. False when the disk is full, for example.
+fn write_part(file: int, what: bytes, from: int, end: int) -> bool
+  let at = from
+  while at < end
+    let count = min(end - at, 16777216)
+    let wrote = 0
+    if platform() == "windows"
+      let done = bytes(4)
+      if v_write(file, place_of(what, what, 0) + at, count, done, 0) == 0
+        return false
+      wrote = int(get_int32(done, 0))
+    else if platform() == "linux" or platform() == "linux-arm"
+      wrote = s_write(file, l_place(what, what, 0) + at, count)
+    if wrote <= 0
+      return false
+    at += wrote
+  return true
+
+# Goes on with all of them.
+fn work_on_downloads(web: Web)
+  for download in web.downloads
+    if download.wish == 1 and download.state == Loads.going
+      drop_part(web, download)
+      download.state = Loads.paused
+      download.got = 0
+    else if download.wish == 2 and download.state == Loads.paused
+      begin_again(web, download)
+    else if download.wish == 3 and (download.state == Loads.going or download.state == Loads.paused)
+      drop_part(web, download)
+      download.state = Loads.failed
+      download.problem = "It was stopped."
+    download.wish = 0
+    if download.load == 0 or not web.internet
+      continue
+    let load = fetch.look(web.internet, download.load)
+    if not load
+      continue
+    if load.done
+      let got = load.got
+      let problem = write_rest(download, load)
+      finish_download(web, download, problem, got)
+    else
+      if is_plain(load) and not write_so_far(download, load)
+        fail_download(web, download, "The disk is full, or nothing more can be written there.")
+        continue
+      download.got = load.got
+      download.size = load.expected
+
+# Straight to the disk. What is packed has to wait until all of it is there.
+fn write_so_far(download: Download, load: fetch.Load) -> bool
+  let raw = load.raw
+  if not raw
+    return true
+  if raw.end > raw.from
+    if not write_part(download.out, raw.b, raw.from, raw.end)
+      return false
+    raw.from = 0
+    raw.end = 0
+  return true
+
+fn is_plain(load: fetch.Load) -> bool
+  if load.status < 200 or load.status > 299
+    return false
+  let i = 0
+  while i + 1 < length(load.said)
+    if load.said[i] == "content-encoding" and lower(trim(load.said[i + 1])) != "identity"
+      return false
+    i += 2
+  return true
+
+# Gives what went wrong, or "".
+fn write_rest(download: Download, load: fetch.Load) -> text
+  let problem = copy(load.problem)
+  if problem == "" and (load.status < 200 or load.status > 299)
+    problem = f"The website answers with the number {load.status}."
+  if problem == "" and not write_part(download.out, load.body, 0, length(load.body))
+    problem = "The disk is full, or nothing more can be written there."
+  return problem
+
+fn finish_download(web: Web, download: Download, problem: text, got: int)
+  if problem != ""
+    fail_download(web, download, problem)
+    return
+  end_file(download.out)
+  download.out = -1
+  download.got = got
+  download.size = download.got
+  end_load(web, download.load)
+  download.load = 0
+  mark_as_foreign(download.file + ".part")
+  rename_file(download.file + ".part", download.file) else mistake
+    download.state = Loads.failed
+    download.problem = mistake.message
+    return
+  download.state = Loads.done
+
+# Windows asks before it starts a program with this mark, because it came from the internet.
+fn mark_as_foreign(path: text)
+  if platform() == "windows"
+    let file = v_open(wide(replace(path, "/", "\\") + ":Zone.Identifier"), 1073741824, 0, 0, 2, 128, 0)
+    if file == -1
+      return
+    let what = "[ZoneTransfer]\r\nZoneId=3\r\n"
+    let block = bytes(length(what))
+    for i in 0..length(what)
+      put_byte(block, i, what[i])
+    write_part(file, block, 0, length(block))
+    v_close(file)
+
+fn fail_download(web: Web, download: Download, problem: text)
+  drop_part(web, download)
+  download.state = Loads.failed
+  download.problem = problem
+
+# Ends the loading and deletes what was there of the file.
+fn drop_part(web: Web, download: Download)
+  end_load(web, download.load)
+  download.load = 0
+  if download.out >= 0
+    end_file(download.out)
+    download.out = -1
+    delete_file(download.file + ".part") else problem
+      download.problem = problem.message
+
+# Nofu can't ask for the rest of a file yet, so it all comes again.
+fn begin_again(web: Web, download: Download)
+  let file = new_file(download.file + ".part")
+  if file < 0
+    download.state = Loads.failed
+    download.problem = "Nothing can be written there any more."
+    return
+  download.out = file
+  download.load = begin_load(web, fetch.Request(address=copy(download.address)))
+  download.state = Loads.going
+
+fn end_downloads(web: Web)
+  for download in web.downloads
+    if download.state == Loads.going
+      drop_part(web, download)
+      download.state = Loads.failed
+      download.problem = "The program was closed."

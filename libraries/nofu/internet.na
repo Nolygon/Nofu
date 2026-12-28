@@ -5,7 +5,11 @@ use noice
 use nofu
 use nonion
 use own
+use saving
 use talk
+
+# How long a website may take for the beginning of its answer, in millionths of a second.
+const most_silence = 20000000
 
 fn is_web(address: text) -> bool
   let start = lower(slice(address, 0, min(length(address), 8)))
@@ -74,7 +78,17 @@ fn end_loads(web: Web, own: Own)
 fn take_loads(web: Web, page: Page, own: Own)
   take_sheets(web, own)
   let net = web.internet
-  if own.load == 0 or not net or not fetch.is_done(net, own.load)
+  if own.load == 0 or not net
+    return
+  let begun = fetch.look(net, own.load)
+  if begun
+    if is_file(begun)
+      # The page that is there stays.
+      begin_download(web, page, own, own.load, copy(begun.address), copy(begun.name), begun.expected)
+      own.load = 0
+      page.loading = false
+      return
+  if not is_over(net, own.load, own.since)
     return
   let load = fetch.look(net, own.load)
   if load
@@ -84,12 +98,24 @@ fn take_loads(web: Web, page: Page, own: Own)
     own.load = 0
     come_in(page, own, address, answer)
 
+# Whether nothing more will come: it is done, or the website didn't answer for too long.
+fn is_over(net: fetch.Web, id: int, since: int) -> bool
+  if fetch.is_done(net, id)
+    return true
+  let load = fetch.look(net, id)
+  if load
+    if load.status == 0 and clock() - since > most_silence
+      load.problem = "The website doesn't answer."
+      return true
+  return false
+
 fn page_from(load: fetch.Load) -> Answer
   if load.problem != ""
     return Answer(problem=copy(load.problem))
   let type = lower(trim(split(load.type + ";", ";")[0]))
-  if load.saves or not (starts_with(type, "text/") or contains(["", "application/xhtml+xml", "application/xml", "application/json", "application/javascript"], type))
-    return Answer(problem="This is a file and no page, and Nofu can't save files yet.")
+  if starts_with(type, "image/")
+    # It comes once more as a part of this page.
+    return Answer(source="<!doctype html><body style='margin:0'><img src='" + replace(load.address, "'", "%27") + "'>")
   let source = fetch.page_text(load)
   if not contains(["", "text/html", "application/xhtml+xml"], type)
     # Such as a text file or a program.
@@ -109,7 +135,7 @@ fn take_sheets(web: Web, own: Own)
     if id == 0
       continue
     if net
-      if not fetch.is_done(net, id)
+      if not is_over(net, id, sheets.since)
         continue
       let load = fetch.look(net, id)
       if load

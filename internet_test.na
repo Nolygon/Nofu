@@ -28,6 +28,20 @@ fn main()
   if web.pages[0].problem == ""
     give_up("a certificate that is over makes no problem")
   print("ok: " + web.pages[0].problem)
+  # A file, which goes into the folder for downloads while the page stays.
+  nofu.go(web.pages[0], "https://github.com/Noiraverse/Nofu/archive/refs/heads/main.zip")
+  let begun = clock()
+  while length(web.downloads) == 0 or web.downloads[0].state == nofu.Loads.going
+    if clock() - begun > 90000000
+      give_up("the file doesn't come: " + web.pages[0].problem)
+    one_frame(window, ui, web)
+  let download = web.downloads[0]
+  let what = read_file(download.file) else ""
+  if download.state != nofu.Loads.done or not starts_with(what, "PK") or length(what) != download.got
+    give_up(f"{download.file} isn't right: {download.problem}")
+  print(f"ok: {download.file} with {download.got} bytes")
+  delete_file(download.file) else problem
+    give_up(problem.message)
   nofu.close_web(web)
   print("all is well")
 
@@ -41,12 +55,15 @@ fn until_there(window: noice.Window, ui: noice.Ui, web: nofu.Web, title: text, a
     if clock() - begun > 90000000
       let page = web.pages[0]
       give_up(f"not at {address} but at {page.address} with the title \"{page.title}\" and the problem \"{page.problem}\"")
-    let input = noice.Input()
-    input.w = 800
-    input.h = 600
-    nofu.hear(web, window)
-    noice.begin(ui, input)
-    nofu.show_page_at(web, window, ui, web.pages[0], [0.0, 0.0, 800.0, 600.0])
-    noice.finish(ui)
-    sleep(1000)
+    one_frame(window, ui, web)
   print(f"ok: {address} after {(clock() - begun) // 1000} ms")
+
+fn one_frame(window: noice.Window, ui: noice.Ui, web: nofu.Web)
+  let input = noice.Input()
+  input.w = 800
+  input.h = 600
+  nofu.hear(web, window)
+  noice.begin(ui, input)
+  nofu.show_page_at(web, window, ui, web.pages[0], [0.0, 0.0, 800.0, 600.0])
+  noice.finish(ui)
+  sleep(1000)

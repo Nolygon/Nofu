@@ -99,6 +99,8 @@ fn hear_one(inside: Inside, message: text)
   else if kind == int(Ask.picture)
     let which = next_whole(t)
     take_picture(inside, which, with_zeros(next_words(t)))
+  else if kind == int(Ask.icon)
+    read_icon(inside, with_zeros(next_words(t)))
   else if kind == int(Ask.forget)
     forget_size(inside, next_whole(t))
   else
@@ -136,7 +138,7 @@ fn open_leaf(inside: Inside, t: Talk)
   document.address = address
   nonion.aim(document, after_sign(address))
   document.stale = 3
-  tell(inside, Tell.about, words(nonion.title(document)))
+  tell(inside, Tell.about, words(nonion.title(document)) + words(nonion.icon(document)))
   inside.leaves[inside.at] = Leaf(document=document, aims=aims)
 
 fn show_leaf(inside: Inside, t: Talk)
@@ -157,7 +159,7 @@ fn show_leaf(inside: Inside, t: Talk)
       document.stale = 3
     if document.stale == 0
       document.stale = 1
-    tell(inside, Tell.about, words(nonion.title(document)))
+    tell(inside, Tell.about, words(nonion.title(document)) + words(nonion.icon(document)))
 
 # Does again what has to be, until everything has its place or something from the other side is missing.
 fn settle(inside: Inside)

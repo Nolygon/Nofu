@@ -24,7 +24,7 @@ const most_ways = 1000
 record Shot painting:noice.Painting number=0
 
 # One that is on its way, by its own number and the one that `fetch` has for it.
-record Way which=0 id=0
+record Way which=0 id=0 since=0
 
 # The number that both sides have for the picture at an address.
 fn picture_number(inside: Inside, address: text) -> int
@@ -42,7 +42,9 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
       inside.wide[which] = -1.0
       inside.high[which] = -1.0
       if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
-        read_picture(inside, which, data_in(address))
+        if not read_picture(inside, which, data_in(address))
+          inside.wide[which] = -2.0
+          inside.high[which] = -2.0
       else
         push(asks, whole(which) + words(address))
     picture.w = inside.wide[which]
@@ -51,7 +53,11 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
     tell(inside, Tell.pictures, whole(length(asks)) + join(asks, ""))
 
 fn take_picture(inside: Inside, which: int, data: text)
-  if data != "" and read_picture(inside, which, data)
+  if not read_picture(inside, which, data)
+    # It won't come.
+    inside.wide[which] = -2.0
+    inside.high[which] = -2.0
+  if contains(inside.wide, which)
     # Everything gets its place again.
     for number, leaf in inside.leaves
       if leaf.document
@@ -148,7 +154,7 @@ fn get_pictures(web: Web, own: Own, from: text, t: Talk)
     if from != "" and is_web(address) and length(own.ways) < most_ways
       let id = begin_part(web, from, address, "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5")
       if id > 0
-        push(own.ways, Way(which=which, id=id))
+        push(own.ways, Way(which=which, id=id, since=clock()))
         continue
     let data = ""
     if from != "" and not is_web(address) and may_open(from, address)
@@ -165,7 +171,7 @@ fn take_ways(web: Web, own: Own)
   let i = 0
   while i < length(own.ways)
     let way = own.ways[i]
-    if not fetch.is_done(net, way.id)
+    if not is_over(net, way.id, way.since)
       i += 1
       continue
     let data = ""
@@ -230,3 +236,162 @@ fn free_pictures(window: noice.Window, gone: [int])
   for picture in gone
     if picture > 0
       noice.forget_picture(window, picture)
+
+# The small icon of a website. The window gets its file, the page's process reads it, and the program gets a PNG.
+
+# Without a word from the page, websites have it at /favicon.ico.
+fn begin_icon(web: Web, page: Page, own: Own, stop: Stop, said: text)
+  let address = said
+  if address == "" and is_web(stop.address)
+    address = nonion.resolve(stop.address, "/favicon.ico")
+  if address == own.icon_address
+    return
+  own.icon_address = copy(address)
+  if own.icon
+    end_load(web, own.icon.id)
+  own.icon = none
+  if length(page.picture) > 0
+    page.picture = bytes(0)
+    page.pictures += 1
+  if is_web(address)
+    let id = begin_part(web, stop.address, address, "image/*,*/*;q=0.5")
+    if id > 0
+      own.icon = Way(which=stop.number, id=id, since=clock())
+  else if starts_with(lower(address), "data:")
+    say_to(own, Ask.icon, words(without_zeros(data_in(address))))
+  else if may_open(stop.address, address)
+    let data = read_file(local_file(address)) else ""
+    say_to(own, Ask.icon, words(without_zeros(data)))
+
+fn take_icon_file(web: Web, own: Own)
+  let way = own.icon
+  let net = web.internet
+  if not way or not net
+    return
+  if not is_over(net, way.id, way.since)
+    return
+  let data = ""
+  let load = fetch.look(net, way.id)
+  if load
+    if load.problem == "" and load.status < 400
+      data = packed(load.body, length(load.body))
+  fetch.stop(net, way.id)
+  if data != ""
+    say_to(own, Ask.icon, words(data))
+  own.icon = none
+
+fn take_icon(page: Page, t: Talk)
+  let w = next_whole(t)
+  let h = next_whole(t)
+  let dots = next_words(t)
+  if t.bad or w < 1 or h < 1 or w > 64 or h > 64
+    t.bad = true
+    return
+  let painting = noice.Painting(w=w, h=h, dots=unpacked(dots, w * h * 4))
+  if length(painting.dots) == 0
+    t.bad = true
+    return
+  let file = noice.png_of_painting(painting)
+  let out = bytes(length(file))
+  for i in 0..length(file)
+    put_byte(out, i, file[i])
+  page.picture = out
+  page.pictures += 1
+
+fn read_icon(inside: Inside, data: text)
+  let painting = icon_in(data)
+  if painting.w < 1 or painting.h < 1
+    return
+  let less = min(1.0, 64.0 / number(max(painting.w, painting.h)))
+  if less < 1.0
+    painting = noice.painting_sized(painting, max(int(number(painting.w) * less), 1), max(int(number(painting.h) * less), 1))
+  tell(inside, Tell.small, whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))
+
+# An .ico file has several pictures. This takes the largest one up to 64 dots, or else the smallest.
+fn icon_in(data: text) -> noice.Painting
+  if length(data) < 22 or low(data, 0, 4) != 65536
+    let whole_one = noice.read_painting(data, most_handed) else noice.Painting()
+    return whole_one
+  let best = -1
+  let best_size = 0
+  for i in 0..min(low(data, 4, 2), 100)
+    let at = 6 + i * 16
+    if at + 16 > length(data)
+      break
+    let size = data[at]
+    if size == 0
+      size = 256
+    if best < 0 or size <= 64 and (size > best_size or best_size > 64) or size > 64 and size < best_size
+      best = at
+      best_size = size
+  if best < 0
+    return noice.Painting()
+  let from = low(data, best + 12, 4)
+  let count = low(data, best + 8, 4)
+  if count < 40 or from > length(data) or count > length(data) - from
+    return noice.Painting()
+  let one = slice(data, from, from + count)
+  if one[0] == 137
+    let small = noice.read_painting(one, most_handed) else noice.Painting()
+    return small
+  return bare_bitmap(one)
+
+# A bitmap without the head that a file has, with a second one below it that says which dots can't be seen.
+fn bare_bitmap(one: text) -> noice.Painting
+  let head = low(one, 0, 4)
+  let w = low(one, 4, 4)
+  let h = low(one, 8, 4) // 2
+  let bits = low(one, 14, 2)
+  if head < 40 or head > 200 or w < 1 or h < 1 or w > 256 or h > 256 or not contains([1, 4, 8, 24, 32], bits)
+    return noice.Painting()
+  let colors = 0
+  if bits <= 8
+    colors = low(one, 32, 4)
+    if colors == 0 or colors > 256
+      colors = shift_left(1, bits)
+  let table = head
+  let dots = table + colors * 4
+  let wide = (w * bits + 31) // 32 * 4
+  let mask = dots + wide * h
+  let mask_wide = (w + 31) // 32 * 4
+  if mask > length(one)
+    return noice.Painting()
+  let out = noice.Painting(w=w, h=h, dots=bytes(w * h * 4))
+  let seen = false
+  for y in 0..h
+    let row = dots + (h - 1 - y) * wide
+    for x in 0..w
+      let at = 0
+      let alpha = 255
+      if bits == 32
+        at = row + x * 4
+        alpha = one[at + 3]
+      else if bits == 24
+        at = row + x * 3
+      else
+        let which = shift_right(one[row + x * bits // 8], 8 - bits - x * bits % 8) % shift_left(1, bits)
+        if which >= colors
+          which = 0
+        at = table + which * 4
+      let to = (y * w + x) * 4
+      put_byte(out.dots, to, one[at + 2])
+      put_byte(out.dots, to + 1, one[at + 1])
+      put_byte(out.dots, to + 2, one[at])
+      put_byte(out.dots, to + 3, alpha)
+      seen = seen or alpha > 0 and bits == 32
+  # With 32 bits, the last byte says it already, unless it is 0 everywhere.
+  if not seen
+    for y in 0..h
+      for x in 0..w
+        let at = mask + (h - 1 - y) * mask_wide + x // 8
+        let hidden = at < length(one) and bit_and(shift_right(one[at], 7 - x % 8), 1) == 1
+        put_byte(out.dots, (y * w + x) * 4 + 3, 255)
+        if hidden
+          put_byte(out.dots, (y * w + x) * 4 + 3, 0)
+  return out
+
+fn low(data: text, at: int, count: int) -> int
+  let out = 0
+  for i in 0..count
+    out += shift_left(data[at + i], i * 8)
+  return out
