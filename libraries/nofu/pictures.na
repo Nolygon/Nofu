@@ -78,7 +78,12 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan, p
       let sign = find(address, "#")
       if picture.shape and sign > 0 and not starts_with(address, "data:")
         inside.drawn_parts[which] = slice(address, sign + 1, length(address))
-      if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
+      let made = nonion.dots_of(address)
+      if made.w > 0 and lets_data(inside, page, "picture")
+        inside.wide[which] = number(made.w)
+        inside.high[which] = number(made.h)
+        hand_over(inside, which, noice.Painting(w=made.w, h=made.h, dots=copy(made.dots)))
+      else if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
         if not lets_data(inside, page, "picture") or not read_picture(inside, which, with_letters(inside, document, which, nonion.data_of(address)))
           inside.wide[which] = -2.0
           inside.high[which] = -2.0
@@ -227,7 +232,12 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
       times *= 2
     if times > 1
       painting = noice.read_painting_for(source, most_read, w * times, h * times) else painting
-  painting = smaller(painting)
+  hand_over(inside, which, painting)
+  return true
+
+# Changes the dots of a picture as the page wants them, and sends them to the window.
+fn hand_over(inside: Inside, which: int, take given: noice.Painting)
+  let painting = smaller(given)
   if contains(inside.shapes, which)
     # The window gives it a color.
     for i in 0..painting.w * painting.h
@@ -248,7 +258,6 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
   if contains(inside.tones, which)
     nonion.tone_dots(inside.tones[which], painting.dots, painting.w * painting.h)
   tell(inside, Tell.dots, whole(which) + whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))
-  return true
 
 # A picture that isn't too large for the window.
 fn smaller(take painting: noice.Painting) -> noice.Painting
