@@ -41,6 +41,10 @@ record Inside
   widths:{text: number}
   # The number of each picture, and how large it is, once that is known. One that isn't there or can't be read is -1 wide.
   pictures:{text: int}
+  # Those of which only the shape counts.
+  shapes:{int: bool}
+  # The part of a file with many drawings that a picture is.
+  drawn_parts:{int: text}
   wide:{int: number}
   high:{int: number}
   # What was asked for, in the order in which the answers come.
@@ -442,8 +446,9 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
       let word = plan.words[one.which]
       parts += whole(leaf.faces[word.face])
       parts += words(word.what)
-    else if kind == nonion.Draw.picture
-      parts += whole(picture_number(inside, nonion.resolve(nonion.base(document), plan.pictures[one.which].address)))
+    else if kind == nonion.Draw.picture or kind == nonion.Draw.tinted
+      let picture = plan.pictures[one.which]
+      parts += whole(picture_number(inside, nonion.resolve(nonion.base(document), picture.address), picture.shape))
     else
       parts += whole(int(one.which))
   return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts

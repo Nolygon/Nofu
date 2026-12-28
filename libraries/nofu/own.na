@@ -654,7 +654,7 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
   for i in 0..next_count(t)
     let kind = next_whole(t)
     let one = nonion.Drawing(kind=kind_of(kind))
-    if kind < 0 or kind > int(nonion.Draw.cursor)
+    if kind < 0 or kind > int(nonion.Draw.shadow)
       t.bad = true
     one.color = bit_and(next_whole(t), 4294967295)
     one.left = next_far(t)
@@ -672,7 +672,7 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
       one.which = length(out.texts)
       push(out.faces, face)
       push(out.texts, next_letters(t))
-    else if one.kind == nonion.Draw.picture
+    else if one.kind == nonion.Draw.picture or one.kind == nonion.Draw.tinted
       one.which = next_whole(t)
     else
       one.which = clamp_whole(next_whole(t))
@@ -700,6 +700,10 @@ fn kind_of(kind: int) -> nonion.Draw
     return nonion.Draw.word
   if kind == int(nonion.Draw.picture)
     return nonion.Draw.picture
+  if kind == int(nonion.Draw.tinted)
+    return nonion.Draw.tinted
+  if kind == int(nonion.Draw.shadow)
+    return nonion.Draw.shadow
   if kind == int(nonion.Draw.arrow)
     return nonion.Draw.arrow
   if kind == int(nonion.Draw.tick)
