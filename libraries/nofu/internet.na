@@ -52,8 +52,22 @@ fn work_on_loads(web: Web, window: noice.Window)
       continue
     if not load.done
       # Nothing wakes the window for it.
-      if window.soon == 0 or window.soon > 10
-        window.soon = 10
+      let rest = rest_of(load)
+      if window.soon == 0 or window.soon > rest
+        window.soon = rest
+
+# How many thousandths of a second to wait before looking for an answer again. That grows with the time in which nothing came, up to a
+# quarter of a second, because a website can leave a request open for hours. An answer is at most a twentieth later than it could be.
+fn rest_of(load: fetch.Load) -> int
+  let step = load.got * 4 + load.hops * 1000003
+  if load.head
+    step += 1
+  if load.wire
+    step += 2
+  if step != load.seen_step
+    load.seen_step = step
+    load.seen_at = clock()
+  return clamp((clock() - load.seen_at) // 20000, 10, 250)
 
 # Websites can't fill the memory with answers that never end: when all together take too much, the largest go.
 fn hold_down(net: fetch.Web)
