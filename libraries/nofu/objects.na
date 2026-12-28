@@ -107,16 +107,16 @@ fn call(object: int, which: int, values: [int]) -> int
 # The same for a function at an address, with 0 as the object.
 fn call_by(object: int, place: int, values: [int]) -> int
   # Each value is in 24 bytes, with its kind first: 20 is a whole number with 64 bits. The lists of kinds and of addresses come before
-  # them. 4 is the usual way to call functions, and 3 a result with 32 bits.
-  let block = bytes(320)
+  # them, with room for 16. 4 is the usual way to call functions, and 3 a result with 32 bits.
+  let block = bytes(544)
   let base = place_of(block, block, 0)
   for i, value in values
     put_byte(block, i * 2, 20)
-    put_whole(block, 16 + i * 8, base + 80 + i * 24)
-    put_byte(block, 80 + i * 24, 20)
-    put_whole(block, 88 + i * 24, value)
+    put_whole(block, 32 + i * 8, base + 160 + i * 24)
+    put_byte(block, 160 + i * 24, 20)
+    put_whole(block, 168 + i * 24, value)
   let result = bytes(24)
-  let done = call_in(object, place, 4, 3, length(values), base, base + 16, result)
+  let done = call_in(object, place, 4, 3, length(values), base, base + 32, result)
   if done != 0
     return done
   return get_int32(result, 8)

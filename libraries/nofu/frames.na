@@ -64,15 +64,13 @@ fn pages_in_order(e: script.Engine) -> [int]
     at += 1
   return out
 
-# Whether a page gets a bar and moves with the wheel. A frame can say that it doesn't.
+# Whether a page gets a bar and moves with the wheel. A page says that it doesn't with `overflow: hidden`, and a frame also otherwise.
 fn may_scroll(leaf: Leaf, e: script.Engine, p: script.Page) -> bool
-  if p.parent < 0 and not leaf.is_framed
-    return true
   if length(p.plans) > 0
     if nonion.holds_still(p.looks[0], p.plans[0])
       return false
   if p.parent < 0
-    return not leaf.still
+    return not leaf.is_framed or not leaf.still
   return lower(nonion.attribute(e.pages[p.parent].documents[0], p.frame_node, "scrolling")) != "no"
 
 # Where the upper left corner of what a page shows is, in the window of the first one.

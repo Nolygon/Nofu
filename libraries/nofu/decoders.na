@@ -37,6 +37,10 @@ const setup_of_sound = "b6bc765f-4c3b-40a4-bd51-2535b66fe09d"
 # keep theirs, because the decoder of Wine counts them by itself, from 0 on.
 const time_ahead = 100000000
 
+const knows_card = "206b4fc8-fcf9-4c51-afe3-9764369e33a0"
+const picture_on_card = "e7174cfa-1c9e-48b1-8866-626226bfc258"
+const card_for_many = "9b7e4e00-342c-4106-a19f-4f2704f689f0"
+
 const needs_more = -1072861838
 const has_changed = -1072861855
 const not_now = -1072875851
@@ -46,6 +50,9 @@ const not_now = -1072875851
 #   matrix        1 for the colors of HD, 2 for those of older films
 #   full          whether black is 0 and white 255, in place of 16 and 235
 #   own_room      whether it brings the memory for what it unpacks
+#   spare         a sample with that memory, for the next one that comes out
+#   blind         whether nobody wants to see what comes out, so only its time counts
+#   on_card       whether the last picture was unpacked by the graphics card
 #   problem       why it doesn't go on, or ""
 record Decoder
   object=0
@@ -63,6 +70,9 @@ record Decoder
   channels=0
   own_room=false
   room=0
+  spare=0
+  blind=false
+  on_card=false
   problem=""
 
 # What came out: a picture as NV12, or sound with 16 bits for each channel.
@@ -162,8 +172,43 @@ fn open_decoder(functions: int, kind: media.Kind) -> Decoder or mistake
   return Decoder(object=whole_in(out, 0), kind=kind, functions=functions)
 
 fn close_decoder(d: Decoder)
+  drop_spare(d)
   let_go(d.object)
   d.object = 0
+
+fn drop_spare(d: Decoder)
+  let_go(d.spare)
+  d.spare = 0
+
+# Lets the graphics card do the work, before `set_up`. False when there is no card for that, and then the processor does it.
+fn use_card(d: Decoder) -> bool
+  let place = m_load("d3d11.dll", 0, 2048)
+  let values = asked(d.object, 8)
+  let knows = values != 0 and whole_of(values, knows_card, 0) != 0
+  let_go(values)
+  if place == 0 or not knows
+    return false
+  let device_there = bytes(8)
+  let level = bytes(8)
+  let context = bytes(8)
+  # 1 is for a real card, and 2080 says that it's about films. 7 is the version of Direct3D's headers.
+  if plain_call(place, "D3D11CreateDevice", [0, 1, 0, 2080, 0, 0, 7, place_of(device_there, device_there, 0), place_of(level, level, 0), place_of(context, context, 0)]) < 0
+    return false
+  let_go(whole_in(context, 0))
+  let device = whole_in(device_there, 0)
+  # The decoder works on threads of its own.
+  let many = newer(device, card_for_many)
+  if many != 0
+    call(many, 5, [1])
+  let_go(many)
+  let token = bytes(8)
+  let manager = new_with(d.functions, "MFCreateDXGIDeviceManager", [place_of(token, token, 0)])
+  let works = manager != 0 and call(manager, 7, [device, bit_and(get_int32(token, 0), 4294967295)]) >= 0
+  works = works and call(d.object, 23, [2, manager]) >= 0
+  # The decoder keeps both.
+  let_go(manager)
+  let_go(device)
+  return works
 
 # Says what comes. After that, `give_packed` takes samples of this track.
 fn set_up(d: Decoder, track: media.Track) -> bool
@@ -267,6 +312,7 @@ fn note_output(d: Decoder, kind: int)
   # 256 says that it always brings its own, and 512 that it can.
   d.own_room = bit_and(get_int32(about, 0), 768) != 0
   d.room = max(get_int32(about, 4), 4096)
+  drop_spare(d)
 
 # A sample of Media Foundation with these bytes, or with empty room for so many.
 fn new_packet(d: Decoder, what: bytes, size: int) -> int
@@ -331,7 +377,9 @@ fn next_unpacked(d: Decoder) -> Unpacked?
       return none
     let sample = 0
     if not d.own_room
-      sample = new_packet(d, bytes(0), d.room)
+      if d.spare == 0
+        d.spare = new_packet(d, bytes(0), d.room)
+      sample = d.spare
       if sample == 0
         d.problem = "there is no memory left"
         return none
@@ -340,33 +388,40 @@ fn next_unpacked(d: Decoder) -> Unpacked?
     let state = bytes(8)
     let went = call(d.object, 25, [0, 1, place_of(about, about, 0), place_of(state, state, 0)])
     let_go(whole_in(about, 24))
+    # What the decoder brings goes away after this, and the spare one stays.
+    let brought = 0
     if d.own_room
       sample = whole_in(about, 8)
+      brought = sample
     if went == has_changed or went >= 0 and bit_and(get_int32(about, 16), 256) != 0
-      let_go(sample)
+      let_go(brought)
       if not choose_output(d)
         return none
       continue
     if went < 0
-      let_go(sample)
+      let_go(brought)
       if went != needs_more
         d.problem = "the decoder stopped: " + code_of(went)
       return none
     if sample == 0
       return none
-    let out = unpacked_from(sample)
+    let out = unpacked_from(d, sample)
     out.at -= ahead_of(d)
-    let_go(sample)
+    let_go(brought)
     return out
   return none
 
-fn unpacked_from(sample: int) -> Unpacked
+fn unpacked_from(d: Decoder, sample: int) -> Unpacked
   let number_there = bytes(8)
   let out = Unpacked()
   if call(sample, 35, [place_of(number_there, number_there, 0)]) >= 0
     out.at = whole_in(number_there, 0)
   if call(sample, 37, [place_of(number_there, number_there, 0)]) >= 0
     out.long = whole_in(number_there, 0)
+  if d.blind
+    return out
+  if d.kind == media.Kind.picture
+    d.on_card = is_on_card(sample)
   let block = asked(sample, 41)
   if block == 0
     return out
@@ -380,3 +435,13 @@ fn unpacked_from(sample: int) -> Unpacked
     out.data = data
   let_go(block)
   return out
+
+fn is_on_card(sample: int) -> bool
+  let out = bytes(8)
+  if call(sample, 40, [0, place_of(out, out, 0)]) < 0
+    return false
+  let block = whole_in(out, 0)
+  let there = newer(block, picture_on_card)
+  let_go(there)
+  let_go(block)
+  return there != 0

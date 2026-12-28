@@ -313,6 +313,10 @@ fn hear_film_process(show: Show, message: text) -> bool
   if kind == int(FilmTell.failed)
     print_error("Nofu: a film can't be shown: " + plain_line(next_words(t)))
     return false
+  if kind == int(FilmTell.notes)
+    if contains(environment("NOFU_FILM"), "tell")
+      print("Nofu, film: " + plain_line(next_words(t)))
+    return true
   let turn = next_whole(t)
   if kind == int(FilmTell.ready)
     let one = Ready(slot=next_whole(t), at=next_whole(t), long=next_whole(t), w=next_whole(t), h=next_whole(t))

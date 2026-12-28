@@ -450,6 +450,7 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
       if not again
         let looks = nonion.new_looks(room_of(pane), pane.height)
         looks.dots = inside.scale
+        looks.bar = pane.width - room_of(pane)
         looks.files = copy(p.looks[0].files)
         # The old ones go first, since both can be large.
         p.looks = [nonion.new_looks(1.0, 1.0)]
@@ -474,6 +475,14 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         nonion.find_words(document, p.looks[0], p.plans[0], document.looks_for)
       if document.stale > 0 and rounds < 4
         # The letters showed something that the styles or the drawings need.
+        rounds += 1
+        continue
+      if pane.bar and rounds < 4 and not may_scroll(leaf, e, p)
+        # It had one before all of its sheets were there, or a script holds the page still now.
+        pane.bar = false
+        p.bar = 0.0
+        document.stale = 3
+        document.uproots = true
         rounds += 1
         continue
       if p.plans[0].height > pane.height and not pane.bar and pane.width > bar_wide * 4.0 and may_scroll(leaf, e, p)
@@ -760,6 +769,8 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
       script.enter_page(e, page)
       if script.turn_wheel(e, x - corner[0], y - corner[1], across, down, keys)
         break
+      if page == 0 and not leaf.is_framed and not keys.ctrl and not may_scroll(leaf, e, e.pages[0])
+        break
       if page == 0
         tell(inside, Tell.back, far(down))
         break
@@ -1039,7 +1050,8 @@ fn drawn(inside: Inside, leaf: Leaf, e: script.Engine) -> text
   draw_part(inside, leaf, e, 0, sheet)
   let high = e.pages[0].plans[0].height
   if not may_scroll(leaf, e, e.pages[0])
-    high = min(high, inside.height)
+    # When something holds it still for a while, it stays where it was.
+    high = min(high, inside.height + max(e.pages[0].documents[0].top, 0.0))
   return far(leaf.from) + far(leaf.to) + far(high) + far(room_of(leaf.panes[0])) + whole(sheet.count) + sheet.parts
 
 fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: Sheet)
