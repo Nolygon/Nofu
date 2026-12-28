@@ -63,6 +63,7 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   back      how far the wheel was turned that the page has no use for
 #   unused    a key that the page has no use for, and whether Shift is held
 #   copied    what goes onto the clipboard
+#   menu      the right button was pressed: the link there, the picture, what is marked, and whether it's a field to type in
 #   opens     an address, and the name of a window for it
 #   sends     a form: its address, the kind of what is in it, and that
 #   inside    another place on the same page: the address, and how far down that is, or -1
@@ -95,7 +96,7 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   line_says   its number, whether it's a text or bytes, and that
 #   line_ends   its number, the code or -1, and the reason
 #   found     how often the words of `seek` are there, and which one is the current one, from 1 on
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu
 
 record Talk what="" at=0 bad=false
 

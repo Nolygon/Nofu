@@ -53,6 +53,61 @@ fn begin_download(web: Web, page: Page, own: Own, id: int, address: text, name: 
       warn(own, "Saving " + name + " to the folder for downloads", -1.0, -1.0)
   push(web.downloads, download)
 
+# The person wants to keep what is at an address. It's asked for like a link of the page that is there.
+fn save_from(web: Web, page: Page, address: text)
+  let own = page.own
+  if not own
+    return
+  if own.at < 0 or not is_web(address) or length(web.saves) >= 100
+    return
+  let from = own.stops[own.at]
+  let asks = fetch.Request(address=copy(address), from=copy(from.address), public=not from.near)
+  if from.alone
+    asks.from = "about:blank"
+  push(web.saves, Saving(load=begin_load(web, asks), page=page.number))
+
+fn work_on_saves(web: Web)
+  let net = web.internet
+  if not net or length(web.saves) == 0
+    return
+  let rest: [Saving] = []
+  for one in take web.saves
+    let load = fetch.look(net, one.load)
+    if not load
+      continue
+    if load.status == 0 and not load.done
+      push(rest, copy(one))
+      continue
+    for page in web.pages
+      let own = page.own
+      if page.number != one.page or not own
+        continue
+      if load.status < 200 or load.status > 299
+        end_load(web, one.load)
+        warn(own, "The website doesn't give this file.", -1.0, -1.0)
+      else
+        begin_download(web, page, own, one.load, copy(load.address), named_by_type(load.name, load.type), load.expected)
+      own.news = true
+      one.load = 0
+      break
+    # The page was closed.
+    end_load(web, one.load)
+  web.saves = rest
+
+# Many pictures have an address without an ending, and other programs then don't know what they are.
+fn named_by_type(name: text, type: text) -> text
+  let out = pick_word(name == "", "download", name)
+  let endings = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif", "image/svg+xml": ".svg", "image/x-icon": ".ico", "image/bmp": ".bmp", "application/pdf": ".pdf", "text/html": ".html", "text/plain": ".txt", "video/mp4": ".mp4", "audio/mpeg": ".mp3"}
+  let kind = lower(trim(split(type + ";", ";")[0]))
+  if contains(endings, kind) and not contains(slice(out, max(length(out) - 6, 0), length(out)), ".")
+    return out + endings[kind]
+  return out
+
+fn pick_word(yes: bool, a: text, b: text) -> text
+  if yes
+    return copy(a)
+  return copy(b)
+
 # A name that no file has yet, such as "a (2).zip".
 fn free_name(folder: text, name: text) -> text
   let out = folder + "/" + name
@@ -104,6 +159,7 @@ fn write_part(file: int, what: bytes, from: int, end: int) -> bool
 
 # Goes on with all of them.
 fn work_on_downloads(web: Web)
+  work_on_saves(web)
   for download in web.downloads
     if download.wish == 1 and download.state == Loads.going
       drop_part(web, download)

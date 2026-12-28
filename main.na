@@ -131,9 +131,6 @@ fn main()
       nofu.go(page, "https://en.wikipedia.org/wiki/Tofu")
     else if chosen == 3
       about = true
-    if about and noice.ask(ui, "Nofu", "A small browser made with Noice.", ["Close"]) == 0
-      about = false
-
     nofu.show_page(web, window, ui, page)
     let said = web.problem
     if said == ""
@@ -143,6 +140,19 @@ fn main()
     if said == "" and page.loading
       said = "Loading"
     noice.words(ui, said, ui.front)
+
+    # A dialog is drawn where it comes, so it comes after the page.
+    if about and noice.ask(ui, "Nofu", "A small browser made with Noice.", ["Close"]) == 0
+      about = false
+
+    if page.menu
+      let menu = page.menu
+      let items = menu_items(menu)
+      let which = noice.ask(ui, "What was pressed", menu.link + menu.picture, items)
+      if which >= 0
+        let kept = copy(menu)
+        page.menu = none
+        do_item(web, page, kept, items[which])
 
     if nofu.shortcut(web, ui, "Ctrl+F")
       seeks = true
@@ -204,3 +214,34 @@ fn tofu() -> [text]
   push(out, "<form action=#more><label><input type=checkbox checked> I like it</label> <input name=dish placeholder='Your favourite dish'> <input type=submit value=Send></form>")
   push(out, "<div id=more><h2>How it is made</h2><p>Soy beans soak in water overnight. They are ground and cooked, and the milk is pressed out. A salt makes it set.</p></div>")
   return out
+
+# What the right mouse button offers. A real browser draws a menu at `menu.x` and `menu.y`.
+fn menu_items(menu: nofu.Menu) -> [text]
+  let out: [text] = []
+  if menu.link != ""
+    push(out, "Open link")
+    push(out, "Save link")
+  if menu.picture != ""
+    push(out, "Save picture")
+  if menu.marked != ""
+    push(out, "Copy")
+  if menu.types
+    push(out, "Paste")
+  push(out, "Mark all")
+  push(out, "Close")
+  return out
+
+fn do_item(web: nofu.Web, page: nofu.Page, menu: nofu.Menu, item: text)
+  nofu.give_keys(page)
+  if item == "Open link"
+    nofu.go(page, menu.link)
+  else if item == "Save link"
+    nofu.save_file(web, page, menu.link)
+  else if item == "Save picture"
+    nofu.save_file(web, page, menu.picture)
+  else if item == "Copy"
+    nofu.copy_marked(page)
+  else if item == "Paste"
+    nofu.paste(page)
+  else if item == "Mark all"
+    nofu.mark_all(page)

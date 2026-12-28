@@ -705,6 +705,7 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let clicks = next_whole(t)
     let shift = next_yes(t)
     let ctrl = next_yes(t)
+    let button = next_button(t)
     let page = page_at(leaf, e, x, y)
     if leaf.hit > 0
       tell(inside, Tell.passes, whole(next_whole(t)) + whole(leaf.hit))
@@ -719,12 +720,13 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     give_keys_to(inside, leaf, e, page)
     leaf.held = page
     script.enter_page(e, page)
-    script.press_mouse(e, x - corner[0], y - corner[1], 0, clicks, script.Keys(shift=shift, ctrl=ctrl))
+    script.press_mouse(e, x - corner[0], y - corner[1], button, clicks, script.Keys(shift=shift, ctrl=ctrl))
     leaf.clicks = clicks
   else if kind == int(Ask.released)
     let x = next_far(t)
     let y = next_far(t) - offset
     let ctrl = next_yes(t)
+    let button = next_button(t)
     if leaf.far_held > 0
       tell(inside, Tell.passes, whole(next_whole(t)) + whole(leaf.far_held))
       leaf.far_held = 0
@@ -733,7 +735,13 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     leaf.held = -1
     let corner = corner_of(e, page)
     script.enter_page(e, page)
-    script.release_mouse(e, x - corner[0], y - corner[1], 0, leaf.clicks, script.Keys(ctrl=ctrl))
+    let fine = script.release_mouse(e, x - corner[0], y - corner[1], button, leaf.clicks, script.Keys(ctrl=ctrl))
+    if button == 2 and fine
+      # The website has no menu of its own for it.
+      let p = e.pages[page]
+      if length(p.plans) > 0
+        let one = nonion.found_at(p.documents[0], p.looks[0], p.plans[0], x - corner[0], y - corner[1] + p.documents[0].top)
+        tell(inside, Tell.menu, words(one.link) + words(one.picture) + words(slice(one.marked, 0, whole_part(one.marked, most_marked))) + whole(yes(one.types)))
   else if kind == int(Ask.turned)
     let x = next_far(t)
     let y = next_far(t) - offset
@@ -775,6 +783,10 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
   script.enter_page(e, 0)
   hear_scripts(inside, leaf, e)
   leaf.more = true
+
+# 0 for the left button, 1 for the middle one and 2 for the right one.
+fn next_button(t: Talk) -> int
+  return clamp(next_whole(t), 0, 2)
 
 # Who marks words and goes over the edge with the mouse gets to see what comes there. The window says where the mouse is again after that.
 fn scroll_with_marks(inside: Inside, e: script.Engine, page: int)

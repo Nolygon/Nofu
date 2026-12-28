@@ -77,6 +77,8 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 `set_zoom(page, 1.25)` shows a page larger or smaller, from 0.25 to 5, and `step_zoom(page, 1)` or `-1` goes to the next step. The page is laid out again, as in other browsers, and the words at the top of the window stay there. Ctrl with the wheel does the same without the program, unless the website wants the wheel for itself. `page.zoom` always says how large the page is.
 
+After a click with the right mouse button, `page.menu` says what was there: `link`, `picture`, `marked` with the marked text, and `types` for a field to type in, with `x` and `y` in the window. It stays empty when the website shows a menu of its own. The program draws the menu and then sets `page.menu` to none. For the items there are `copy_marked`, `cut_marked`, `paste`, `mark_all` and `save_file(web, page, address)`. The example in `main.na` uses all of them except `cut_marked`.
+
 People can mark words on a page with the mouse, with two clicks for a word and three for a paragraph, and with Ctrl+A. Ctrl+C copies them.
 
 `freeze_page(page)` puts the page as one HTML file into `page.frozen` a little later: as scripts have made it by then, with its style sheets and without its scripts. Such a file opens in any browser, so it helps to find out what is drawn wrong. The example writes one with `--freeze page.html address`.

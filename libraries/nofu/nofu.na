@@ -27,6 +27,8 @@ record Web
   problem=""
   engine=""
   downloads:[Download]
+  # Files that somebody wants to keep and that didn't say their name yet.
+  saves:[Saving]
   own_downloads=false
   # The rest is for Nofu itself.
   window=0
@@ -78,6 +80,8 @@ record Web
 #                    when the page goes to another address
 #   number           for `close_page` and `page_with`
 #   process          the number that the system gives the process of this page, or 0 while it has none of its own
+#   menu             what was under the right mouse button, when the website has no menu of its own for it. Show one at `x` and `y`
+#                    of the window, and set it to none
 record Page
   address=""
   title=""
@@ -96,6 +100,7 @@ record Page
   hits=0
   hit=0
   zoom=1.0
+  menu:Menu
   number=0
   process=0
   # The rest is for Nofu itself.
@@ -109,12 +114,18 @@ record Page
   view:View
   own:Own
 
+# What was under the right mouse button: the address of a link and of a picture, or "", the text that is marked, and whether it's a field
+# that somebody can type in. `copy_marked`, `cut_marked`, `paste`, `mark_all` and `save_file` do the rest.
+record Menu link="" picture="" marked="" types=false x=0.0 y=0.0
+
 # Every font file of the system, by its name without the ending, in small letters and without signs, and those that are open.
 record Fonts
   files:{text: text}
   loaded:{text: noice.Shapes}
   # How far their letters reach, by the file.
   sizes:{text: nonion.Face}
+
+record Saving load=0 page=0
 
 # What became of a download.
 enum Loads going paused done failed
@@ -324,6 +335,23 @@ fn set_zoom(page: Page, zoom: number)
 # The next step up with 1 and down with -1, as in other browsers: 0.9, 1.0, 1.1, 1.25 and so on.
 fn step_zoom(page: Page, by: int)
   page.zoom = zoom_after(page.zoom, by)
+
+# What a program's menu does with a page, for what is marked and for the field that has the keys.
+fn copy_marked(page: Page)
+  press_for_menu(page, "C")
+
+fn cut_marked(page: Page)
+  press_for_menu(page, "X")
+
+fn paste(page: Page)
+  press_for_menu(page, "V")
+
+fn mark_all(page: Page)
+  press_for_menu(page, "A")
+
+# Downloads a file, such as the picture or the link of `page.menu`, as if the page had offered it.
+fn save_file(web: Web, page: Page, address: text)
+  save_from(web, page, address)
 
 fn stop(page: Page)
   if page.own

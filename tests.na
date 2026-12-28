@@ -137,6 +137,28 @@ fn test_zoom()
   expect(page.title == "Two")
   expect(page.zoom == 2.0)
 
+fn test_right_button()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("right", window, ui, ["one.html", plain + "<title>One</title><a href='two.html'>two</a><input value=abc><div oncontextmenu='event.preventDefault()'>own</div>"])
+  let page = web.pages[0]
+  let place = [60.0, 100.0, 140.0]
+  let links = [at("right", "two.html"), "", ""]
+  for i in 0..3
+    turn(window, ui, web, noice.Input(x=20.0, y=place[i], right_click=true, right_down=true))
+    turn(window, ui, web, noice.Input(x=20.0, y=place[i]))
+    turn(window, ui, web, noice.Input(x=20.0, y=place[i]))
+    if i == 2
+      # The page has a menu of its own there.
+      expect(page.menu == none)
+    else if page.menu
+      expect(page.menu.link == links[i])
+      expect(page.menu.types == (i == 1))
+      expect(page.menu.x == 20.0 and page.menu.y == place[i])
+    else
+      expect(false)
+    page.menu = none
+
 fn test_typing()
   let window = noice.Window()
   let ui = noice.Ui()

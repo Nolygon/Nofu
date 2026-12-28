@@ -39,6 +39,8 @@ const most_events = 200
 
 # The largest message from one page to another.
 const most_letter = 67108864
+# Of marked text, for a menu.
+const most_marked = 100000
 
 fn count_frames(own: Own) -> int
   let out = 0
@@ -203,6 +205,10 @@ fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
       push(page.wants, copy(one))
       own.news = true
   child.wants = []
+  if its.menu
+    own.menu = take its.menu
+    its.menu = none
+    own.news = true
   if its.said != ""
     warn(own, its.said, -1.0, -1.0)
     its.said = ""
@@ -397,7 +403,12 @@ fn pass_event(own: Own, number: int, key: int)
       its.held = false
       # The click counts for the frame, and not for the page around it as well.
       own.wished = 0
-      note_wish(its)
+      let t = Talk(what=event.rest)
+      next_yes(t)
+      if next_whole(t) == 2
+        its.asks_menu = true
+      else
+        note_wish(its)
     if event.kind == int(Ask.turned)
       let t = Talk(what=event.rest)
       next_far(t)
