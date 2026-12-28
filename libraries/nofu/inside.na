@@ -215,7 +215,11 @@ record Inside
   said=""
 
 fn tell(inside: Inside, kind: Tell, what: text)
-  push(inside.out, whole(int(kind)) + whole(inside.at) + what)
+  let all = what
+  if not contains([Tell.dots, Tell.small, Tell.film, Tell.base, Tell.base_part, Tell.stores, Tell.loads, Tell.sends, Tell.line_says, Tell.frozen, Tell.passes], kind)
+    # The window takes only whole letters, and scripts can also make halves of some. What these others have in them can be any bytes.
+    all = whole_ones(what)
+  push(inside.out, whole(int(kind)) + whole(inside.at) + all)
 
 # Does what these messages ask for, lets scripts go on, and gives back what there is to say. `time_to_rest` says when to call it again
 # without a message.
@@ -1279,7 +1283,7 @@ fn report_wish(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
         script.enter_page(e, 0)
         if not script.may_load(e, "form", wish.address, false)
           return
-      tell(inside, Tell.sends, words(wish.address) + words(wish.type) + words(wish.body))
+      tell(inside, Tell.sends, words(whole_ones(wish.address)) + words(wish.type) + words(wish.body))
     nonion.Errand.open
       tell(inside, Tell.opens, words(wish.address) + words(wish.window))
 

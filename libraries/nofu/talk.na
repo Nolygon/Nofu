@@ -228,6 +228,22 @@ fn pair_words(all: {text: text}) -> text
     out += words(without_zeros(name)) + words(without_zeros(value))
   return out
 
+# The same with the usual sign in place of each half of a letter. It has as many bytes.
+fn whole_ones(what: text) -> text
+  let first = from_bytes([237])
+  if not contains(what, first)
+    return what
+  let sign = from_bytes([239, 191, 189])
+  let parts = split(what, first)
+  let out = [parts[0]]
+  for i in 1..length(parts)
+    let part = parts[i]
+    if length(part) >= 2 and part[0] >= 160 and part[0] < 192
+      push(out, sign, slice(part, 2, length(part)))
+    else
+      push(out, first, part)
+  return join(out, "")
+
 # Whether this is right UTF-8 without zeros.
 fn are_letters(what: text) -> bool
   let i = 0

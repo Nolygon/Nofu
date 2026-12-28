@@ -35,6 +35,9 @@ record Fresh key=0 address="" answer:Answer
 const most_frames = 12
 const most_deep = 8
 const most_far = 1000
+# How long the name of a frame can be, and those of all frames of a page together. Advertisements put whole pages into it.
+const most_frame_name = 4194304
+const most_frame_names = 33554432
 const most_ups = 10000
 const most_events = 200
 
@@ -71,9 +74,10 @@ fn note_frame(own: Own, stop: Stop, t: Talk)
   frame.still = next_yes(t)
   frame.alone = next_yes(t)
   frame.is_sandboxed = next_yes(t)
-  frame.sandbox = next_letters(t)
-  frame.name = next_letters(t)
-  frame.base = next_letters(t)
+  # Without its words, a sandbox lets nothing through.
+  frame.sandbox = clean_letters(next_words(t))
+  frame.name = clean_letters(next_words(t))
+  frame.base = clean_letters(next_words(t))
   let there = next_yes(t)
   let address = next_letters(t)
   let source = next_letters(t)
@@ -83,9 +87,18 @@ fn note_frame(own: Own, stop: Stop, t: Talk)
   for one in next_list(t)
     size += length(one)
     push(policies, clean_letters(one))
-  if t.bad or size > most_policies or key <= 0 or frame.depth < 0 or frame.depth > 1000 or contains(own.frames, key) or length(own.frames) >= most_far or length(frame.sandbox) + length(frame.name) + length(frame.base) > most_address
+  if t.bad or size > most_policies or key <= 0 or frame.depth < 0 or frame.depth > 1000 or contains(own.frames, key)
     t.bad = true
     return
+  if length(own.frames) >= most_far or length(frame.sandbox) + length(frame.base) > most_address
+    # The page goes on without this frame.
+    say_to(own, Ask.framed, whole(frame.which) + whole(key))
+    return
+  let names = length(frame.name)
+  for _key, one in own.frames
+    names += length(one.name)
+  if length(frame.name) > most_frame_name or names > most_frame_names
+    frame.name = ""
   own.frames[key] = frame
   if not there
     # Or the page around it could choose where the scripts of another website come from.

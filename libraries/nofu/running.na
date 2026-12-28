@@ -313,7 +313,7 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
     script.Wants.load
       push(pane.loads, number)
       let headers = list_words(want.headers)
-      tell(inside, Tell.loads, whole(number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects) + whole(yes(want.in_pieces)))
+      tell(inside, Tell.loads, whole(number) + words(want.words) + words(want.method) + words(whole_ones(want.address)) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects) + whole(yes(want.in_pieces)))
     script.Wants.stop
       forget_number(pane.loads, number)
       tell(inside, Tell.unloads, whole(number))
@@ -331,7 +331,7 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
         for i in 0..length(want.headers) // 2
           if lower(want.headers[i * 2]) == "content-type"
             type = want.headers[i * 2 + 1]
-        tell(inside, Tell.sends, words(want.address) + words(type) + words(want.body))
+        tell(inside, Tell.sends, words(whole_ones(want.address)) + words(type) + words(want.body))
       else
         tell(inside, Tell.goes, words(want.address) + whole(0))
     script.Wants.open

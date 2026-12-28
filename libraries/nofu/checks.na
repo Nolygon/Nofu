@@ -1174,3 +1174,26 @@ fn test_packed_bytes_come_back()
     if count > 0
       expect(length(unpacked(all, count - 1)) == 0)
     expect(length(unpacked(all, count + 1)) == 0)
+
+# Advertisements put whole pages into the name of a frame. What is too long or isn't made of whole letters costs at most the frame.
+fn test_names_of_frames()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let half = from_bytes([97, 237, 160, 128, 98])
+  let long = join(filled(30000, "0123456789"), "")
+  let names = [long, half, join(filled(15, long), ""), "last"]
+  for i, name in names
+    let what = frame_words(i + 1, true, "allow-scripts", "", "<p>")
+    let before = words("allow-scripts") + words("")
+    let at = find(what, before)
+    expect(at > 0)
+    hears(web, window, slice(what, 0, at) + words("allow-scripts") + words(name) + slice(what, at + length(before), length(what)))
+  hears(web, window, frame_words(9, true, long, "", "<p>"))
+  let own = web.pages[0].own
+  expect(own)
+  if own
+    expect(length(own.frames) == 4 and not contains(own.frames, 9))
+    if length(own.frames) == 4
+      expect(own.frames[1].name == long and own.frames[2].name == "" and own.frames[3].name == "" and own.frames[4].name == "last")
+  expect(whole_ones(half) == from_bytes([97, 239, 191, 189, 98]))
+  expect(whole_ones(from_bytes([237, 149, 156, 237])) == from_bytes([237, 149, 156, 237]))
