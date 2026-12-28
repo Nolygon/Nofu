@@ -2,9 +2,12 @@
 # of the page each time the process gives memory back. The sizes are close and not exact: lists have some room at their end, and what
 # dictionaries add isn't in them.
 
+use apart
 use canvases
+use films
 use inside
 use nonion
+use own
 use script
 use talk
 use webfonts
@@ -114,3 +117,43 @@ fn weigh_plan(scale: Scale, plan: nonion.Plan)
   lay(scale, "bits and marks", length(plan.bits) + length(plan.marks) + length(plan.inks), 32)
   lay(scale, "drawings", length(plan.drawings), 128)
   lay(scale, "targets", length(plan.targets) + length(plan.frames), 56)
+
+# The same for the side with the window: what it keeps for one page, with how much memory the system counts for the processes. Pictures lie on
+# the graphics card, which is in the memory of this process where a computer has none.
+fn weigh_window(page: Page, own: Own)
+  let scale = Scale()
+  for which, shot in own.pictures
+    let painting = shot.painting
+    if painting
+      lay(scale, "pictures", painting.w * painting.h, 4)
+      lay(scale, "pictures kept twice", length(painting.dots), 1)
+  for name, one in own.letters
+    lay(scale, "fonts", length(one.source), 1)
+    lay(scale, "letters", length(one.starts) + length(one.widths) + length(one.places), 8)
+    lay(scale, "letters", length(one.wides) + length(one.rows), 80)
+  lay(scale, "cut fonts", own.cut_size, 1)
+  let shown = own.shown
+  if shown
+    lay(scale, "drawings", length(shown.drawings), 250)
+    for one in shown.texts
+      lay(scale, "drawn words", 1, length(one) + 16)
+  for one in own.sends
+    lay(scale, "messages", length(one), 1)
+  for name, store in own.stores
+    lay(scale, "stores", store.size, 1)
+  let films = 0
+  for show in own.films
+    for one in show.pieces
+      lay(scale, "sound of films", length(one.data), 1)
+    let link = show.link
+    if link
+      films += memory_of(link)
+  let out: [text] = []
+  for name, size in scale.parts
+    if size >= 262144
+      push(out, f"{name} {in_mb(size)} ({scale.counts[name]})")
+  let side = 0
+  let link = own.link
+  if link
+    side = memory_of(link)
+  push(page.said, f"log: window weight in MB: this process {in_mb(own_memory())}, process of the page {in_mb(side)}, {length(own.films)} films {in_mb(films)}, {length(own.frames)} frames. " + join(out, ", "))

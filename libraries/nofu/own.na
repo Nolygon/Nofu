@@ -27,6 +27,7 @@ use safe
 use talk
 use trips
 use webfonts
+use weighing
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`. A page can have several of these in a row, and `step` counts them.
@@ -267,6 +268,10 @@ const most_seen = 209715200
 const most_unseen = 83886080
 const weighs_after = 8000000
 
+# From how many bytes on a message to a page or from it counts for giving memory back, and how many have to come before it's worth the time.
+const small_message = 32768
+const worth_tidying = 2097152
+
 # How long a page may think before the program says so, in millionths of a second.
 const most_thinking = 5000000
 
@@ -371,6 +376,22 @@ fn say_to(own: Own, kind: Ask, what: text)
   own.told += 1
   push(own.sends, whole(int(kind)) + what)
 
+# Something large came or went, so that there is probably memory now that nobody uses.
+fn churn(web: Web, size: int)
+  web.churned = min(web.churned + size, 1073741824)
+  web.churned_at = clock()
+
+# Gives that back to the system. The first time takes a few hundredths of a second, so it waits until nothing large comes any more, but not
+# forever.
+fn tidy_window(web: Web)
+  if web.churned < worth_tidying
+    return
+  if clock() - web.churned_at < 2000000 and clock() - web.tidied_at < 20000000
+    return
+  free_unused()
+  web.churned = 0
+  web.tidied_at = clock()
+
 fn hear_own(web: Web, window: noice.Window)
   web.heard = []
   web.soon = 0
@@ -387,6 +408,7 @@ fn hear_own(web: Web, window: noice.Window)
     if own
       own.room = most_frames - count_frames(own)
       hear_side(web, window, page, own)
+  tidy_window(web)
 
 # The same for one page, and for the frames in it.
 fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
@@ -409,9 +431,12 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
       say_to(own, Ask.again, out)
   if not own.seen and length(own.pictures) > 0 and clock() - own.hidden_at > keeps_hidden
     let_pictures_go(own)
+    churn(web, worth_tidying)
   if own.link and clock() - own.weighed_at > weighs_after
     own.weighed_at = clock()
     lose_weight(own)
+    if environment("NOFU_WEIGH") != ""
+      weigh_window(page, own)
   page.placed = false
   exchange(web, window, page, own)
   if not hear_question(web, page, own)
@@ -475,6 +500,8 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
         # Without a process there is nobody who would ever read them.
         return
       for one in sends
+        if length(one) >= small_message
+          churn(web, length(one))
         send_to(link, one)
       push_out(link)
       if length(link.left) - link.left_at > most_behind
@@ -486,6 +513,8 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
         lose(page, own, stopped_working)
         return
     for one in answers
+      if length(one) >= small_message
+        churn(web, length(one))
       if not hear_page(web, window, fonts, page, own, one)
         push(page.said, "error: Nofu ended the page's process, because a message from it makes no sense: " + message_name(one))
         lose(page, own, stopped_working)
@@ -1772,6 +1801,7 @@ fn say(ui: noice.Ui, own: Own, place: [number], w: number, offset: number)
 
 # Ends the other side of a page that is closed, and all that is on its way.
 fn close_own(web: Web, page: Page)
+  churn(web, worth_tidying)
   let own = page.own
   if not own
     return

@@ -581,14 +581,25 @@ fn end_code(link: Link) -> text
 # it shares with others.
 fn memory_of(link: Link) -> int
   if platform() == "windows"
-    let out = bytes(72)
-    put_int32(out, 0, 72)
-    if link.process == 0 or w_memory(link.process, out, 72) == 0
+    if link.process == 0
       return 0
-    return whole_in(out, 56)
+    return memory_at(link.process, "")
   if link.number == 0
     return 0
-  let about = read_file(f"/proc/{link.number}/status") else ""
+  return memory_at(0, f"{link.number}")
+
+# The same for this process. -1 is what Windows calls it.
+fn own_memory() -> int
+  return memory_at(-1, "self")
+
+fn memory_at(process: int, name: text) -> int
+  if platform() == "windows"
+    let out = bytes(72)
+    put_int32(out, 0, 72)
+    if w_memory(process, out, 72) == 0
+      return 0
+    return whole_in(out, 56)
+  let about = read_file(f"/proc/{name}/status") else ""
   for line in lines(about)
     if starts_with(line, "VmRSS:")
       let count = int(trim(replace(slice(line, 6, length(line)), "kB", ""))) else 0

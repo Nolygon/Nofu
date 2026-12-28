@@ -47,6 +47,10 @@ record Web
   # Whether pages of Nonion get a process of their own.
   apart=false
   signal=0
+  # How many bytes came from pages since this process gave memory back that it doesn't use, when that was, and when the last of them came.
+  churned=0
+  churned_at=0
+  tidied_at=0
   # Whether there are lines of `fetch` that give the signal when something comes.
   listens=false
   # Where the sound of films comes out, once there is some, and how many thousandths of a second the next picture of one waits.
