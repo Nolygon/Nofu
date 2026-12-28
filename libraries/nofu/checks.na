@@ -217,12 +217,15 @@ fn test_loads_of_scripts()
     expect(hears(web, window, load_words(5, "fetch", method, "https://one.example/a", [], false, "follow")) == no_load(5))
   expect(length(own.trips) == 0)
   # A yes counts for its own address and what it names.
-  push(own.grants, Grant(address=two, methods=["DELETE"], headers=["x-token"]))
+  push(own.grants, Grant(address=two, methods=["DELETE"], headers=["x-token"], until=clock() + 60000000))
   expect(hears(web, window, load_words(6, "fetch", "DELETE", two, ["X-Token", "1"], true, "follow")) == no_load(6))
   expect(hears(web, window, load_words(6, "fetch", "PUT", two, [], false, "follow")) == no_load(6))
   expect(hears(web, window, load_words(6, "fetch", "DELETE", two + "b", [], false, "follow")) == no_load(6))
   expect(hears(web, window, load_words(6, "fetch", "DELETE", two, ["X-Token", "1"], false, "follow")) == "" and length(own.trips) == 1)
   end_trips(web, own, false)
+  # And only for a while.
+  own.grants[0].until = clock() - 1
+  expect(hears(web, window, load_words(6, "fetch", "DELETE", two, ["X-Token", "1"], false, "follow")) == no_load(6))
   # Kinds and ways that there aren't.
   expect(hears(web, window, load_words(7, "secret", "GET", two, [], false, "follow")) == "refused")
   expect(hears(from_web(window, "https://one.example/"), window, load_words(7, "fetch", "GET", two, [], false, "any")) == "refused")

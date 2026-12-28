@@ -214,6 +214,9 @@ const most_kept = 6
 const most_said = 500
 const most_questions = 1000
 
+# How many bytes may wait for a page that doesn't read them.
+const most_behind = 536870912
+
 # What one message may hold: letters to measure, and things to draw. And how many kinds of letters a process may use.
 const most_measured = 33554432
 const most_drawings = 500000
@@ -420,6 +423,10 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
       for one in sends
         send_to(link, one)
       push_out(link)
+      if length(link.left) - link.left_at > most_behind
+        # It doesn't read any more, and what waits for it would fill the memory of the program.
+        lose(page, own, stopped_working)
+        return
       answers = answers_of(link)
       if link.broken
         lose(page, own, stopped_working)

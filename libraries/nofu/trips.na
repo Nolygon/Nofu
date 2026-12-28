@@ -407,6 +407,9 @@ fn note_grant(own: Own, trip: Trip, load: fetch.Load)
   for word in words_between(header_of(load, "access-control-allow-headers"))
     push(grant.headers, lower(word))
   grant.cookies = header_of(load, "access-control-allow-credentials") == "true" and trim(header_of(load, "access-control-allow-origin")) != "*"
+  # It counts for as long as the website says, 5 seconds when it says nothing, and two hours at most, as in other browsers.
+  let age = int(trim(header_of(load, "access-control-max-age"))) else 5
+  grant.until = clock() + clamp(age, 5, 7200) * 1000000
   push(own.grants, grant)
 
 # Cookies.

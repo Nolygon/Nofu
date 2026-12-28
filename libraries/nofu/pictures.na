@@ -29,7 +29,7 @@ const most_ways = 1000
 record Shot painting:noice.Painting number=0
 
 # One that is on its way, by its own number and the one that `fetch` has for it. `home` is the website that wants it.
-record Way which=0 id=0 since=0 font=false home=""
+record Way which=0 id=0 since=0 font=false home="" whose=""
 
 # The number that both sides have for the picture at an address.
 fn picture_number(inside: Inside, address: text, shape: bool) -> int
@@ -301,9 +301,14 @@ fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
       return
     let from = stop_of_page(own, number)
     if from and is_web(address) and length(own.ways) < most_ways
-      let id = begin_part(web, from, address, accepts)
+      let asks = fetch.Request(opens=false, accepts=accepts)
+      if font and is_other(whose(from), address)
+        # Another website has to allow it before a page draws with its font.
+        asks.names_origin = true
+        asks.cookies = "none"
+      let id = begin_part_with(web, from, address, asks)
       if id > 0
-        push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address)))
+        push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address), whose=whose(from)))
         continue
     let data = ""
     if from and is_file_address(address)
@@ -339,6 +344,8 @@ fn take_ways(web: Web, own: Own)
       if load.problem == "" and load.status < 400 and may_have(way.font, first_of(load.body, 4096))
         data = packed(load.body, length(load.body))
         foreign = load.crossed or fetch.origin_of(load.address) != way.home
+        if way.font and foreign and is_web(way.whose) and not lets_read(load, way.whose, false)
+          data = ""
     say_to(own, Ask.picture, whole(way.which) + words(data) + whole(yes(foreign)))
     fetch.stop(net, way.id)
     remove(own.ways, i)

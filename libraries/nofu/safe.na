@@ -77,7 +77,7 @@ fn site_of(address: text, near: bool) -> text
 # engine keeps to the same rules, but a stranger may have it by now.
 
 # A yes from another website: what may be sent to this address, with "*" for everything.
-record Grant address="" methods:[text] headers:[text] cookies=false
+record Grant address="" methods:[text] headers:[text] cookies=false until=0
 
 # The origin that a page has for others. Files have none.
 fn origin_of_page(address: text) -> text
@@ -140,7 +140,7 @@ fn clean_headers(headers: [text]) -> [text]
 
 fn is_granted(grants: [Grant], address: text, method: text, headers: [text], cookies: bool) -> bool
   for grant in grants
-    if grant.address != before_sign(address) or cookies and not grant.cookies
+    if grant.until < clock() or grant.address != before_sign(address) or cookies and not grant.cookies
       continue
     let all = contains(grant.headers, "*") and not cookies
     let good = contains(["GET", "HEAD", "POST"], method) or contains(grant.methods, method) or contains(grant.methods, "*") and not cookies

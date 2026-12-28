@@ -291,6 +291,10 @@ fn look_at_rights(process: int)
     let files = list_folder(f"/proc/{process}/fd") else []
     check(length(files) == 5, "it has no other files open")
   else if platform() == "windows"
+    let desk = f"nofu-{w_own()}"
+    let there = w_desktop(name_of(desk), 0, 0, 1)
+    check(there != 0, "it is on a desktop that nobody sees")
+    w_leave(there)
     let handle = w_open(1024, 0, process)
     let token = bytes(8)
     let got = w_open_token(handle, 14, token)
@@ -299,10 +303,6 @@ fn look_at_rights(process: int)
     let level = bytes(64)
     let known = w_about(get_int32(token, 0), 25, level, 64, bytes(4)) != 0
     check(known and get_int32(level, 24) == 0 or environment("NOFU_IN_WINE") != "", f"Windows doesn't trust it with anything ({get_int32(level, 24)})")
-    let desk = f"nofu-{w_own()}"
-    let there = w_desktop(name_of(desk), 0, 0, 1)
-    check(there != 0, "it is on a desktop that nobody sees")
-    w_leave(there)
     let reads = true
     read_file("build/apart/one.html") else problem
       reads = false
