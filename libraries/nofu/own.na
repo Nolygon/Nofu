@@ -4,6 +4,7 @@
 # nothing that it says is trusted here.
 use blocks
 use hiding
+use hops
 use choosing
 use bases
 use canvases
@@ -92,6 +93,11 @@ record Own
   focus=true
   # The icon that is on its way, and the address of the one that is there.
   icon:Way
+  # What was led to another website and waits for a word of the page, see hops.na.
+  hops:{int: bool}
+  # The website whose page has the whole screen, and the one of a frame that asked for it.
+  full_from=""
+  asks_full=""
   icon_address=""
   # What `fetch` still has to end.
   ended:[int]
@@ -427,6 +433,7 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   if window.was_reset
     # The graphics card forgot them.
     drop_pictures(own, -1)
+  ask_hops(web, own)
   take_loads(web, window, page, own)
   take_ways(web, own)
   take_trips(web, own)
@@ -504,6 +511,7 @@ fn lose(page: Page, own: Own, why: text)
   own.letters_sent = 0
   own.sends = []
   # Their numbers mean nothing to the next process.
+  own.hops = {}
   while length(own.ways) > 0
     push(own.ended, pop(own.ways).id)
   while length(own.trips) > 0
@@ -941,7 +949,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       if t.bad or length(sheets.ids) >= most_sheets
         break
       if is_web(address)
-        let asks = fetch.Request(opens=false, accepts="text/css,*/*;q=0.1", names_origin=leave > 0)
+        let asks = fetch.Request(opens=false, accepts="text/css,*/*;q=0.1", redirects="ask", names_origin=leave > 0)
         if leave == 1 and is_other(whose(stop), address)
           asks.cookies = "none"
         id = begin_part_with(web, own, stop, address, k_sheet, asks)
@@ -1085,6 +1093,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     if t.bad or number < 1 or length(accepts) > 10000
       return false
     ask_for_files(page, own, number, accepts, several)
+  else if kind == int(Tell.hop)
+    hear_hop(web, own, t)
   else if kind == int(Tell.names)
     return answer_names(web, own, stop, which, t)
   else if kind == int(Tell.full)
@@ -1596,9 +1606,9 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
     own.over = on_page or own.held
   own.down = offset
   if on_page and window.dropped != ""
-    let file = window.dropped
+    # Pages can't take files that are dropped yet, so none of them hears of it. When they can, only the names may go there first, and the
+    # files once the page wants them.
     window.dropped = ""
-    drop_on(own, x, y - on_dots(own, offset), file)
   let down = ui.down
   if own.button == 1
     down = ui.middle_down

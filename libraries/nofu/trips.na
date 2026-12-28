@@ -69,7 +69,7 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
   trip.cookies = next_yes(t)
   let redirects = next_words(t)
   trip.in_pieces = next_yes(t)
-  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame", "film", "events"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame", "film", "events"], trip.kind) or not contains(["follow", "same", "error", "manual"], redirects)
     t.bad = true
     return
   if trip.in_pieces and (now or not contains(["fetch", "events"], trip.kind))
@@ -142,6 +142,9 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
     # Another website would have to be asked first.
     if redirects == "follow"
       asks.redirects = "same"
+  if asks.redirects == "follow" and not now
+    # A page that stands still until this is there can't be asked. It says "same" from the start when it has a policy.
+    asks.redirects = "ask"
   trip.id = begin_part_with(web, own, stop, address, kind_of_trip(trip.kind), asks)
   if trip.id == 0
     lost(own, trip.page, trip.number)

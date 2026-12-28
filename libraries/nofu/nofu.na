@@ -107,6 +107,7 @@ record Page
   wants:[text]
   closes=false
   full=false
+  full_from=""
   picture:bytes
   pictures=0
   said:[text]
@@ -140,8 +141,8 @@ enum Safety unknown encrypted open distrusted
 record Menu link="" picture="" marked="" types=false x=0.0 y=0.0
 
 # What a page takes when it asks for files: `accepts` as websites write it, such as "image/*,.pdf" or "" for all, see `accepts`. With
-# `several`, it can be more than one.
-record Picks accepts="" several=false number=0
+# `several`, it can be more than one. `from` is the website that asks, such as "https://one.example", which can be the one of a frame, or "".
+record Picks accepts="" several=false number=0 from=""
 
 # Every font file of the system, by its name without the ending, in small letters and without signs, and those that are open.
 record Fonts

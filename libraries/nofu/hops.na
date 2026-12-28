@@ -1,0 +1,124 @@
+# When a website leads what a page asked for on to another website, the page has to allow that place too, because of its
+# `Content-Security-Policy`. The address alone can tell a stranger something, so nothing is asked there before the page says yes.
+use blocks
+use fetch
+use frames
+use inside
+use internet
+use own
+use safe
+use script
+use talk
+use trips
+
+# What waits for an answer, by the number that `fetch` has for it.
+enum Hops picture sheet load icon
+
+# The side with the window.
+
+fn ask_hops(web: Web, own: Own)
+  let net = web.internet
+  if not net
+    return
+  for way in own.ways
+    let kind = k_image
+    if way.font
+      kind = k_font
+    ask_hop(web, own, net, way.id, way.page, kind, Hops.picture, way.which)
+  for sheets in own.sheets
+    for id in sheets.ids
+      if id > 0
+        ask_hop(web, own, net, id, sheets.number, k_sheet, Hops.sheet, sheets.ticket)
+  for trip in own.trips
+    ask_hop(web, own, net, trip.id, trip.page, kind_of_trip(trip.kind), Hops.load, trip.number)
+  if own.icon
+    ask_hop(web, own, net, own.icon.id, own.icon.which, k_image, Hops.icon, 0)
+
+fn ask_hop(web: Web, own: Own, net: fetch.Web, id: int, page: int, kind: int, what: Hops, number: int)
+  let load = fetch.look(net, id)
+  if not load
+    return
+  if load.leads_to == "" or contains(own.hops, id)
+    return
+  let to = copy(load.leads_to)
+  let stop = stop_of_page(own, page)
+  let blocks = web.blocks
+  if not stop
+    fetch.end_with(net, id, "the page is gone")
+    return
+  if blocks and is_blocked(blocks, to, stop.address, stop.home, kind)
+    own.refused += 1
+    fetch.end_with(net, id, "a list is against where it leads")
+    return
+  own.hops[id] = true
+  say_to(own, Ask.hop, whole(id) + whole(page) + whole(int(what)) + whole(number) + words(clean_letters(to)))
+
+# The page's answer. It can only be about something that this page waits for.
+fn hear_hop(web: Web, own: Own, t: Talk)
+  let id = next_whole(t)
+  let good = next_yes(t)
+  if t.bad or not contains(own.hops, id)
+    return
+  remove(own.hops, id)
+  let net = web.internet
+  if not net
+    return
+  if good
+    fetch.lead_on(net, id)
+  else
+    fetch.end_with(net, id, "the page doesn't allow where it leads")
+
+# The side with the page.
+
+fn answer_hop(inside: Inside, t: Talk)
+  let id = next_whole(t)
+  let which = next_whole(t)
+  let what = next_whole(t)
+  let number = next_whole(t)
+  let address = next_words(t)
+  if t.bad
+    return
+  tell(inside, Tell.hop, whole(id) + whole(yes(allows_hop(inside, which, what, number, address))))
+
+fn allows_hop(inside: Inside, which: int, what: int, number: int, address: text) -> bool
+  let serial = 0
+  let kind = "picture"
+  if what == int(Hops.picture)
+    if not contains(inside.askers, number)
+      return false
+    which = inside.askers[number].leaf
+    serial = inside.askers[number].pane
+    if contains(inside.font_at, number)
+      kind = "font"
+  else if what == int(Hops.sheet)
+    if not contains(inside.asked_files, number)
+      return false
+    serial = inside.asked_files[number].pane
+    kind = "sheet"
+  else if what == int(Hops.load)
+    serial = number // numbers_of_pane
+    kind = "load"
+  if not contains(inside.leaves, which)
+    return false
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return false
+  settle_panes(inside, leaf, e)
+  let page = -1
+  if kind == "load" and contains(leaf.frame_loads, number)
+    page = leaf.frame_loads[number].page
+    kind = "frame"
+  else
+    page = pane_with(leaf, serial)
+  if page < 0 or not script.has_page(e, page)
+    return false
+  script.enter_page(e, page)
+  let out = false
+  if kind == "load"
+    out = script.may_lead(e, number % numbers_of_pane, address)
+  else
+    out = script.may_load(e, kind, address, true)
+  script.enter_page(e, 0)
+  leaf.more = true
+  return out

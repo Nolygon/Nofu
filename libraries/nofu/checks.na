@@ -2,6 +2,7 @@
 use bases
 use blocks
 use hiding
+use hops
 use apart
 use drawing
 use far
@@ -189,7 +190,7 @@ fn test_nothing_from_home()
         if load.done
           expect(contains(load.problem, "network at home"))
       take_ways(web, own)
-    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1) + words(""))
+    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1))
 
 fn load_words(number: int, kind: text, method: text, address: text, headers: [text], cookies: bool, redirects: text) -> text
   return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects) + whole(0)
@@ -892,6 +893,8 @@ fn test_files_and_whole_screen()
   note_wish(own)
   hears(web, window, asks)
   expect(page.picks and own.picks == 7)
+  if page.picks
+    expect(page.picks.from == "https://one.example")
   let picks = page.picks
   if picks
     expect(takes_file(picks, "C:\\a\\B.PDF") and takes_file(picks, "/a/b.jpg") and not takes_file(picks, "/a/b.txt"))
@@ -912,7 +915,7 @@ fn test_files_and_whole_screen()
   expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.went_full)) + whole(0))
   note_wish(own)
   hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
-  expect(page.full)
+  expect(page.full and page.full_from == "https://one.example")
   tell_full(own, true)
   expect(own.sends[length(own.sends) - 1] == whole(int(Ask.went_full)) + whole(1))
   leave_full(page)
@@ -996,3 +999,46 @@ fn test_rules_that_hide()
   expect(contains(hiding_sheet(b, "about:srcdoc", "one.example", names, true), ".own"))
   b.spared["one.example"] = true
   expect(hiding_sheet(b, "https://one.example/", "one.example", names, true) == "")
+
+# What went wrong with a load, or "waits" for one that a website wants to lead on.
+fn state_of_load(web: Web, id: int) -> text
+  let net = web.internet
+  if net
+    let load = fetch.look(net, id)
+    if load
+      if load.done
+        return copy(load.problem)
+      if load.leads_to != ""
+        return "waits"
+  return ""
+
+fn led_load(web: Web, to: text) -> int
+  if not web.internet
+    web.internet = fetch.new_web("", "en")
+  let net = web.internet
+  if not net
+    return 0
+  let id = fetch.begin(net, fetch.Request(address="https://two.example/", redirects="ask"))
+  let load = fetch.look(net, id)
+  if load
+    load.leads_to = to
+  return id
+
+# A page can only say something about what waits for its word, and only when it asked for that itself.
+fn test_hops_of_others()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  expect(own)
+  if not own
+    return
+  let id = led_load(web, "https://three.example/")
+  hears(web, window, whole(int(Tell.hop)) + whole(1) + whole(id) + whole(0))
+  hears(web, window, whole(int(Tell.hop)) + whole(1) + whole(999) + whole(1))
+  expect(state_of_load(web, id) == "waits")
+  let number = own.stops[own.at].number
+  push(own.ways, Way(which=5, page=number, id=id, since=clock()))
+  ask_hops(web, own)
+  expect(own.sends[length(own.sends) - 1] == whole(int(Ask.hop)) + whole(id) + whole(number) + whole(int(Hops.picture)) + whole(5) + words("https://three.example/"))
+  hears(web, window, whole(int(Tell.hop)) + whole(1) + whole(id) + whole(0))
+  expect(contains(state_of_load(web, id), "doesn't allow"))

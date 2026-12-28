@@ -45,15 +45,16 @@ fn lock_page() -> bool
   if platform() == "linux-arm"
     return lock_on_linux(calls_on_arm(), 3221225655)
   if platform() == "windows"
-    leave_clipboard()
+    if not leave_clipboard()
+      return false
     # The order counts: with the token that it has after that, it couldn't change anything about itself.
     let trusts = distrust_itself()
     return t_give_back() != 0 and trusts
   return false
 
 # The job keeps the process from reading the clipboard and from writing to it, but Windows would still let it empty it. The right to that is
-# in the handle that the process has for its window station, so it gets one without. It has no right to open the station again.
-fn leave_clipboard()
+# in the handle that the process has for its window station, so it gets one without. It has no right to open the station again. False when that didn't work.
+fn leave_clipboard() -> bool
   let old = t_station()
   # To see the names of desktops and its attributes, or else nothing at all.
   for rights in [3, 2, 0]
@@ -61,8 +62,9 @@ fn leave_clipboard()
     if t_again(-1, old, -1, out, rights, 0, 0) != 0
       if t_set_station(whole_in(out, 0)) != 0
         t_close_station(old)
-        return
+        return true
       t_close_station(whole_in(out, 0))
+  return false
 
 # Where the system already allows less than this, that stays.
 fn lower_limit(what: int, most: int) -> bool

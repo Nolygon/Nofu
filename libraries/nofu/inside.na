@@ -14,6 +14,7 @@ use webfonts
 use talk
 use frames
 use hiding
+use hops
 
 # How wide the bar for scrolling is, with a little room.
 const bar_wide = 10.0
@@ -249,17 +250,13 @@ fn hear_one(inside: Inside, message: text)
     let which = next_whole(t)
     let data = with_zeros(next_words(t))
     let foreign = next_yes(t)
-    let moved = next_words(t)
-    if moved != "" and not may_come(inside, which, moved)
-      data = ""
+    if contains(inside.askers, which)
+      remove(inside.askers, which)
     take_picture(inside, which, data, foreign)
   else if kind == int(Ask.icon)
     read_icon(inside, with_zeros(next_words(t)))
   else if kind == int(Ask.picked)
     take_picked(inside, t)
-  else if kind == int(Ask.dropped)
-    # Nonion has no function for these yet.
-    return
   else if kind == int(Ask.leave_full) or kind == int(Ask.frame_full) or kind == int(Ask.went_full)
     take_full(inside, kind, t)
   else if kind == int(Ask.finish)
@@ -288,6 +285,8 @@ fn hear_one(inside: Inside, message: text)
     take_letters(inside, t)
   else if kind == int(Ask.hiding)
     inside.hides = next_yes(t)
+  else if kind == int(Ask.hop)
+    answer_hop(inside, t)
   else if kind == int(Ask.hides)
     take_hides(inside, t)
   else if kind == int(Ask.forget)
@@ -622,27 +621,6 @@ fn ask_files(inside: Inside, pane: Pane, p: script.Page, names: [text])
     if contains(p.leave_sheets, name)
       leave = 1 + yes(p.leave_sheets[name])
     push(inside.parts, Part(kind=Parts.sheet, page=pane.page, name=copy(name), address=nonion.resolve(base, name), leave=leave))
-
-# Whether the page that asked for a picture or a font lets it come from the address that a website led to.
-fn may_come(inside: Inside, which: int, address: text) -> bool
-  if not contains(inside.askers, which)
-    return true
-  let asker = remove(inside.askers, which)
-  if not contains(inside.leaves, asker.leaf)
-    return true
-  let leaf = inside.leaves[asker.leaf]
-  let e = leaf.engine
-  let page = pane_with(leaf, asker.pane)
-  if not e or page < 0 or not script.has_page(e, page)
-    return true
-  let kind = "picture"
-  if contains(inside.font_at, which)
-    kind = "font"
-  script.enter_page(e, page)
-  let out = script.may_load(e, kind, address, true)
-  script.enter_page(e, 0)
-  leaf.more = true
-  return out
 
 # Asks the window for what the pages of this engine need, as far as their websites let them load it.
 fn ask_parts(inside: Inside, leaf: Leaf)

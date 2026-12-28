@@ -227,6 +227,7 @@ fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
     its.full_news = false
     if its.full
       own.lets_full = clock()
+      own.asks_full = copy(its.full_from)
     say_to(own, Ask.frame_full, whole(key) + whole(yes(its.full)))
   if its.menu
     own.menu = take its.menu
