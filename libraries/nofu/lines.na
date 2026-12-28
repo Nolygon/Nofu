@@ -1,5 +1,6 @@
 # Lines that stay open between a page and a server, for `WebSocket`. The connection is in `fetch`, on the side with the window, which decides
 # where a page may connect to, says itself where the page is from, and adds the cookies.
+use blocks
 use apart
 use fetch
 use internet
@@ -49,7 +50,7 @@ fn begin_line(web: Web, window: noice.Window, own: Own, stop: Stop, t: Talk)
     return
   line.address = real_address("http" + slice(address, 2, length(address)))
   if is_web(line.address) and is_current(own, stop.number) and length(own.lines) < most_open_lines
-    line.id = begin_part_with(web, stop, line.address, fetch.Request(is_line=true, protocols=protocols))
+    line.id = begin_part_with(web, own, stop, line.address, k_line, fetch.Request(is_line=true, protocols=protocols))
   if line.id == 0
     line_over(own, stop.number, line.number, 1006, "", false, true)
     return

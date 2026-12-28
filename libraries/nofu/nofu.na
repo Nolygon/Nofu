@@ -8,6 +8,7 @@ use fetch
 use noice
 use nonion
 use apart
+use blocks
 use filmwork
 use films
 use internet
@@ -55,6 +56,7 @@ record Web
   gone:[int]
   # What websites keep on this computer, by their address, and how large pages were the last time.
   stores:{text: Store}
+  blocks:Blocks
   keeper:fetch.Keeper
   last_base_user=0
   zone=""
@@ -66,6 +68,7 @@ record Web
 #   address, title   what is there now
 #   loading          whether more of it is still on its way
 #   can_go_back, can_go_forward
+#   safety           whether anybody on the way could have read or changed the page, see `Safety`
 #   problem          why the last address didn't open, or ""
 #   busy             whether it doesn't answer for more than 5 seconds, mostly because of its scripts. What it drew last still shows. It may
 #                    come back, and `reload` or another address give it a new process
@@ -91,6 +94,7 @@ record Page
   can_go_back=false
   can_go_forward=false
   problem=""
+  safety=Safety.unknown
   busy=false
   frozen=""
   wants:[text]
@@ -115,6 +119,13 @@ record Page
   got_keys=false
   view:View
   own:Own
+
+# What is known about the way that a page came.
+#   unknown      it didn't come from the internet, or nothing came
+#   encrypted    over https, from the website that the address says. Its scripts, styles, pictures and frames came like that too
+#   open         without encryption, so anybody on the way could have read or changed it
+#   distrusted   nothing came, because the certificate doesn't prove that this is the right website. `problem` says why
+enum Safety unknown encrypted open distrusted
 
 # What was under the right mouse button: the address of a link and of a picture, or "", the text that is marked, and whether it's a field
 # that somebody can type in. `copy_marked`, `cut_marked`, `paste`, `mark_all` and `save_file` do the rest.
@@ -469,6 +480,48 @@ fn close_web(web: Web)
   web.internet = none
   web.pages = []
   web.engine = ""
+
+# From now on, no page asks for what a list is against, such as ads and trackers. `list` is the text of a list for ad blockers, such as
+# EasyList, or of a `hosts` file, and several calls add up. Gives back how many of its rules count. Those that only hide a part of a page,
+# or that change requests, don't. An address that the person opens is never blocked.
+fn block(web: Web, list: text) -> int
+  if not web.blocks
+    web.blocks = new_blocks()
+  if web.blocks
+    return add_rules(web.blocks, list)
+  return 0
+
+# Forgets all of these lists. What `spare` said stays.
+fn block_nothing(web: Web)
+  let blocks = web.blocks
+  if blocks
+    let fresh = new_blocks()
+    fresh.spared = copy(blocks.spared)
+    web.blocks = fresh
+
+# Whether pages of the website at `address` get everything, also what the lists are against. It counts for what they ask for from then on.
+fn spare(web: Web, address: text, all: bool)
+  if not web.blocks
+    web.blocks = new_blocks()
+  let blocks = web.blocks
+  if not blocks
+    return
+  let owner = fetch.owner_of(address)
+  if all and owner != ""
+    blocks.spared[owner] = true
+  else if contains(blocks.spared, owner)
+    remove(blocks.spared, owner)
+
+# How often the lists of `block` kept something from this page and the frames in it.
+fn refused_on(page: Page) -> int
+  let own = page.own
+  if not own
+    return 0
+  let out = own.refused
+  for key, frame in own.frames
+    for child in frame.pages
+      out += refused_on(child)
+  return out
 
 # The address that somebody means who typed this into an address bar, such as https://example.com for "example.com". It is "" for
 # words, which the program can look up with a search engine.

@@ -1,0 +1,425 @@
+# Lists of what pages may not ask for, such as ads and trackers. They are written like the lists of ad blockers, or like a `hosts` file.
+
+use fetch
+
+# What a request is for, one bit each. The words are those of the lists.
+const k_script = 1
+const k_image = 2
+const k_sheet = 4
+const k_font = 8
+const k_media = 16
+const k_frame = 32
+const k_ask = 64
+const k_line = 128
+const k_ping = 256
+const k_other = 512
+const k_all = 1023
+
+# How a rule counts: whether it lets something through, whether its words begin at a website's name, at the start of the address or at any
+# place, whether they have to reach the end, and whether it's only for requests to another website or to the same one.
+const r_allows = 1
+const r_host = 2
+const r_start = 4
+const r_end = 8
+const r_other = 16
+const r_same = 32
+
+# The words of a rule are in `source` of the list. `next` is the next one with the same word, and `places` the websites that it is for,
+# or 0 for all.
+record Rule from:int32 to:int32 kinds:int32 how:int32 next:int32=-1 places:int32
+
+# `yes` has the websites with the rule, and `no` those without it.
+record Places yes:[text] no:[text]
+
+# `hosts` has the first rule of those that are only about a website, by its name, `words` of those with a word that has to be in the address,
+# and `rest` of all others. `spared` are the websites on which nothing is blocked.
+record Blocks source="" rules:[Rule] places:[Places] hosts:{text: int} words:{text: int} rest=-1 spared:{text: bool}
+
+# How much of an address is looked at.
+const most_looked = 4096
+
+fn new_blocks() -> Blocks
+  let b = Blocks()
+  push(b.places, Places())
+  return b
+
+# Reads one list. Gives back how many rules of it count: those that hide parts of a page don't, and neither do those that change requests.
+fn add_rules(b: Blocks, list: text) -> int
+  let before = length(b.rules)
+  let shift = length(b.source)
+  b.source += lower(list) + "\n"
+  let at = shift
+  let size = length(b.source)
+  while at < size
+    let end = at
+    while b.source[end] != 10
+      end += 1
+    let next = end + 1
+    while at < end and b.source[at] <= 32
+      at += 1
+    while end > at and b.source[end - 1] <= 32
+      end -= 1
+    if end > at
+      read_rule(b, at, end)
+    at = next
+  return length(b.rules) - before
+
+fn read_rule(b: Blocks, start: int, stop: int)
+  let from = start
+  let to = stop
+  let first = b.source[from]
+  # Notes, and names of lists.
+  if first == 33 or first == 91
+    return
+  let i = from
+  while i < to
+    let c = b.source[i]
+    if c == 35
+      # `##` and its like hide something. In a `hosts` file, a note begins there.
+      if i == from or b.source[i - 1] <= 32
+        to = i
+        while to > from and b.source[to - 1] <= 32
+          to -= 1
+        break
+      if i + 1 < to and contains([35, 64, 63, 36, 37], int(b.source[i + 1]))
+        return
+    i += 1
+  if to <= from
+    return
+  let rule = Rule(kinds=k_all)
+  if is_at(b.source, from, to, "0.0.0.0 ") or is_at(b.source, from, to, "127.0.0.1 ") or is_at(b.source, from, to, "0.0.0.0\t") or is_at(b.source, from, to, "127.0.0.1\t")
+    while b.source[from] > 32
+      from += 1
+    while from < to and b.source[from] <= 32
+      from += 1
+    let name = slice(b.source, from, to)
+    if contains(name, " ") or not contains(name, ".") or name == "0.0.0.0"
+      return
+    rule.from = from
+    rule.to = to
+    rule.how = r_host
+    link_host(b, rule, name)
+    return
+  if is_at(b.source, from, to, "@@")
+    rule.how = r_allows
+    from += 2
+  # What stands behind the last `$` says when the rule counts.
+  let sign = to - 1
+  while sign > from and b.source[sign] != 36
+    sign -= 1
+  if sign >= from and to > from and b.source[sign] == 36 and sign + 1 < to and b.source[sign + 1] != 47
+    if not read_options(b, rule, slice(b.source, sign + 1, to))
+      return
+    to = sign
+  if to - from > 1 and b.source[from] == 47 and b.source[to - 1] == 47
+    # A regular expression.
+    return
+  if is_at(b.source, from, to, "||")
+    rule.how += r_host
+    from += 2
+  else if is_at(b.source, from, to, "|")
+    rule.how += r_start
+    from += 1
+  if to > from and b.source[to - 1] == 124
+    rule.how += r_end
+    to -= 1
+  while from < to and b.source[from] == 42 and bit_and(rule.how, r_host + r_start) == 0
+    from += 1
+  while from < to and b.source[to - 1] == 42 and bit_and(rule.how, r_end) == 0
+    to -= 1
+  if to <= from and rule.places == 0
+    # It would be about everything.
+    return
+  rule.from = from
+  rule.to = to
+  if bit_and(rule.how, r_host) != 0
+    let end = from
+    while end < to and is_name_letter(int(b.source[end]))
+      end += 1
+    if end > from and (end + 1 == to and b.source[end] == 94 or end == to and bit_and(rule.how, r_end) != 0)
+      rule.to = end
+      rule.how = bit_and(rule.how, k_all - r_end)
+      link_host(b, rule, slice(b.source, from, end))
+      return
+  link_word(b, rule)
+
+fn link_host(b: Blocks, take rule: Rule, name: text)
+  if contains(b.hosts, name)
+    rule.next = b.hosts[name]
+  b.hosts[name] = length(b.rules)
+  push(b.rules, rule)
+
+# Most rules have a word that is whole in each address that they are about, so only few rules need a look for each address.
+fn link_word(b: Blocks, take rule: Rule)
+  let best = ""
+  let i = int(rule.from)
+  let to = int(rule.to)
+  while i < to
+    if not is_word_letter(int(b.source[i]))
+      i += 1
+      continue
+    let end = i
+    while end < to and is_word_letter(int(b.source[end]))
+      end += 1
+    let good = end - i > 2
+    if i == int(rule.from)
+      good = good and bit_and(rule.how, r_host + r_start) != 0
+    else
+      good = good and b.source[i - 1] != 42
+    if end == to
+      good = good and bit_and(rule.how, r_end) != 0
+    else
+      good = good and b.source[end] != 42
+    if good and end - i > length(best)
+      let word = slice(b.source, i, end)
+      if not contains(["http", "https", "www", "com"], word)
+        best = word
+    i = end
+  if best == ""
+    rule.next = b.rest
+    b.rest = length(b.rules)
+  else
+    if contains(b.words, best)
+      rule.next = b.words[best]
+    b.words[best] = length(b.rules)
+  push(b.rules, rule)
+
+# False when the rule has a condition that isn't known here, because it would count too often without it.
+fn read_options(b: Blocks, rule: Rule, words_of: text) -> bool
+  let yes_kinds = 0
+  let no_kinds = 0
+  # Kinds that never come here, such as new windows.
+  let others = false
+  for whole_one in split(words_of, ",")
+    let one = trim(whole_one)
+    let not_so = starts_with(one, "~")
+    if not_so
+      one = slice(one, 1, length(one))
+    let kind = kind_named(one)
+    if kind > 0
+      if not_so
+        no_kinds = bit_or(no_kinds, kind)
+      else
+        yes_kinds = bit_or(yes_kinds, kind)
+    else if one == "third-party" or one == "3p"
+      if not_so
+        rule.how = bit_or(rule.how, r_same)
+      else
+        rule.how = bit_or(rule.how, r_other)
+    else if one == "first-party" or one == "1p"
+      if not_so
+        rule.how = bit_or(rule.how, r_other)
+      else
+        rule.how = bit_or(rule.how, r_same)
+    else if starts_with(one, "domain=") or starts_with(one, "from=")
+      let places = Places()
+      for place in split(slice(one, find(one, "=") + 1, length(one)), "|")
+        if contains(place, "*") or contains(place, "/")
+          return false
+        if starts_with(place, "~")
+          push(places.no, slice(place, 1, length(place)))
+        else if place != ""
+          push(places.yes, place)
+      rule.places = length(b.places)
+      push(b.places, places)
+    else if contains(["popup", "document", "doc", "webrtc", "popunder"], one)
+      others = others or not not_so
+    else if not contains(["important", "match-case", "all", ""], one)
+      return false
+  if yes_kinds > 0
+    rule.kinds = yes_kinds
+  else if others
+    return false
+  else
+    rule.kinds = k_all - no_kinds
+  return true
+
+fn kind_named(word: text) -> int
+  if word == "script"
+    return k_script
+  if word == "image"
+    return k_image
+  if word == "stylesheet" or word == "css"
+    return k_sheet
+  if word == "font"
+    return k_font
+  if word == "media"
+    return k_media
+  if word == "subdocument" or word == "frame"
+    return k_frame
+  if word == "xmlhttprequest" or word == "xhr"
+    return k_ask
+  if word == "websocket"
+    return k_line
+  if word == "ping" or word == "beacon"
+    return k_ping
+  if word == "other" or word == "object"
+    return k_other
+  return 0
+
+fn is_at(what: text, from: int, to: int, start: text) -> bool
+  if to - from < length(start)
+    return false
+  for i in 0..length(start)
+    if what[from + i] != start[i]
+      return false
+  return true
+
+fn is_word_letter(c: int) -> bool
+  return c >= 97 and c <= 122 or c >= 48 and c <= 57 or c == 37
+
+fn is_name_letter(c: int) -> bool
+  return is_word_letter(c) and c != 37 or c == 45 or c == 46 or c == 95 or c >= 128
+
+# What `^` stands for: everything but letters, digits and `_-.%`.
+fn parts_words(c: int) -> bool
+  return not (is_word_letter(c) or c == 95 or c == 45 or c == 46 or c >= 128)
+
+# Whether a page at `from` may not ask for `address`. `home` is the website in the address bar.
+fn is_blocked(b: Blocks, address: text, from: text, home: text, kind: int) -> bool
+  if length(b.rules) == 0 or contains(b.spared, home)
+    return false
+  let what = lower(slice(address, 0, min(length(address), most_looked)))
+  let begin = find(what, "://") + 3
+  if begin < 3
+    return false
+  let end = begin
+  while end < length(what) and not contains([47, 63, 35], int(what[end]))
+    if what[end] == 64
+      begin = end + 1
+    end += 1
+  let port = begin
+  while port < end and what[port] != 58
+    port += 1
+  let host = slice(what, begin, port)
+  let page = lower(host_of_page(from))
+  let other = page == "" or fetch.owner_of(address) != fetch.owner_of(from)
+  let bad = false
+  # A rule that lets something through wins, so all of them have to be asked.
+  let name = host
+  while name != ""
+    if contains(b.hosts, name)
+      let at = b.hosts[name]
+      while at >= 0
+        let rule = b.rules[at]
+        if counts_for(b, rule, kind, other, page)
+          if bit_and(rule.how, r_allows) != 0
+            return false
+          bad = true
+        at = int(rule.next)
+    let dot = find(name, ".")
+    if dot < 0
+      break
+    name = slice(name, dot + 1, length(name))
+  let i = 0
+  let seen: [text] = []
+  while i <= length(what)
+    let at = -1
+    if i == length(what)
+      at = b.rest
+      i += 1
+    else if not is_word_letter(int(what[i]))
+      i += 1
+      continue
+    else
+      let last = i
+      while last < length(what) and is_word_letter(int(what[last]))
+        last += 1
+      if last - i > 2
+        let word = slice(what, i, last)
+        if contains(b.words, word) and not contains(seen, word)
+          push(seen, word)
+          at = b.words[word]
+      i = last
+    while at >= 0
+      let rule = b.rules[at]
+      let allows = bit_and(rule.how, r_allows) != 0
+      if (allows or not bad) and counts_for(b, rule, kind, other, page) and fits(b, rule, what, begin, port)
+        if allows
+          return false
+        bad = true
+      at = int(rule.next)
+  return bad
+
+fn host_of_page(address: text) -> text
+  let begin = find(address, "://") + 3
+  if begin < 3
+    return ""
+  let end = begin
+  while end < length(address) and not contains([47, 63, 35, 58], int(address[end]))
+    end += 1
+  return slice(address, begin, end)
+
+fn counts_for(b: Blocks, rule: Rule, kind: int, other: bool, page: text) -> bool
+  if bit_and(int(rule.kinds), kind) == 0
+    return false
+  if other and bit_and(int(rule.how), r_same) != 0 or not other and bit_and(int(rule.how), r_other) != 0
+    return false
+  if rule.places == 0
+    return true
+  let places = b.places[int(rule.places)]
+  # The longest name that fits says it.
+  let best = 0
+  let good = length(places.yes) == 0
+  for one in places.yes
+    if length(one) > best and is_in(page, one)
+      best = length(one)
+      good = true
+  for one in places.no
+    if length(one) > best and is_in(page, one)
+      best = length(one)
+      good = false
+  return good
+
+# Whether a host is this website or belongs to it.
+fn is_in(host: text, name: text) -> bool
+  return host == name or length(host) > length(name) and host[length(host) - length(name) - 1] == 46 and ends_with(host, name)
+
+fn fits(b: Blocks, rule: Rule, what: text, begin: int, end: int) -> bool
+  let how = int(rule.how)
+  let from = int(rule.from)
+  let to = int(rule.to)
+  if bit_and(how, r_start) != 0
+    return fits_at(b.source, from, to, what, 0, how)
+  if bit_and(how, r_host) != 0
+    let i = begin
+    while i < end
+      if fits_at(b.source, from, to, what, i, how)
+        return true
+      while i < end and what[i] != 46
+        i += 1
+      i += 1
+    return false
+  if from == to
+    return true
+  let first = b.source[from]
+  for i in 0..length(what)
+    if (what[i] == first or first == 94) and fits_at(b.source, from, to, what, i, how)
+      return true
+  return false
+
+fn fits_at(source: text, from: int, to: int, what: text, start: int, how: int) -> bool
+  let p = from
+  let i = start
+  # Where to go on after the last `*` when the rest doesn't fit.
+  let star = -1
+  let again = 0
+  while true
+    if p == to and (bit_and(how, r_end) == 0 or i >= length(what))
+      return true
+    if p < to and source[p] == 42
+      star = p + 1
+      again = i
+      p += 1
+      continue
+    if p < to and i < length(what) and (source[p] == what[i] or source[p] == 94 and parts_words(int(what[i])))
+      p += 1
+      i += 1
+      continue
+    if p + 1 == to and i == length(what) and source[p] == 94
+      return true
+    if star < 0 or again >= length(what)
+      return false
+    again += 1
+    p = star
+    i = again

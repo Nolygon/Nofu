@@ -1,4 +1,5 @@
 # What scripts ask for, on the side with the window: loads, cookies, and what websites keep on this computer. `safe.na` has the rules.
+use blocks
 use asking
 use bases
 use fetch
@@ -39,6 +40,18 @@ const most_of_tab = 52428800
 
 fn lost(own: Own, page: int, number: int)
   answer_script(own, number, whole(page) + whole(number) + whole(0))
+
+# What a trip is for, in the words of blocks.na.
+fn kind_of_trip(kind: text) -> int
+  if kind == "script" or kind == "module"
+    return k_script
+  if kind == "frame"
+    return k_frame
+  if kind == "film"
+    return k_media
+  if kind == "nothing"
+    return k_ping
+  return k_ask
 
 # Begins what a script asks for, or says that it can't be had. `now` says that the script stands still until then.
 fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
@@ -129,7 +142,7 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
     # Another website would have to be asked first.
     if redirects == "follow"
       asks.redirects = "same"
-  trip.id = begin_part_with(web, stop, address, asks)
+  trip.id = begin_part_with(web, own, stop, address, kind_of_trip(trip.kind), asks)
   if trip.id == 0
     lost(own, trip.page, trip.number)
     if trip.kind == "frame"

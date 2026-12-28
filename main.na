@@ -4,9 +4,11 @@
 #   nofu.exe --webview2 [address]
 #   nofu.exe --said --freeze page.html address
 #   nofu.exe --said [address]
+#   nofu.exe --block list.txt [address]
 #
 # Our own engine draws the pages, and with `--webview2` the one of Microsoft Edge. `--said` prints what scripts write to the console.
 # `--freeze page.html` before the address writes the page into one file after some seconds, with its style sheets, and ends.
+# `--block list.txt` before the address keeps from pages what a list for ad blockers is against.
 use noice
 use nofu
 
@@ -35,10 +37,19 @@ fn main()
     copies = words[1]
     remove(words, 0)
     remove(words, 0)
+  let list = ""
+  if length(words) > 1 and words[0] == "--block"
+    list = read_file(words[1]) else problem
+      print(problem.message)
+      return
+    remove(words, 0)
+    remove(words, 0)
   if length(words) > 0
     start = words[0]
   let begun = clock()
   let web = nofu.open_web_with(window, folder, engine)
+  if list != ""
+    nofu.block(web, list)
   let page = nofu.open_page(web, start)
   let typed = page.address
   let shown = page.address
@@ -139,6 +150,8 @@ fn main()
       said = "This page is busy"
     if said == "" and page.loading
       said = "Loading"
+    if said == "" and page.safety == nofu.Safety.open
+      said = "This page came without encryption"
     noice.words(ui, said, ui.front)
 
     # A dialog is drawn where it comes, so it comes after the page.

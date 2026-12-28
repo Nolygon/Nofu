@@ -1,5 +1,6 @@
 # The pictures of pages. The window gets their files and the page's process reads them, because a picture from a stranger can be made to
 # break whoever reads it. Then the window gets the dots, which are nothing but colors.
+use blocks
 use canvas
 use fetch
 use noice
@@ -303,7 +304,10 @@ fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
         # Another website has to allow it before a page draws with its font.
         asks.names_origin = true
         asks.cookies = "none"
-      let id = begin_part_with(web, from, address, asks)
+      let kind = k_image
+      if font
+        kind = k_font
+      let id = begin_part_with(web, own, from, address, kind, asks)
       if id > 0
         push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address), whose=whose(from)))
         continue
@@ -473,7 +477,7 @@ fn begin_icon(web: Web, page: Page, own: Own, stop: Stop, said: text)
     page.picture = bytes(0)
     page.pictures += 1
   if is_web(address)
-    let id = begin_part(web, stop, address, "image/*,*/*;q=0.5")
+    let id = begin_part(web, own, stop, address, k_image, "image/*,*/*;q=0.5")
     if id > 0
       own.icon = Way(which=stop.number, id=id, since=clock())
   else if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")

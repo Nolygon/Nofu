@@ -1,5 +1,6 @@
 # Pages, style sheets and forms through the internet. `fetch` does that, a folder of Nonion, and this decides what is asked for and what
 # becomes of the answers. It all happens on the side with the window, because the process of a page can't reach the internet.
+use blocks
 use fetch
 use far
 use lines
@@ -90,10 +91,15 @@ fn begin_page(web: Web, own: Own, address: text) -> int
 
 # A part of a page, such as a style sheet. A page that came safely gets nothing that somebody on the way could have changed.
 # One from the internet gets nothing from the network at home, such as the pages of the router.
-fn begin_part(web: Web, from: Stop, address: text, accepts: text) -> int
-  return begin_part_with(web, from, address, fetch.Request(opens=false, accepts=accepts))
+# `kind` says what it's for, as in blocks.na.
+fn begin_part(web: Web, own: Own, from: Stop, address: text, kind: int, accepts: text) -> int
+  return begin_part_with(web, own, from, address, kind, fetch.Request(opens=false, accepts=accepts))
 
-fn begin_part_with(web: Web, from: Stop, address: text, take asks: fetch.Request) -> int
+fn begin_part_with(web: Web, own: Own, from: Stop, address: text, kind: int, take asks: fetch.Request) -> int
+  let blocks = web.blocks
+  if blocks and is_blocked(blocks, address, from.address, from.home, kind)
+    own.refused += 1
+    return 0
   let secure = from.secure or starts_with(lower(from.address), "https:")
   if secure and not starts_with(lower(address), "https:")
     return 0
@@ -206,7 +212,7 @@ fn page_from(load: fetch.Load) -> Answer
 
 fn source_from(load: fetch.Load) -> Answer
   if load.problem != ""
-    return Answer(problem=as_sentence(load.problem), near=load.near)
+    return Answer(problem=as_sentence(load.problem), near=load.near, distrusts=load.distrusts)
   let type = lower(trim(split(load.type + ";", ";")[0]))
   if starts_with(type, "image/")
     # It comes once more as a part of this page.

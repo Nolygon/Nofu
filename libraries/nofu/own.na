@@ -2,6 +2,7 @@
 # says, hands on the mouse and the keys, and keeps where the person was for going back. The page itself is in inside.na, most of the
 # time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
 # nothing that it says is trusted here.
+use blocks
 use bases
 use canvases
 use noice
@@ -29,7 +30,7 @@ use webfonts
 # `back` is how far it was scrolled before it had to load again, or 0. `from` and `public` are those of `Own` at the time, so that nobody
 # goes on for the person later what a website began. `alone` is for a page in a frame that counts as no website, and `bare` for one that
 # gets no cookies, because the address bar has another website. With `secure`, a page around it came over https.
-record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false alone=false bare=false secure=false policies:[text]
+record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false alone=false bare=false secure=false policies:[text] home="" distrusts=false
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
@@ -193,6 +194,8 @@ record Own
   alone=false
   # Whose website the address bar has, whether the page around is without cookies already, and whether one around came over https.
   top_owner=""
+  # How often a list of `block` kept something from the page.
+  refused=0
   around_bare=false
   bare=false
   secure=false
@@ -321,7 +324,17 @@ fn arrive(page: Page, own: Own)
   let stop = own.stops[own.at]
   page.address = copy(stop.address)
   page.problem = copy(stop.problem)
+  page.safety = safety_of(stop)
   page.title = copy(stop.title)
+
+fn safety_of(stop: Stop) -> Safety
+  if stop.distrusts
+    return Safety.distrusted
+  if stop.problem != "" or not is_web(stop.address)
+    return Safety.unknown
+  if starts_with(lower(stop.address), "https:")
+    return Safety.encrypted
+  return Safety.open
 
 fn say_to(own: Own, kind: Ask, what: text)
   if own.told == own.done
@@ -519,6 +532,7 @@ fn lose(page: Page, own: Own, why: text)
   if own.at >= 0 and why != ""
     own.stops[own.at].problem = why
     page.problem = why
+    page.safety = Safety.unknown
 
 # Says so when the page takes too long, and when it is back.
 fn watch(page: Page, own: Own)
@@ -531,7 +545,7 @@ fn watch(page: Page, own: Own)
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public, alone=now.alone, bare=now.bare, secure=now.secure, policies=copy(now.policies))
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public, alone=now.alone, bare=now.bare, secure=now.secure, policies=copy(now.policies), home=copy(now.home), distrusts=now.distrusts)
   leave_later(own)
   push(own.stops, next)
   own.at += 1
@@ -646,6 +660,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     else
       say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
+  own.refused = 0
   own.questions = 0
   page.menu = none
   own.menu = none
@@ -664,6 +679,8 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     stop.alone = own.alone
     stop.bare = own.bare
     stop.policies = copy(answer.policies)
+    stop.home = home_of(own, address)
+    stop.distrusts = answer.distrusts
     stop.secure = own.secure
     aims = stop.offset < 0.0
     if stop.offset > 0.0
@@ -674,7 +691,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
       say_to(own, Ask.drop, whole(before))
   else
     leave_later(own)
-    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public, alone=own.alone, bare=own.bare, secure=own.secure, policies=copy(answer.policies)))
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public, alone=own.alone, bare=own.bare, secure=own.secure, policies=copy(answer.policies), home=home_of(own, address), distrusts=answer.distrusts))
     own.at = length(own.stops) - 1
     leave_oldest(own)
     say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + list_words(answer.policies) + about_pages_around(own, address) + about_browser(web, own, address))
@@ -706,6 +723,12 @@ fn about_browser(web: Web, own: Own, address: text) -> text
   for i in 0..length(chance)
     numbers += whole(get_byte(chance, i))
   return numbers + words(web.zone) + words(fetch.agent()) + list_words(speaks) + words(from) + whole(own.at) + own.cookies + store_words(web, own, true) + store_words(web, own, false)
+
+# The website in the address bar.
+fn home_of(own: Own, address: text) -> text
+  if own.depth > 0
+    return copy(own.top_owner)
+  return fetch.owner_of(address)
 
 # Only the newest pages stay on the other side. The others load again when somebody goes back to them.
 fn keep_few(own: Own)
@@ -747,7 +770,7 @@ fn forget_stop(own: Own, gone: int)
 
 # `near` says that it came from the network at home.
 # `policies` is what the website says in `Content-Security-Policy`, and `alone` that the page may not count as a page of its website.
-record Answer source="" problem="" near=false policies:[text] alone=false
+record Answer source="" problem="" near=false policies:[text] alone=false distrusts=false
 
 fn answer_from(address: text) -> Answer
   let source = got(address) else problem
@@ -888,7 +911,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         let asks = fetch.Request(opens=false, accepts="text/css,*/*;q=0.1", names_origin=leave > 0)
         if leave == 1 and is_other(whose(stop), address)
           asks.cookies = "none"
-        id = begin_part_with(web, stop, address, asks)
+        id = begin_part_with(web, own, stop, address, k_sheet, asks)
       else if may_open(stop.address, address) and ends_with(lower(local_file(address)), ".css")
         what = got(address) else ""
       push(sheets.ids, id)

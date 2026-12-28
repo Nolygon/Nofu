@@ -1,5 +1,6 @@
 # What a page's process may reach once it belongs to a stranger: `noira test libraries/nofu/checks.na`. Each test plays such a process.
 use bases
+use blocks
 use apart
 use drawing
 use far
@@ -818,3 +819,72 @@ fn test_policies_of_websites()
     expect(own.bare and own.stops[own.at].bare and own.stops[own.at].alone and own.site != site_of("https://one.example/", false))
     come_in(web, window, page, own, "https://one.example/", Answer(source="<p>Page"))
     expect(not own.bare and not own.stops[own.at].alone and own.site == site_of("https://one.example/", false))
+
+# Lists of ad blockers and `hosts` files.
+fn test_rules_of_lists()
+  let b = new_blocks()
+  let count = add_rules(b, "[Adblock Plus 2.0]\n! note\n||ads.example^\n||track.example^$third-party\n/banner/*/img^\n|http://bad.example/|\nswf|\n@@||ads.example/good/$script\n||cdn.example/ads.js$script,domain=one.example|~sub.one.example\nexample.com##.ad\n||pop.example^$popup\n/re[g]ex/\n||odd.example^$csp=x\n&ad_box=$~image\n")
+  expect(count == 8)
+  let page = "https://one.example/"
+  looks_up(b, "https://ads.example/x.js", page, k_script, true)
+  looks_up(b, "https://a.ads.example/x.js", page, k_image, true)
+  looks_up(b, "https://bads.example/x.js", page, k_script, false)
+  looks_up(b, "https://ads.example.org/x.js", page, k_script, false)
+  looks_up(b, "https://ads.example/good/x.js", page, k_script, false)
+  looks_up(b, "https://ads.example/good/x.png", page, k_image, true)
+  looks_up(b, "https://track.example/x", page, k_ask, true)
+  looks_up(b, "https://track.example/x", "https://www.track.example/", k_ask, false)
+  looks_up(b, "https://two.example/banner/foo/img", page, k_image, true)
+  looks_up(b, "https://two.example/banner/foo/bar/img?x", page, k_image, true)
+  looks_up(b, "https://two.example/banner/img", page, k_image, false)
+  looks_up(b, "https://two.example/banner/foo/imgraph", page, k_image, false)
+  looks_up(b, "http://bad.example/", page, k_image, true)
+  looks_up(b, "http://bad.example/x", page, k_image, false)
+  looks_up(b, "https://two.example/annoy.swf", page, k_other, true)
+  looks_up(b, "https://two.example/swf/index", page, k_other, false)
+  looks_up(b, "https://cdn.example/ads.js", page, k_script, true)
+  looks_up(b, "https://cdn.example/ads.js", "https://www.one.example/", k_script, true)
+  looks_up(b, "https://cdn.example/ads.js", "https://sub.one.example/", k_script, false)
+  looks_up(b, "https://cdn.example/ads.js", "https://two.example/", k_script, false)
+  looks_up(b, "https://two.example/?a=1&ad_box=3", page, k_ask, true)
+  looks_up(b, "https://two.example/?a=1&ad_box=3", page, k_image, false)
+  looks_up(b, "https://user@ads.example:444/x", page, k_image, true)
+  looks_up(b, "https://two.example/?u=https://ads.example/", page, k_image, false)
+  b.spared["one.example"] = true
+  looks_up(b, "https://ads.example/x.js", page, k_script, false)
+
+# A page only counts as encrypted when it is there and came over https.
+fn test_safety_of_pages()
+  expect(safety_of(Stop(address="https://one.example/")) == Safety.encrypted)
+  expect(safety_of(Stop(address="http://one.example/")) == Safety.open)
+  expect(safety_of(Stop(address="file:///a.html")) == Safety.unknown)
+  expect(safety_of(Stop(address="https://one.example/", problem="No.")) == Safety.unknown)
+  expect(safety_of(Stop(address="https://one.example/", problem="No.", distrusts=true)) == Safety.distrusted)
+
+# What the lists are against isn't asked for, and the page hears that nothing came.
+fn test_blocked_requests()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  expect(block(web, "||ads.example^\n") == 1)
+  let own = web.pages[0].own
+  expect(own)
+  if own
+    let stop = copy(own.stops[own.at])
+    stop.home = "one.example"
+    expect(begin_part(web, own, stop, "https://ads.example/a.png", k_image, "") == 0 and refused_on(web.pages[0]) == 1)
+    spare(web, "https://www.one.example/a", true)
+    let id = begin_part(web, own, stop, "https://ads.example/a.png", k_image, "")
+    expect(id > 0)
+    end_load(web, id)
+    spare(web, "https://one.example/", false)
+    expect(begin_part(web, own, stop, "https://ads.example/a.png", k_image, "") == 0)
+
+fn looks_up(b: Blocks, address: text, page: text, kind: int, wanted: bool)
+  expect(is_blocked(b, address, page, fetch.owner_of(page), kind) == wanted)
+
+fn test_hosts_file()
+  let b = new_blocks()
+  expect(add_rules(b, "# note\r\n127.0.0.1 localhost\r\n0.0.0.0 ads.example # why\r\n0.0.0.0\ttrack.example\r\n0.0.0.0 0.0.0.0\r\n") == 2)
+  looks_up(b, "https://x.ads.example/", "https://one.example/", k_image, true)
+  looks_up(b, "https://track.example/", "https://one.example/", k_image, true)
+  looks_up(b, "https://localhost/", "https://one.example/", k_image, false)

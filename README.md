@@ -58,6 +58,10 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `close_page(web, number: int)`: closes the page with this `number`
 - `page_with(web, number: int) -> Page?`: finds it again. Noira doesn't let a program use a page that it got before `close_page`, so an app with tabs keeps their numbers
 - `close_web(web)`: closes all pages
+- `block(web, list: text) -> int`: from now on, pages don't ask for what this list is against, such as ads and trackers. `list` is the text of a list for ad blockers, such as EasyList, or of a `hosts` file. Several calls add up, and each gives back how many rules count
+- `block_nothing(web)`: forgets these lists
+- `spare(web, address: text, all: bool)`: whether pages of this website get everything, also what the lists are against
+- `refused_on(page) -> int`: how often the lists kept something from this page
 - `pause_download(download)`, `resume_download(download)` and `stop_download(download)`
 - `forget_download(web, number: int)`: takes one that has ended out of `web.downloads`. The file stays
 - `address_from(typed: text) -> text`: the address that somebody means who types `example.com`, or "" for words that need a search engine
@@ -76,6 +80,10 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, `page.busy` is true until it does. `reload` starts a new process in both cases.
 
 `find_in(page, "words")` marks all places with these words, without a difference between large and small letters or those with accents, and scrolls to the first one. `page.hits` says how many there are and `page.hit` which one is the current one. `find_next(page, 1)` goes on to the next, and `-1` back. It doesn't look into frames yet.
+
+`page.safety` is `Safety.encrypted` when the page came over https from the website that its address says, and `Safety.open` when anybody on the way could have read or changed it. It's `Safety.distrusted` when nothing shows because the certificate doesn't prove that this is the right website. `page.problem` says why, and there is no way to open such a page all the same. In all other cases it's `Safety.unknown`, for example for files.
+
+Lists of `block` count for scripts, pictures, style sheets, fonts, films, frames and what scripts ask for. Rules that hide a part of a page, change a request or use regular expressions don't count, and neither do those about new windows. When an address that is allowed leads on to one that isn't, that one loads. Nofu brings no list along.
 
 `set_zoom(page, 1.25)` shows a page larger or smaller, from 0.25 to 5, and `step_zoom(page, 1)` or `-1` goes to the next step. The page is laid out again, as in other browsers, and the words at the top of the window stay there. Ctrl with the wheel does the same without the program, unless the website wants the wheel for itself. `page.zoom` always says how large the page is.
 
