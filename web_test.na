@@ -150,7 +150,8 @@ fn main()
 fn downloads(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, from: text, folder: text)
   web.own_downloads = true
   let red = "<link rel=icon href='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BAEiJN9aiGUQ1DSgMAkPn/Afnh+ngAAAAASUVORK5CYII='>"
-  write_page(folder + "/three.html", "Three", "background:#ff0000", red + "<script>onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.body.requestFullscreen(); let a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'.repeat(5000)])); a.download = 'nofu-test.bin'; setTimeout(() => a.click(), 300)</script>")
+  # Only the head of a page can name its picture.
+  write_page(folder + "/three.html", "Three</title>" + red + "<title>", "background:#ff0000", "<script>onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.body.requestFullscreen(); let a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'.repeat(5000)])); a.download = 'nofu-test.bin'; setTimeout(() => a.click(), 300)</script>")
   nofu.go(page, from + "three.html")
   wait_for(t, window, ui, web, page, "Three")
   let until = clock() + 10000000
