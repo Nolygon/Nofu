@@ -22,9 +22,13 @@ library "advapi32.dll"
 library "user32.dll"
   fn t_desktop(name: bytes, one: int, two: int, how: int32, rights: int32, safety: bytes) -> int = "CreateDesktopW"
   fn t_close_desktop(which: int) -> int32 = "CloseDesktop"
+  fn t_station() -> int = "GetProcessWindowStation"
+  fn t_set_station(which: int) -> int32 = "SetProcessWindowStation"
+  fn t_close_station(which: int) -> int32 = "CloseWindowStation"
 
 library "kernel32.dll"
   fn t_close(which: int) -> int32 = "CloseHandle"
+  fn t_again(from: int, which: int, to: int, out: bytes, rights: int32, inherits: int32, how: int32) -> int32 = "DuplicateHandle"
   fn t_free(at: int) -> int = "LocalFree"
 
 # The calls of the Linux kernel that a page may make. `mmap` and `mprotect` come first, since those must not make memory that runs.
@@ -41,10 +45,24 @@ fn lock_page() -> bool
   if platform() == "linux-arm"
     return lock_on_linux(calls_on_arm(), 3221225655)
   if platform() == "windows"
+    leave_clipboard()
     # The order counts: with the token that it has after that, it couldn't change anything about itself.
     let trusts = distrust_itself()
     return t_give_back() != 0 and trusts
   return false
+
+# The job keeps the process from reading the clipboard and from writing to it, but Windows would still let it empty it. The right to that is
+# in the handle that the process has for its window station, so it gets one without. It has no right to open the station again.
+fn leave_clipboard()
+  let old = t_station()
+  # To see the names of desktops and its attributes, or else nothing at all.
+  for rights in [3, 2, 0]
+    let out = bytes(8)
+    if t_again(-1, old, -1, out, rights, 0, 0) != 0
+      if t_set_station(whole_in(out, 0)) != 0
+        t_close_station(old)
+        return
+      t_close_station(whole_in(out, 0))
 
 # Where the system already allows less than this, that stays.
 fn lower_limit(what: int, most: int) -> bool
