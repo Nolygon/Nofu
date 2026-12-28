@@ -93,8 +93,8 @@ record Own
   focus=true
   # The icon that is on its way, and the address of the one that is there.
   icon:Way
-  # What was led to another website and waits for a word of the page, see hops.na.
-  hops:{int: bool}
+  # What was led to another website and waits for a word of the page, and since when, see hops.na.
+  hops:{int: int}
   # The website whose page has the whole screen, and the one of a frame that asked for it.
   full_from=""
   asks_full=""

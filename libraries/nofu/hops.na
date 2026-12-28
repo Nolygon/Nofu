@@ -11,6 +11,9 @@ use script
 use talk
 use trips
 
+# How long a page may take to answer, in millionths of a second.
+const waits_for_word = 60000000
+
 # What waits for an answer, by the number that `fetch` has for it.
 enum Hops picture sheet load icon
 
@@ -38,7 +41,13 @@ fn ask_hop(web: Web, own: Own, net: fetch.Web, id: int, page: int, kind: int, wh
   let load = fetch.look(net, id)
   if not load
     return
-  if load.leads_to == "" or contains(own.hops, id)
+  if load.leads_to == ""
+    return
+  if contains(own.hops, id)
+    # A page that hangs doesn't hold the line forever.
+    if clock() - own.hops[id] > waits_for_word
+      remove(own.hops, id)
+      fetch.end_with(net, id, "the page doesn't answer")
     return
   let to = copy(load.leads_to)
   let stop = stop_of_page(own, page)
@@ -50,8 +59,21 @@ fn ask_hop(web: Web, own: Own, net: fetch.Web, id: int, page: int, kind: int, wh
     own.refused += 1
     fetch.end_with(net, id, "a list is against where it leads")
     return
-  own.hops[id] = true
-  say_to(own, Ask.hop, whole(id) + whole(page) + whole(int(what)) + whole(number) + words(clean_letters(to)))
+  own.hops[id] = clock()
+  # Only the origin: the rest of the address is between the two websites, and could have the code of a sign-in in it. A policy doesn't look
+  # at paths after a redirect anyway.
+  say_to(own, Ask.hop, whole(id) + whole(page) + whole(int(what)) + whole(number) + words(clean_letters(place_of_hop(to))))
+
+# The origin of an address, without a name and password in front of the host.
+fn place_of_hop(address: text) -> text
+  let origin = fetch.origin_of(address)
+  let from = find(origin, "://") + 3
+  let at = length(origin) - 1
+  while at >= from and origin[at] != 64
+    at -= 1
+  if at < from
+    return origin + "/"
+  return slice(origin, 0, from) + slice(origin, at + 1, length(origin)) + "/"
 
 # The page's answer. It can only be about something that this page waits for.
 fn hear_hop(web: Web, own: Own, t: Talk)
