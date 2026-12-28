@@ -1089,3 +1089,25 @@ fn test_keys_that_erase()
     say_to(own, Ask.typed, words("x") + whole(0))
     pictures_within(web, window, page, true, -1)
   expect(page.title == "axd")
+
+# What somebody reads stays in its place when something further up goes away.
+fn test_words_stay_in_place()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = open_web(window, "build/checks")
+  web.apart = false
+  try write_file("build/checks/stays.html", "<body style='margin:0'><div id=a style='height:300px'></div><div id=b></div><script>b.innerHTML='<p>x</p>'.repeat(200);onkeydown=()=>a.remove()</script>")
+  open_page(web, folder + "stays.html")
+  let page = web.pages[0]
+  pictures_within(web, window, page, true, -1)
+  let own = page.own
+  expect(own)
+  if own
+    own.stops[own.at].offset = 1000.0
+    say_to(own, Ask.scrolled, far(1000.0))
+    say_to(own, Ask.key, words("A") + whole(0) + whole(0) + whole(0) + words("a"))
+    pictures_within(web, window, page, true, -1)
+  let after = page.own
+  expect(after)
+  if after
+    expect(after.stops[after.at].offset == 700.0)

@@ -118,7 +118,7 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   names     for hiding.na: which page or frame, its address, whether it asks for the first time, and the classes and ids in it that are new
 #   hop       for hops.na: the number of something that a website wants to lead on, and whether the page allows it
 #   drops     whether something on the page takes the file that was `offered`
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part picks full names hop drops
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part picks full names hop drops shifts
 
 record Talk what="" at=0 bad=false
 

@@ -102,6 +102,10 @@ record Pane
   # The node with the words that stay at the top of the window while everything gets a new place, or 0, and which part of it is there.
   holds=0
   holds_at=0.0
+  # How far the page was scrolled when everything last got its place or the person last scrolled. When it's something else now, a script
+  # scrolled. And how often what somebody reads was kept in its place since the person scrolled.
+  known_top=0.0
+  shifts=0
   # For hiding.na: the classes and ids that the window knows, `edits` of the page at that time, and when it was.
   hides_names:{text: bool}
   hides_classes:{text: bool}
@@ -339,8 +343,13 @@ fn hear_one(inside: Inside, message: text)
     if contains(inside.leaves, inside.at)
       let e = inside.leaves[inside.at].engine
       if e
-        e.pages[0].documents[0].top = next_far(t)
-        inside.leaves[inside.at].more = true
+        let top = next_far(t)
+        e.pages[0].documents[0].top = top
+        let leaf = inside.leaves[inside.at]
+        leaf.more = true
+        if length(leaf.panes) > 0 and leaf.panes[0].known_top != top
+          leaf.panes[0].known_top = top
+          leaf.panes[0].shifts = 0
   else if kind == int(Ask.focus)
     inside.has_keys = next_yes(t)
     if contains(inside.leaves, inside.at)
@@ -513,6 +522,8 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
     return
   let begun = clock()
   let rounds = 0
+  let marks: [Landmark] = []
+  let is_marked = false
   while document.stale > 0
     if document.stale >= 3
       pane.plans = []
@@ -547,6 +558,9 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
       if asks_sizes(inside, pane, document, p.looks[0], pane.plans[0])
         return
       document.stale = 0
+      if not is_marked and pane.page == 0 and pane.is_placed and pane.holds == 0 and document.top > 0.0 and document.top == pane.known_top and pane.shifts < most_shifts and length(p.plans) > 0
+        marks = landmarks(document, p.plans[0], h)
+      is_marked = true
       nonion.lay_out(document, p.looks[0], pane.plans[0])
       p.plans = take pane.plans
       pane.plans = []
@@ -585,6 +599,14 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
       if top != document.top
         document.top = top
         tell(inside, Tell.scroll, far(top))
+  else if length(marks) > 0
+    let top = clamp(document.top + shift_of(p.plans[0], marks), 0.0, max(p.plans[0].height - h, 0.0))
+    # Places of words are whole numbers, so 1 can come from that alone.
+    if abs(top - document.top) > 1.0
+      tell(inside, Tell.shifts, far(top - document.top))
+      document.top = top
+      pane.shifts += 1
+  pane.known_top = document.top
   leaf.hurries = false
   pane.is_placed = true
   pane.settled = clock()
@@ -608,6 +630,55 @@ fn hold_place(pane: Pane, document: nonion.Document, plan: nonion.Plan)
   if at[1] > at[0]
     pane.holds = best
     pane.holds_at = (document.top - at[0]) / (at[1] - at[0])
+
+# Words that somebody can see, and how high they stand.
+record Landmark text=0 top=0.0
+
+# How many of them are remembered, since the page can take some away, and how often a page is moved for them until the person scrolls again.
+# There are pages that change with each move, and those would never rest.
+const most_landmarks = 12
+const most_shifts = 20
+
+# The first words in the window, from top to bottom. When something above them comes or goes, such as an ad, they stay where they are.
+fn landmarks(document: nonion.Document, plan: nonion.Plan, h: number) -> [Landmark]
+  let out: [Landmark] = []
+  let last = 0
+  for one in plan.targets
+    if not one.words or one.pin != 0 or one.text <= 0 or int(one.text) == last or one.top < document.top or one.top >= document.top + h
+      continue
+    last = int(one.text)
+    let at = length(out)
+    while at > 0 and out[at - 1].top > one.top
+      at -= 1
+    if at >= most_landmarks
+      continue
+    insert(out, at, Landmark(text=last, top=one.top))
+    if length(out) > most_landmarks
+      pop(out)
+  # A text can have many lines. What counts is where it begins, also when that is further up.
+  let tops = tops_of(plan, out)
+  for one in out
+    one.top = tops[one.text]
+  return out
+
+# Where each of these texts begins now, or -1 when it isn't there any more.
+fn tops_of(plan: nonion.Plan, marks: [Landmark]) -> {int: number}
+  let tops: {int: number} = {}
+  for one in marks
+    tops[one.text] = -1.0
+  for one in plan.targets
+    let text = int(one.text)
+    if one.words and one.pin == 0 and contains(tops, text) and (tops[text] < 0.0 or one.top < tops[text])
+      tops[text] = max(one.top, 0.0)
+  return tops
+
+# How far the first of them that is still there has moved.
+fn shift_of(plan: nonion.Plan, marks: [Landmark]) -> number
+  let tops = tops_of(plan, marks)
+  for one in marks
+    if tops[one.text] >= 0.0
+      return tops[one.text] - one.top
+  return 0.0
 
 # Where the words of a node begin and end from top to bottom.
 fn heights_of(plan: nonion.Plan, node: int) -> [number]

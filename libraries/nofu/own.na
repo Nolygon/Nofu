@@ -1017,6 +1017,12 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   else if kind == int(Tell.scroll)
     stop.offset = max(next_far(t), 0.0)
     own.news = true
+  else if kind == int(Tell.shifts)
+    # From where the window is now, because the person can have scrolled on in the meantime.
+    let far_on = next_far(t)
+    if stop.offset >= 0.0
+      stop.offset = max(stop.offset + far_on, 0.0)
+      own.news = true
   else if kind == int(Tell.looks)
     own.pointer = next_words(t)
     own.types = next_yes(t)
