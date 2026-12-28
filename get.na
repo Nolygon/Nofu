@@ -1,29 +1,33 @@
-# Puts Noice next to Nofu, in the version below, because everything here builds with it:
+# Puts Noice and Nonion next to Nofu, in the versions below, because everything here builds with them:
 #
 #   noira run get.na
 #
-# To use a Noice with changes of your own, name its folder in the environment variable NOICE.
-const noice = "a844a197168d7b8ece5bcae3d5638073620b05f1db9425df4d0e09321f768f1a"
+# To use a Noice or a Nonion with changes of your own, name its folder in the environment variable NOICE or NONION.
+const noice = "e075b198019ac747a2b28df93d7e661ceee60ad98ef02b3b68579a669b0ff969"
+const nonion = "faf8eb195664f506d9c3991b044c02e77f421630"
 
 fn main()
-  get() else problem
+  get("Noice", "noice", environment("NOICE"), noice) else problem
+    print_error(problem.message)
+    exit(1)
+  get("Nonion", "nonion", environment("NONION"), nonion) else problem
     print_error(problem.message)
     exit(1)
 
-fn get() or mistake
-  let from = replace(environment("NOICE"), "\\", "/")
+fn get(name: text, folder: text, own: text, version: text) or mistake
+  let from = replace(own, "\\", "/")
   if from == ""
-    from = "build/Noice"
+    from = "build/" + name
     if not exists(from)
-      try must_run("git", ["clone", "-q", "https://github.com/Noiraverse/Noice", from])
+      try must_run("git", ["clone", "-q", "https://github.com/Noiraverse/" + name, from])
     try must_run("git", ["-C", from, "fetch", "-q"])
-    try must_run("git", ["-C", from, "checkout", "-q", noice])
+    try must_run("git", ["-C", from, "checkout", "-q", version])
   if platform() == "windows"
-    try must_run("xcopy", ["/E", "/I", "/Y", "/Q", replace(from, "/", "\\") + "\\libraries\\noice", "libraries\\noice"])
+    try must_run("xcopy", ["/E", "/I", "/Y", "/Q", replace(from, "/", "\\") + "\\libraries\\" + folder, "libraries\\" + folder])
   else
-    try create_folder("libraries/noice")
-    try must_run("cp", ["-r", from + "/libraries/noice/.", "libraries/noice"])
-  print("Noice is in libraries/noice.")
+    try create_folder("libraries/" + folder)
+    try must_run("cp", ["-r", from + "/libraries/" + folder + "/.", "libraries/" + folder])
+  print(f"{name} is in libraries/{folder}.")
 
 fn must_run(program: text, words: [text]) or mistake
   if try run(program, words) != 0

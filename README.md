@@ -4,9 +4,11 @@
 
 An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/Noiraverse/Noice), for [Noira](https://github.com/Noiraverse/Noira).
 
-**Status:** a first version that shows pages on Windows, on Intel and AMD processors. Mac and Linux come later, and names can still change.
+**Status:** early. Nofu shows pages that are saved on the computer, on Windows and on Linux with Wayland. It can't open websites from the internet yet, and names can still change.
 
-Nofu draws no pages itself. On Windows it uses WebView2, the engine of Microsoft Edge, which comes with Windows 11 and is on most computers with Windows 10. The functions that an app calls don't say so. When [Nonion](https://github.com/Noiraverse/Nonion), our own web engine, can show pages, it can take that place without a change to the apps.
+[Nonion](https://github.com/Noiraverse/Nonion), our own web engine, reads the pages and gives everything its place. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
+
+On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens every website. The functions stay the same. We don't add to that part any more.
 
 It has a repository of its own so that apps without web pages stay as small and fast as they are.
 
@@ -21,7 +23,7 @@ fn main()
   let ui = noice.Ui()
   let folder = noice.app_folder("A page") else ""
   let web = nofu.open_web(window, folder)
-  let page = nofu.open_page(web, "https://example.com")
+  let page = nofu.open_page(web, "file:///C:/pages/tofu.html")
   while noice.next_frame(window, ui, [-1.0, 0.0])
     nofu.hear(web, window)
     noice.words(ui, page.title, ui.front)
@@ -29,13 +31,14 @@ fn main()
   nofu.close_web(web)
 ```
 
-The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar:
+The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar, and Nonion draws the page in it:
 
-<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above the page example.com" width="640"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above a page about tofu with three cards and a form" width="640"></p>
 
 ## Functions
 
 - `open_web(window, folder: text) -> Web`: gets a window ready. Cookies and sign-ins stay in `folder`. `web.problem` says why no page can be shown, or is ""
+- `open_web_with(window, folder: text, engine: text) -> Web`: the same with an engine by its name, `"Nonion"` or `"WebView2"`
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
 - `hear(web, window)`: once in every frame, before the pages. It brings what is in each `Page` up to date
 - `show_page(web, window, ui, page)`: shows a page in the next part of the layout
@@ -56,8 +59,16 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 ## What to know
 
-- Menus, dialogs, tips and messages of Noice are above the page. The page goes on around them, and doesn't react while a dialog is open. What else you draw in the place of the page is behind it. For a menu of your own, call `noice.put_above` between `noice.start_top` and `noice.end_top`.
-- While somebody types in a page, the app only sees the keys that it asks for with `nofu.shortcut`. Everything else goes to the page, with the shortcuts of WebView2, such as Ctrl+F and F5.
+- Menus, dialogs, tips and messages of Noice are above the page, which doesn't react while a dialog is open.
+- While somebody types in a page, keys that the app asks for with `nofu.shortcut` don't reach it, and everything else does.
+- A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there.
+- Pages run inside of your app and not in a process of their own. A page that Nonion can't handle can end the app.
+- `downloads`, `full` and `picture` only work with WebView2 so far, and forms can only be sent to other saved pages.
+
+With WebView2:
+
+- What you draw in the place of the page is behind it, apart from the menus and dialogs of Noice. For a menu of your own, call `noice.put_above` between `noice.start_top` and `noice.end_top`.
+- WebView2 has shortcuts of its own, such as Ctrl+F and F5.
 - Google doesn't allow signing in to its accounts inside of apps like this one.
 - WebView2 shows each download in a small window of its own. With `web.own_downloads = true`, your app shows them instead, from the list `web.downloads`. The files go to the folder for downloads of the person either way.
 - Two apps that run at the same time need a folder each.
@@ -71,9 +82,9 @@ noira run get.na
 noira build main.na --window --out build/nofu.exe
 ```
 
-`get.na` puts [Noice](https://github.com/Noiraverse/Noice) into `libraries/noice`, in the version that Nofu was tested with. An app of your own needs both folders, `libraries/noice` and `libraries/nofu`, next to its `main.na`. The finished app is one file.
+`get.na` puts [Noice](https://github.com/Noiraverse/Noice) and [Nonion](https://github.com/Noiraverse/Nonion) into `libraries`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window. `web_test.na` opens real pages on Windows, and needs its window in front to try the keyboard and the colors on the screen.
+`noira test tests.na` runs the tests that need no window, on Windows and Linux. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 
@@ -83,4 +94,4 @@ Everything here is written in Noira.
 
 ## License
 
-[Apache 2.0](LICENSE) with the [LLVM exception](EXCEPTION.txt), so our own code in your app asks nothing of you. Noice contains parts from others, and its [NOTICES.txt](https://github.com/Noiraverse/Noice/blob/main/libraries/noice/NOTICES.txt) says what to put next to your app. A changed version needs a name of its own, and [NAMES.md](NAMES.md) says how you can use ours.
+[Apache 2.0](LICENSE) with the [LLVM exception](EXCEPTION.txt), so our own code in your app asks nothing of you. Noice contains parts from others, and its [NOTICES.txt](https://github.com/Noiraverse/Noice/blob/main/libraries/noice/NOTICES.txt) says what to put next to your app. So does the [NOTICES.txt](https://github.com/Noiraverse/Nonion/blob/main/libraries/nonion/NOTICES.txt) of Nonion. A changed version needs a name of its own, and [NAMES.md](NAMES.md) says how you can use ours.

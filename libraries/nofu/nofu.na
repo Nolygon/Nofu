@@ -1,16 +1,18 @@
-# Needs Noira 0.3.157 or newer, and Noice 0.1.131 or newer.
+# Needs Noira 0.3.157 or newer, and Noice 0.1.138 or newer, and Nonion 0.0.8 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
-# What a program calls here doesn't say who draws the pages. On Windows that is WebView2, in webview2.na. Another engine gets a file
-# like that one, and the functions here choose between them.
+# What a program calls here doesn't say who draws the pages. That is Nonion, our own engine, in own.na. On Windows a program can also ask
+# for WebView2, in webview2.na. Another engine gets a file like these, and the functions here choose between them.
 use noice
+use nonion
+use own
 use webview2
 
 # Web pages for one window.
 #   pages     those that are open
 #   problem   why no page can be shown, or "" while all is well
-#   engine    what draws the pages, such as "WebView2", or "" where nothing does
+#   engine    what draws the pages, "Nonion" or "WebView2", or "" where nothing does
 #   downloads       the files that pages download or have downloaded since the start, the newest last
 #   own_downloads   whether the program shows them itself. Otherwise the engine opens its own list for each
 record Web
@@ -25,6 +27,11 @@ record Web
   last=0
   last_download=0
   edge:Edge
+  fonts:Fonts
+  # The shortcuts that the program asked for in this frame and in the one before, and those of them that came.
+  asks:[text]
+  asks_before:[text]
+  heard:[text]
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -60,6 +67,14 @@ record Page
   blocked=false
   got_keys=false
   view:View
+  own:Own
+
+# Every font file of the system, by its name without the ending, in small letters and without signs, and those that are open.
+record Fonts
+  files:{text: text}
+  loaded:{text: noice.Shapes}
+  # How far their letters reach, by the file.
+  sizes:{text: nonion.Face}
 
 # What became of a download.
 enum Loads going paused done failed
@@ -77,15 +92,26 @@ record Download address="" file="" size=-1 got=0 state=Loads.going problem="" pa
 # Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
 # gives. Two programs that run at the same time need a folder each. It doesn't wait, and `problem` says when something went wrong.
 fn open_web(window: noice.Window, folder: text) -> Web
+  return open_web_with(window, folder, "Nonion")
+
+# The same with an engine by its name, "Nonion" or "WebView2". WebView2 is the engine of Microsoft Edge and only works on Windows.
+fn open_web_with(window: noice.Window, folder: text, engine: text) -> Web
   let web = Web()
   web.window = window.handle
-  if platform() != "windows"
-    web.problem = "Nofu can only show web pages on Windows so far."
-    return web
   if folder == ""
     web.problem = "Web pages need a folder for what they keep."
     return web
-  web.engine = "WebView2"
+  if engine == "Nonion"
+    web.engine = engine
+    web.fonts = Fonts()
+    return web
+  if engine != "WebView2"
+    web.problem = "There is no engine with the name " + engine + "."
+    return web
+  if platform() != "windows"
+    web.problem = "WebView2 only shows pages on Windows."
+    return web
+  web.engine = engine
   if platform() == "windows"
     start_engine(web, folder)
   return web
@@ -95,7 +121,11 @@ fn open_page(web: Web, address: text) -> Page
   web.last += 1
   push(web.pages, Page(number=web.last, address=address, wanted=address, loading=address != "" and web.problem == ""))
   let page = web.pages[length(web.pages) - 1]
-  if web.problem == ""
+  if web.engine == "Nonion"
+    page.own = Own()
+    if address != ""
+      go_own(page)
+  else if web.problem == ""
     if platform() == "windows"
       make_view(web, page)
   return page
@@ -114,6 +144,9 @@ fn hear(web: Web, window: noice.Window)
   web.pressed = []
   if web.engine == ""
     return
+  if web.engine == "Nonion"
+    hear_own(web, window)
+    return
   if platform() == "windows"
     hear_engine(web, window)
   for page in web.pages
@@ -131,6 +164,9 @@ fn show_page(web: Web, window: noice.Window, ui: noice.Ui, page: Page)
 # each of them. While a dialog is open, the page doesn't react.
 fn show_page_at(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [number])
   if web.engine == ""
+    return
+  if web.engine == "Nonion"
+    show_own(web, window, ui, page, place)
     return
   let at = noice.lend_place(window, place)
   if length(at) < 4 or at[2] == 0 or at[3] == 0
@@ -174,24 +210,34 @@ fn go(page: Page, address: text)
   page.problem = ""
   page.wanted = address
   page.loading = true
-  if platform() == "windows"
+  if page.own
+    go_own(page)
+  else if platform() == "windows"
     go_view(page)
 
 fn go_back(page: Page)
-  if platform() == "windows"
+  if page.own
+    step_own(page, -1)
+  else if platform() == "windows"
     back_view(page)
 
 fn go_forward(page: Page)
-  if platform() == "windows"
+  if page.own
+    step_own(page, 1)
+  else if platform() == "windows"
     forward_view(page)
 
 fn reload(page: Page)
   page.problem = ""
-  if platform() == "windows"
+  if page.own
+    reload_own(page)
+  else if platform() == "windows"
     reload_view(page)
 
 fn stop(page: Page)
-  if platform() == "windows"
+  if page.own
+    stop_own(page)
+  else if platform() == "windows"
     stop_view(page)
 
 # Whether these keys were pressed, as `noice.shortcut` says it, and also while somebody types in a page. The page doesn't get them then.
@@ -199,6 +245,9 @@ fn stop(page: Page)
 fn shortcut(web: Web, ui: noice.Ui, keys: text) -> bool
   if noice.shortcut(ui, keys)
     return true
+  if web.engine == "Nonion"
+    push(web.asks, copy(keys))
+    return contains(web.heard, keys)
   if platform() == "windows"
     let key = key_number(keys)
     want_key(web, key)
@@ -207,7 +256,9 @@ fn shortcut(web: Web, ui: noice.Ui, keys: text) -> bool
 
 # Gives the keyboard to the page, as a click on it does. `noice.take_back_keys` takes it back.
 fn give_keys(page: Page)
-  if platform() == "windows"
+  if page.own
+    page.own.asks_keys = true
+  else if platform() == "windows"
     keys_to_view(page)
 
 # Stops a download for now, and goes on with it. Some websites can't go on, and then it fails.
@@ -247,9 +298,10 @@ fn close_page(web: Web, number: int)
 # Closes all pages. Call it before `noice.close_window` in a program that goes on after that.
 fn close_web(web: Web)
   if platform() == "windows"
-    for page in web.pages
-      close_view(page)
-    end_engine(web)
+    if web.engine == "WebView2"
+      for page in web.pages
+        close_view(page)
+      end_engine(web)
   web.pages = []
   web.engine = ""
 

@@ -32,7 +32,8 @@ fn main()
   write_page(folder + "/two.html", "Two", "background:#0000ff", "<script>setTimeout(() => window.open('one.html?new'), 300); onkeydown = e => document.title = 'Key ' + e.key; onmousedown = () => document.title = 'Mouse'</script>")
   let t = Test()
   let ui = noice.Ui()
-  let web = nofu.open_web(window, folder + "/kept")
+  own_engine(t, window, ui, from, folder)
+  let web = nofu.open_web_with(window, folder + "/kept", "WebView2")
   let began = clock()
   let page = nofu.open_page(web, from + "one.html")
   wait_for(t, window, ui, web, page, "One – môt")
@@ -145,6 +146,36 @@ fn main()
   if t.failed > 0
     exit(1)
   print("web pages work")
+
+# The same with Nonion, our own engine: a page on the screen, and a form that real keys and clicks fill in.
+fn own_engine(t: Test, window: noice.Window, ui: noice.Ui, from: text, folder: text)
+  write_page(folder + "/own.html", "Own", "background:#00ff00;margin:0", "<form action='sent.html'><input name=q autofocus style='display:block;width:300px;height:40px'><input name=r style='display:block;width:300px;height:40px'><input type=submit></form>")
+  write_page(folder + "/sent.html", "Sent", "background:#0000ff", "")
+  let web = nofu.open_web(window, folder + "/own")
+  let began = clock()
+  let page = nofu.open_page(web, from + "own.html")
+  wait_for(t, window, ui, web, page, "Own")
+  print(f"the first page of our own engine took {(clock() - began) // 1000} ms")
+  same(t, "the engine", web.engine, "Nonion")
+  pause(t, window, ui, web, page, 500)
+  if front_there() == window.handle
+    let place = [number(window.w) / 2.0, number(window.h) - 60.0]
+    same(t, "the color of our own engine", text(color_there(window, place[0], place[1])), "65280")
+    click(t, window, ui, web, page, 60.0, 56.0)
+    press(t, window, ui, web, page, [65])
+    press(t, window, ui, web, page, [9])
+    press(t, window, ui, web, page, [66])
+    press(t, window, ui, web, page, [13])
+    same(t, "where the form went", page.address, from + "sent.html?q=a&r=b")
+    same(t, "the color after that", text(color_there(window, place[0], place[1])), "16711680")
+    t.asks = "Alt+Left"
+    press(t, window, ui, web, page, [18, 37])
+    same(t, "how often Alt+Left came", text(t.heard), "1")
+    t.asks = ""
+    t.heard = 0
+  else
+    print("the window isn't in front, so nobody typed")
+  nofu.close_web(web)
 
 # The small picture of a page, a film that wants the whole screen, and a file that the page makes itself.
 fn downloads(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, from: text, folder: text)

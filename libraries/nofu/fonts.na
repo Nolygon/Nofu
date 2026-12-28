@@ -1,0 +1,128 @@
+# The fonts of the system for pages of Nonion: finding their files, and how far their letters reach. It is the same as in `view.na` of
+# Nonion.
+use noice
+use nofu
+use nonion
+
+fn letters(window: noice.Window, fonts: Fonts, file: text) -> noice.Shapes
+  if not contains(fonts.loaded, file)
+    fonts.loaded[file] = noice.smooth_letters(window, file, 16.0, "") else noice.system_letters(window, 16.0)
+  return fonts.loaded[file]
+
+fn find_fonts(fonts: Fonts)
+  let home = environment("HOME")
+  for folder in ["/usr/share/fonts", "/usr/local/share/fonts", home + "/.fonts", home + "/.local/share/fonts", "C:/Windows/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts"]
+    add_fonts(fonts, folder, 0)
+
+fn add_fonts(fonts: Fonts, folder: text, depth: int)
+  if depth > 5 or not is_folder(folder)
+    return
+  let nothing: [text] = []
+  let names = list_folder(folder) else nothing
+  for name in names
+    let path = folder + "/" + name
+    let small = lower(name)
+    if ends_with(small, ".ttf") or ends_with(small, ".otf")
+      fonts.files[plain_name(slice(small, 0, length(small) - 4))] = path
+    else if ends_with(small, ".ttc")
+      fonts.files[plain_name(slice(small, 0, length(small) - 4))] = path
+    else if not contains(name, ".")
+      add_fonts(fonts, path, depth + 1)
+
+fn plain_name(name: text) -> text
+  let out = ""
+  for part in split(replace(replace(lower(name), "-", " "), "_", " "))
+    out += part
+  return out
+
+# The font files that stand for a family, in the order in which they are tried. The same names as in Chrome come first.
+fn stand_ins(family: text) -> [text]
+  if family == "serif" or family == "times" or family == "timesnewroman" or family == "uiserif" or family == "georgia"
+    return ["times", "timesnewroman", "liberationserif", "dejavuserif"]
+  if family == "sansserif" or family == "arial" or family == "helvetica"
+    return ["arial", "liberationsans", "helvetica", "dejavusans"]
+  if family == "monospace"
+    return ["cour", "dejavusansmono", "liberationmono"]
+  if family == "couriernew" or family == "courier" or family == "uimonospace"
+    return ["cour", "couriernew", "liberationmono", "dejavusansmono"]
+  if family == "systemui" or family == "uisansserif" or family == "applesystem" or family == "blinkmacsystemfont" or family == "segoeui"
+    return ["segoeui", "sfns", "helvetica", "inter", "liberationsans", "dejavusans"]
+  return [family]
+
+fn font_file(fonts: Fonts, face: nonion.Face) -> text
+  let families = split(face.families, ",")
+  push(families, "serif")
+  for one in families
+    let family = plain_name(replace(replace(trim(one), "\"", ""), "'", ""))
+    for name in stand_ins(family)
+      let ends = ["", "regular", "roman", "book"]
+      if face.weight >= 600 and face.slanted
+        ends = ["bolditalic", "bi", "z", "boldoblique", "bold", "bd"]
+      else if face.weight >= 600
+        ends = ["bold", "bd", "b", "semibold"]
+      else if face.slanted
+        ends = ["italic", "i", "oblique"]
+      for end in ends
+        if contains(fonts.files, name + end)
+          return fonts.files[name + end]
+      for end in ["", "regular"]
+        if contains(fonts.files, name + end)
+          return fonts.files[name + end]
+  return ""
+
+# How far the letters of a font reach up and down, from the tables `head`, `hhea` and `OS/2` in its file.
+fn read_sizes(fonts: Fonts, file: text, face: nonion.Face)
+  if not contains(fonts.sizes, file)
+    let one = nonion.Face()
+    find_sizes(file, one)
+    fonts.sizes[file] = one
+  let known = fonts.sizes[file]
+  face.up = known.up
+  face.down = known.down
+  face.gap = known.gap
+  face.low = known.low
+  face.average = known.average
+  face.widest = known.widest
+
+fn find_sizes(file: text, face: nonion.Face)
+  let what = read_file(file) else ""
+  if length(what) < 12 or slice(what, 0, 4) == "ttcf"
+    return
+  let units = 1000.0
+  let wide = table_at(what, "OS/2")
+  let head = table_at(what, "head")
+  let lines = table_at(what, "hhea")
+  if head > 0
+    units = number(pair(what, head + 18))
+    face.widest = number(signed(what, head + 40) - signed(what, head + 36)) / units
+  if lines > 0
+    face.up = number(signed(what, lines + 4)) / units
+    face.down = -number(signed(what, lines + 6)) / units
+    face.gap = number(signed(what, lines + 8)) / units
+  if wide > 0
+    face.average = number(signed(what, wide + 2)) / units
+    if pair(what, wide + 62) // 128 % 2 == 1
+      # The font says that these are the right ones.
+      face.up = number(signed(what, wide + 68)) / units
+      face.down = -number(signed(what, wide + 70)) / units
+      face.gap = number(signed(what, wide + 72)) / units
+    if pair(what, wide) >= 2
+      face.low = number(signed(what, wide + 86)) / units
+
+fn table_at(what: text, name: text) -> int
+  for i in 0..pair(what, 4)
+    let at = 12 + i * 16
+    if at + 16 <= length(what) and slice(what, at, at + 4) == name
+      return pair(what, at + 8) * 65536 + pair(what, at + 10)
+  return 0
+
+fn pair(what: text, at: int) -> int
+  if at + 1 >= length(what)
+    return 0
+  return what[at] * 256 + what[at + 1]
+
+fn signed(what: text, at: int) -> int
+  let out = pair(what, at)
+  if out >= 32768
+    return out - 65536
+  return out

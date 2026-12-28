@@ -45,3 +45,22 @@ jobs:
       - run: build/noira.exe build main.na --window --out build/nofu.exe
       - run: build/noira.exe build web_test.na --out build/web_test.exe
       - run: build/web_test.exe
+
+  linux:
+    name: test (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Noira
+        run: |
+          mkdir -p build
+          curl -fsSL -o build/old "https://github.com/Noiraverse/Noira/releases/download/compiler-v0.3.59/noira"
+          echo "4e0c61e9bb57ca4bacdbac9c8c99243171f86ccc863938be114f39517ddcc2ce  build/old" | sha256sum -c -
+          chmod +x build/old
+          git clone -q https://github.com/Noiraverse/Noira build/Noira
+          git -C build/Noira checkout -q "$NOIRA_COMMIT"
+          build/old build build/Noira/compiler/main.na --out build/noira
+      - run: build/noira run get.na
+      - run: build/noira test tests.na
+      - run: build/noira build main.na --window --out build/nofu

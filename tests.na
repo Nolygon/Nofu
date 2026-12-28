@@ -1,4 +1,5 @@
 # What works without a window. `web_test.na` shows real pages.
+use noice
 use nofu
 
 fn test_addresses()
@@ -17,3 +18,160 @@ fn test_words_are_no_address()
   expect(nofu.address_from("what is example.com") == "")
   expect(nofu.address_from("the end.") == "")
   expect(nofu.address_from("end.") == "")
+
+# Pages through Nonion, in a window that nobody sees.
+
+fn made(name: text, window: noice.Window, ui: noice.Ui, pages: [text]) -> nofu.Web
+  let folder = "build/pages-" + name
+  create_folder(folder) else problem
+    print_error(problem.message)
+    exit(1)
+  for i in 0..length(pages) // 2
+    write_file(folder + "/" + pages[i * 2], pages[i * 2 + 1]) else problem
+      print_error(problem.message)
+      exit(1)
+  let web = nofu.open_web(window, folder)
+  nofu.open_page(web, at(name, pages[0]))
+  turn(window, ui, web, noice.Input())
+  return web
+
+fn at(name: text, page: text) -> text
+  let here = replace(environment("PWD"), "\\", "/")
+  if not starts_with(here, "/")
+    here = "/" + here
+  return "file://" + here + "/build/pages-" + name + "/" + page
+
+# One frame, with a button above the page, which is at 10, 40 and 400 by 390 large.
+fn turn(window: noice.Window, ui: noice.Ui, web: nofu.Web, input: noice.Input)
+  turn_asking(window, ui, web, input, "")
+
+# The same, and whether these keys came.
+fn turn_asking(window: noice.Window, ui: noice.Ui, web: nofu.Web, input: noice.Input, asks: text) -> bool
+  input.w = 420
+  input.h = 440
+  nofu.hear(web, window)
+  noice.begin(ui, input)
+  noice.place(ui, 10.0, 10.0, 100.0, 20.0)
+  nofu.show_page_at(web, window, ui, web.pages[0], [10.0, 40.0, 400.0, 390.0])
+  let out = asks != "" and nofu.shortcut(web, ui, asks)
+  noice.finish(ui)
+  return out
+
+fn click(window: noice.Window, ui: noice.Ui, web: nofu.Web, x: number, y: number)
+  turn(window, ui, web, noice.Input(x=x, y=y, click=true, down=true, clicks=1))
+  turn(window, ui, web, noice.Input(x=x, y=y))
+  turn(window, ui, web, noice.Input(x=x, y=y))
+  turn(window, ui, web, noice.Input(x=x, y=y))
+
+fn key(window: noice.Window, ui: noice.Ui, web: nofu.Web, name: text)
+  turn(window, ui, web, noice.Input(key=name))
+  turn(window, ui, web, noice.Input())
+
+const plain = "<!doctype html><style>body { margin: 0 } a, div, input { display: block; box-sizing: border-box; width: 200px; height: 40px }</style>"
+
+fn test_links_and_history()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("links", window, ui, ["one.html", plain + "<title>One</title><a href='two.html'>two</a><a href='#low'>low</a><a href='two.html' target=_blank>new</a><a href='gone.html'>gone</a><div style='height: 2000px'></div><div id=low>low</div><div style='height: 1000px'></div>", "two.html", plain + "<title>Two</title>two"])
+  let page = web.pages[0]
+  expect(page.title == "One")
+  expect(page.problem == "")
+  expect(not page.can_go_back)
+  click(window, ui, web, 50.0, 60.0)
+  expect(page.title == "Two")
+  expect(page.address == at("links", "two.html"))
+  expect(page.can_go_back and not page.can_go_forward)
+  nofu.go_back(page)
+  turn(window, ui, web, noice.Input())
+  expect(page.title == "One")
+  expect(page.can_go_forward)
+  # A place on the same page.
+  click(window, ui, web, 50.0, 100.0)
+  expect(page.address == at("links", "one.html") + "#low")
+  expect(page.title == "One")
+  expect(page.can_go_back and not page.can_go_forward)
+  # The links are far above now, so a click there does nothing.
+  click(window, ui, web, 50.0, 60.0)
+  expect(page.title == "One")
+  nofu.go_back(page)
+  turn(window, ui, web, noice.Input())
+  expect(page.address == at("links", "one.html"))
+  click(window, ui, web, 50.0, 140.0)
+  expect(page.wants == [at("links", "two.html")])
+  expect(page.title == "One")
+  page.wants = []
+  click(window, ui, web, 50.0, 180.0)
+  expect(page.address == at("links", "gone.html"))
+  expect(starts_with(page.problem, "This file can't be opened"))
+  nofu.go_back(page)
+  expect(page.problem == "")
+  nofu.reload(page)
+  turn(window, ui, web, noice.Input())
+  expect(page.title == "One")
+  expect(page.can_go_forward)
+
+fn test_wheel()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("wheel", window, ui, ["one.html", plain + "<title>One</title><div style='height: 80px'></div><a href='two.html'>two</a><div style='height: 2000px'></div>", "two.html", "<title>Two</title>"])
+  let page = web.pages[0]
+  # 48 px down, so the link moves from 120 to 72.
+  turn(window, ui, web, noice.Input(x=50.0, y=200.0, wheel=-1.0))
+  turn(window, ui, web, noice.Input(x=50.0, y=200.0))
+  click(window, ui, web, 50.0, 85.0)
+  expect(page.title == "Two")
+
+fn test_typing()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("typing", window, ui, ["one.html", plain + "<title>One</title><form action='two.html'><input name=q><input name=r><input type=submit></form>", "two.html", "<title>Two</title>"])
+  let page = web.pages[0]
+  turn(window, ui, web, noice.Input(typed="no"))
+  click(window, ui, web, 50.0, 60.0)
+  turn(window, ui, web, noice.Input(typed="Hi"))
+  key(window, ui, web, "Tab")
+  turn(window, ui, web, noice.Input(typed="you"))
+  # The mouse moves over the button of the program, and the keys stay in the page.
+  turn(window, ui, web, noice.Input(x=50.0, y=20.0, typed="!"))
+  expect(ui.focus == 1)
+  key(window, ui, web, "Return")
+  turn(window, ui, web, noice.Input())
+  expect(page.title == "Two")
+  expect(page.address == at("typing", "two.html") + "?q=Hi&r=you%21")
+
+# What the program asks for doesn't reach the page, and everything else does.
+fn test_shortcuts_in_a_page()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("keys", window, ui, ["one.html", plain + "<title>One</title><form action='two.html'><input name=q></form>", "two.html", "<title>Two</title>"])
+  let page = web.pages[0]
+  click(window, ui, web, 50.0, 60.0)
+  turn(window, ui, web, noice.Input(typed="abc"))
+  turn_asking(window, ui, web, noice.Input(), "Ctrl+A")
+  expect(turn_asking(window, ui, web, noice.Input(key="A", ctrl=true), "Ctrl+A"))
+  turn(window, ui, web, noice.Input(typed="d"))
+  turn(window, ui, web, noice.Input(key="A", ctrl=true))
+  turn(window, ui, web, noice.Input(typed="x"))
+  key(window, ui, web, "Return")
+  turn(window, ui, web, noice.Input())
+  expect(page.address == at("keys", "two.html") + "?q=x")
+
+fn test_what_a_page_may_open()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("may", window, ui, ["one.html", "<title>One</title>"])
+  let page = web.pages[0]
+  nofu.go(page, "this is no address")
+  turn(window, ui, web, noice.Input())
+  expect(page.problem == "This isn't an address: this is no address")
+  expect(not page.loading)
+  expect(page.title == "One")
+  nofu.go(page, "about:blank")
+  turn(window, ui, web, noice.Input())
+  expect(page.problem == "" and page.title == "" and page.address == "about:blank")
+
+fn test_engines()
+  let window = noice.Window()
+  expect(nofu.open_web(window, "build").engine == "Nonion")
+  expect(nofu.open_web(window, "").problem == "Web pages need a folder for what they keep.")
+  expect(nofu.open_web_with(window, "build", "Other").problem == "There is no engine with the name Other.")

@@ -1,0 +1,80 @@
+# Draws a page of Nonion with Noice.
+use noice
+use nofu
+use nonion
+use fonts
+
+# The top left of the page is at `x` and `y`, and what is outside of `up` to `low` can't be seen.
+fn draw_sheet(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, sheet: Sheet, plan: nonion.Plan, x: number, y: number, up: number, low: number)
+  for one in plan.drawings
+    let left = x + one.left
+    let top = y + one.top
+    let kind = one.kind
+    # What nobody can see right now costs nothing.
+    if kind != nonion.Draw.cut and kind != nonion.Draw.uncut and (top - one.size * 2.0 > low or top + one.h + one.size * 2.0 < up)
+      continue
+    let color = noice_color(one.color)
+    match kind
+      nonion.Draw.box
+        if one.radius > 0.0
+          noice.round_box(ui, left, top, one.w, one.h, one.radius, color)
+        else
+          noice.box(ui, left, top, one.w, one.h, color)
+      nonion.Draw.frame
+        if one.radius > 0.0
+          noice.round_frame(ui, left, top, one.w, one.h, one.radius, one.thick, color)
+        else
+          noice.box(ui, left, top, one.w, one.thick, color)
+          noice.box(ui, left, top + one.h - one.thick, one.w, one.thick, color)
+          noice.box(ui, left, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
+          noice.box(ui, left + one.w - one.thick, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
+      nonion.Draw.word
+        let word = plan.words[one.which]
+        let font = letters(window, fonts, sheet.faces[word.face])
+        let scale = one.size / 16.0
+        if one.between == 0.0
+          noice.write(ui, font, word.what, left, top - one.size, scale, color)
+        else
+          let to = left
+          let at = 0
+          while at < length(word.what)
+            let end = at + noice.bytes_at(word.what, at)
+            let letter = slice(word.what, at, end)
+            noice.write(ui, font, letter, to, top - one.size, scale, color)
+            to += noice.width_of(font, letter) * scale + one.between
+            at = end
+      nonion.Draw.picture
+        let picture = noice.photo(window, ui, plan.pictures[one.which].address)
+        if picture > 0
+          noice.picture(ui, picture, left, top, one.w, one.h)
+      nonion.Draw.arrow
+        if one.which == 1
+          noice.polygon(ui, [left, top, left + one.w, top, left + one.w / 2.0, top + one.h], color)
+        else
+          noice.polygon(ui, [left, top, left + one.w, top + one.h / 2.0, left, top + one.h], color)
+      nonion.Draw.tick
+        stroke(ui, left + one.w * 0.2, top + one.h * 0.54, left + one.w * 0.41, top + one.h * 0.74, one.thick, color)
+        stroke(ui, left + one.w * 0.41, top + one.h * 0.74, left + one.w * 0.82, top + one.h * 0.21, one.thick, color)
+      nonion.Draw.chevron
+        stroke(ui, left, top, left + one.w / 2.0, top + one.h, one.thick, color)
+        stroke(ui, left + one.w / 2.0, top + one.h, left + one.w, top, one.thick, color)
+      nonion.Draw.cursor
+        if own.blinks
+          noice.box(ui, left, top, one.w, one.h, color)
+      nonion.Draw.cut
+        noice.start_clip(ui, left, top, one.w, one.h)
+      nonion.Draw.uncut
+        noice.end_clip(ui)
+
+# A line that reaches a little further than its two ends, so that two of them make a corner.
+fn stroke(ui: noice.Ui, x1: number, y1: number, x2: number, y2: number, thick: number, color: int)
+  let long = max(sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)), 0.001)
+  let x = (x2 - x1) / long * thick / 2.0
+  let y = (y2 - y1) / long * thick / 2.0
+  noice.polygon(ui, [x1 - x - y, y1 - y + x, x2 + x - y, y2 + y + x, x2 + x + y, y2 + y - x, x1 - x + y, y1 - y - x], color)
+
+fn noice_color(color: int) -> int
+  let solid = color // 16777216
+  if solid == 255
+    return color % 16777216
+  return noice.faded(color % 16777216, number(solid) / 255.0)

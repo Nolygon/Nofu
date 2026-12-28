@@ -1,6 +1,9 @@
 # A small browser with one page: an address bar, the buttons next to it, and the page below them.
 #
 #   nofu.exe [address]
+#   nofu.exe --webview2 [address]
+#
+# Our own engine draws the pages, and with `--webview2` the one of Microsoft Edge.
 use noice
 use nofu
 
@@ -8,10 +11,16 @@ fn main()
   let window = noice.open_app("Nofu", 1100, 760)
   let ui = noice.Ui()
   let folder = noice.app_folder("Nofu example") else ""
-  let web = nofu.open_web(window, folder)
-  let start = "https://example.com"
-  if length(args()) > 0
-    start = args()[0]
+  let words = copy(args())
+  let engine = "Nonion"
+  let start = first_page(folder)
+  if length(words) > 0 and words[0] == "--webview2"
+    engine = "WebView2"
+    start = "https://example.com"
+    remove(words, 0)
+  if length(words) > 0
+    start = words[0]
+  let web = nofu.open_web_with(window, folder, engine)
   let page = nofu.open_page(web, start)
   let typed = page.address
   let shown = page.address
@@ -53,10 +62,10 @@ fn main()
       if address != ""
         nofu.go(page, address)
         nofu.give_keys(page)
-    let chosen = noice.menu(ui, "Menu", ["Example", "Wikipedia", "-", "About"])
+    let chosen = noice.menu(ui, "Menu", ["First page", "Wikipedia", "-", "About"])
     noice.end_row(ui)
     if chosen == 0
-      nofu.go(page, "https://example.com")
+      nofu.go(page, start)
     else if chosen == 1
       nofu.go(page, "https://en.wikipedia.org/wiki/Tofu")
     else if chosen == 3
@@ -80,3 +89,41 @@ fn main()
     if nofu.shortcut(web, ui, "Alt+Right")
       nofu.go_forward(page)
   nofu.close_web(web)
+
+# Writes a page about tofu into the folder of the program, and gives back its address.
+fn first_page(folder: text) -> text
+  let file = replace(folder, "\\", "/") + "/first.html"
+  write_file(file, join(tofu(), "\n")) else problem
+    print_error(problem.message)
+    return "about:blank"
+  let path = replace(file, " ", "%20")
+  if not starts_with(path, "/")
+    path = "/" + path
+  return "file://" + path
+
+fn tofu() -> [text]
+  let out: [text] = []
+  push(out, "<!doctype html><meta charset=utf-8><title>Tofu</title>")
+  push(out, "<style>")
+  push(out, "body { margin: 0; background: #f7f3ea; color: #26221c; font: 17px/1.6 sans-serif }")
+  push(out, "header { background: #2f6f57; color: white; padding: 28px 40px }")
+  push(out, "h1 { margin: 0; font-size: 34px }")
+  push(out, "header p { margin: 4px 0 0; color: #d5eadf }")
+  push(out, "main { padding: 28px 40px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px }")
+  push(out, "section { background: white; border: 1px solid #e2dacb; border-radius: 10px; padding: 18px 20px }")
+  push(out, "h2 { margin: 0 0 6px; font-size: 19px }")
+  push(out, "p { margin: 0 }")
+  push(out, "a { color: #1f6b8a }")
+  push(out, "form { padding: 0 40px 28px }")
+  push(out, "input { font: inherit; padding: 6px 10px }")
+  push(out, "#more { margin: 0 40px 700px; padding-top: 12px; border-top: 1px solid #d8cfbd }")
+  push(out, "</style>")
+  push(out, "<header><h1>Tofu</h1><p>A block of pressed soy milk, and a page that Nonion draws.</p></header>")
+  push(out, "<main>")
+  push(out, "<section><h2>Silken</h2><p>Soft and full of water. It goes into soups and desserts.</p></section>")
+  push(out, "<section><h2>Firm</h2><p>Pressed for longer, so it keeps its shape in a pan.</p></section>")
+  push(out, "<section><h2>Smoked</h2><p>Dried over wood. It is good on bread. <a href=#more>How it is made</a></p></section>")
+  push(out, "</main>")
+  push(out, "<form action=#more><label><input type=checkbox checked> I like it</label> <input name=dish placeholder='Your favourite dish'> <input type=submit value=Send></form>")
+  push(out, "<div id=more><h2>How it is made</h2><p>Soy beans soak in water overnight. They are ground and cooked, and the milk is pressed out. A salt makes it set.</p></div>")
+  return out
