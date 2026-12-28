@@ -62,6 +62,8 @@ record Inside
   at=0
   width=0.0
   height=0.0
+  # How many dots of the screen one px is.
+  scale=1.0
   # What the other side has measured: fonts, words by the number of their font, and pictures by their address.
   faces:[nonion.Face]
   face_at:{text: int}
@@ -152,6 +154,9 @@ fn hear_one(inside: Inside, message: text)
   else if kind == int(Ask.size)
     inside.width = next_far(t)
     inside.height = next_far(t)
+    let scale = next_fine(t)
+    if scale > 0.0
+      inside.scale = scale
   else if kind == int(Ask.files)
     take_files(inside, t)
   else if kind == int(Ask.sizes)
@@ -162,6 +167,11 @@ fn hear_one(inside: Inside, message: text)
     take_picture(inside, which, data, next_yes(t))
   else if kind == int(Ask.icon)
     read_icon(inside, with_zeros(next_words(t)))
+  else if kind == int(Ask.freeze)
+    if contains(inside.leaves, inside.at)
+      let e = inside.leaves[inside.at].engine
+      if e
+        tell(inside, Tell.frozen, words(without_zeros(nonion.frozen(e.pages[0].documents[0], e.pages[0].looks[0]))))
   else if kind == int(Ask.letters)
     take_letters(inside, t)
   else if kind == int(Ask.forget)
@@ -284,7 +294,7 @@ fn settle(inside: Inside, now: bool)
 
 fn settle_leaf(inside: Inside, leaf: Leaf, e: script.Engine, p: script.Page, now: bool)
   let document = p.documents[0]
-  if leaf.width != inside.width or leaf.height != inside.height
+  if leaf.width != inside.width or leaf.height != inside.height or p.looks[0].dots != inside.scale
     leaf.width = inside.width
     leaf.height = inside.height
     leaf.bar = false
@@ -301,12 +311,13 @@ fn settle_leaf(inside: Inside, leaf: Leaf, e: script.Engine, p: script.Page, now
       leaf.plans = []
       # When the window and the sheets are the same, they needn't be read again.
       let again = false
-      if leaf.dressed and p.looks[0].width == room_of(leaf) and p.looks[0].height == leaf.height
+      if leaf.dressed and p.looks[0].width == room_of(leaf) and p.looks[0].height == leaf.height and p.looks[0].dots == inside.scale
         again = nonion.still_fits(document, p.looks[0])
         if again
           nonion.dress(document, p.looks[0])
       if not again
         let looks = nonion.new_looks(room_of(leaf), leaf.height)
+        looks.dots = inside.scale
         looks.files = copy(p.looks[0].files)
         nonion.dress(document, looks)
         ask_files(inside, leaf, e, looks.missing)

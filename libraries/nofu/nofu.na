@@ -49,6 +49,7 @@ record Web
   zone=""
   last_width=1024.0
   last_height=700.0
+  last_scale=1.0
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -57,6 +58,7 @@ record Web
 #   problem          why the last address didn't open, or ""
 #   busy             whether it doesn't answer for more than 5 seconds, mostly because of its scripts. What it drew last still shows. It may
 #                    come back, and `reload` or another address give it a new process
+#   frozen           what `freeze_page` asked for, once it's there: the page as one HTML file
 #   wants            addresses that the page wants to open in another page. Take them out, or nothing happens
 #   closes           whether the page asked to be closed
 #   full             whether a part of the page, such as a film, wants the whole screen. The program gives it that with
@@ -74,6 +76,7 @@ record Page
   can_go_forward=false
   problem=""
   busy=false
+  frozen=""
   wants:[text]
   closes=false
   full=false
@@ -279,6 +282,12 @@ fn reload(page: Page)
     reload_own(page)
   else if platform() == "windows"
     reload_view(page)
+
+# Asks for the page as one HTML file, as scripts have made it by now, with its style sheets and without its scripts. It comes into
+# `page.frozen` a little later, and is for finding out what is drawn wrong. With WebView2 nothing comes.
+fn freeze_page(page: Page)
+  page.frozen = ""
+  freeze_own(page)
 
 fn stop(page: Page)
   if page.own

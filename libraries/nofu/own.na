@@ -89,6 +89,8 @@ record Own
   shown_offset=0.0
   # What the other side knows about the place of the page.
   width=0.0
+  # How many dots of the screen one of its px is.
+  scale=1.0
   height=0.0
   down=-1.0
   # What `read_wanted` said about the fonts, by the number that the other side has for them. Those that the website brought are in `cuts`,
@@ -472,7 +474,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
   begin_side(web, window, page, own)
   if own.width == 0.0
     # Scripts want to know how large the page is, also when nobody has seen it yet.
-    say_to(own, Ask.size, far(web.last_width) + far(web.last_height))
+    say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
   let aims = true
   if own.again and own.at >= 0
@@ -798,6 +800,8 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       push(page.said, shorter(line, most_line))
     while length(page.said) > most_said
       remove(page.said, 0)
+  else if kind == int(Tell.frozen)
+    page.frozen = with_zeros(next_words(t))
   else
     return false
   return not t.bad
@@ -1027,12 +1031,15 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
     return
   if own.link or own.inside
-    if own.width != place[2] or own.height != place[3]
+    let scale = clamp(ui.scale, 0.5, 8.0)
+    if own.width != place[2] or own.height != place[3] or own.scale != scale
+      own.scale = scale
       own.width = place[2]
       own.height = place[3]
       web.last_width = own.width
       web.last_height = own.height
-      say_to(own, Ask.size, far(place[2]) + far(place[3]))
+      web.last_scale = scale
+      say_to(own, Ask.size, far(place[2]) + far(place[3]) + fine(scale))
     if own.shown and own.shown.number == own.stops[own.at].number
       take_input(window, ui, own, own.shown, place, ui.over == me, has_keys)
     let asks = length(own.sends) > 0
@@ -1247,3 +1254,9 @@ fn close_own(web: Web, page: Page)
   # The next `hear` frees them.
   for picture in own.gone
     push(web.gone, picture)
+
+fn freeze_own(page: Page)
+  let own = page.own
+  if own
+    if own.link or own.inside
+      say_to(own, Ask.freeze, "")

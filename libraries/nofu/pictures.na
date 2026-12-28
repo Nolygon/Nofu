@@ -159,7 +159,7 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
       least *= 2
     # A small one is often shown larger than it says, and has to stay sharp then.
     let times = 1
-    while max(w, h) * times < least
+    while max(w, h) * times < least or number(times) < inside.scale and max(w, h) * times < 2048
       times *= 2
     if times > 1
       painting = noice.read_painting_for(source, most_read, w * times, h * times) else painting

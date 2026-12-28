@@ -2,9 +2,11 @@
 #
 #   nofu.exe [address]
 #   nofu.exe --webview2 [address]
+#   nofu.exe --said --freeze page.html address
 #   nofu.exe --said [address]
 #
 # Our own engine draws the pages, and with `--webview2` the one of Microsoft Edge. `--said` prints what scripts write to the console.
+# `--freeze page.html` before the address writes the page into one file after some seconds, with its style sheets, and ends.
 use noice
 use nofu
 
@@ -25,8 +27,17 @@ fn main()
   let prints = length(words) > 0 and words[0] == "--said"
   if prints
     remove(words, 0)
+  # Where the page goes as one file, and since when it's there.
+  let copies = ""
+  let ready_at = 0
+  let asked = false
+  if length(words) > 1 and words[0] == "--freeze"
+    copies = words[1]
+    remove(words, 0)
+    remove(words, 0)
   if length(words) > 0
     start = words[0]
+  let begun = clock()
   let web = nofu.open_web_with(window, folder, engine)
   let page = nofu.open_page(web, start)
   let typed = page.address
@@ -40,6 +51,17 @@ fn main()
       for line in page.said
         print(line)
       page.said = []
+    if copies != ""
+      if page.loading
+        ready_at = clock()
+      if not asked and (clock() - ready_at > 4000000 or clock() - begun > 25000000)
+        asked = true
+        nofu.freeze_page(page)
+      if page.frozen != ""
+        write_file(copies, page.frozen) else problem
+          print(problem.message)
+        break
+      ui.soon = 1
     if page.address != shown
       # The page went somewhere else, so the bar follows.
       shown = page.address
