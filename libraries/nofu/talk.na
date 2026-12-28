@@ -269,7 +269,22 @@ fn with_zeros(what: text) -> text
 fn packed(what: bytes, count: int) -> text
   let out = bytes(count * 2 + 1)
   let at = 0
-  for i in 0..count
+  let i = 0
+  while i < count
+    if i + 4 <= count
+      # Most dots go as they are, or are see-through, and then four bytes take one step.
+      let four = bit_and(get_int32(what, i), 4294967295)
+      if four == 0
+        put_int32(out, at, 16843009)
+        put_int32(out, at + 4, 16843009)
+        at += 8
+        i += 4
+        continue
+      if bit_and(bit_and(four - 33686018, bit_xor(four, 4294967295)), 2155905152) == 0
+        put_int32(out, at, four)
+        at += 4
+        i += 4
+        continue
     let one = get_byte(what, i)
     if one > 1
       put_byte(out, at, one)
@@ -278,6 +293,7 @@ fn packed(what: bytes, count: int) -> text
       put_byte(out, at, 1)
       put_byte(out, at + 1, one + 1)
       at += 2
+    i += 1
   return text_in(out)
 
 # It gives an empty block when that isn't exactly `count` bytes.

@@ -1136,3 +1136,32 @@ fn shown_count(what: text) -> int
     if what == f"{i}"
       return i
   return 0
+
+# Four bytes at a time have to give the same as one by one, wherever a 0 or a 1 stands.
+fn test_packed_bytes_come_back()
+  let seed = 7
+  for round in 0..400
+    let count = round % 23
+    let data = bytes(count)
+    let plain: [int] = []
+    for i in 0..count
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      let one = seed // 65536 % 256
+      if seed // 256 % 3 > 0
+        one = one % (2 + round % 3)
+      put_byte(data, i, one)
+      if one < 2
+        push(plain, 1, one + 1)
+      else
+        push(plain, one)
+    let all = packed(data, count)
+    expect(length(all) == length(plain))
+    for i, one in plain
+      expect(all[i] == one)
+    let back = unpacked(all, count)
+    expect(length(back) == count)
+    for i in 0..count
+      expect(get_byte(back, i) == get_byte(data, i))
+    if count > 0
+      expect(length(unpacked(all, count - 1)) == 0)
+    expect(length(unpacked(all, count + 1)) == 0)
