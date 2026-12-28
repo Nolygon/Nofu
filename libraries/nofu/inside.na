@@ -171,7 +171,13 @@ fn hear_one(inside: Inside, message: text)
     if contains(inside.leaves, inside.at)
       let e = inside.leaves[inside.at].engine
       if e
-        tell(inside, Tell.frozen, words(without_zeros(nonion.frozen(e.pages[0].documents[0], e.pages[0].looks[0]))))
+        let p = e.pages[0]
+        let copy_of = ""
+        if length(p.plans) > 0
+          copy_of = nonion.frozen_with_places(p.documents[0], p.looks[0], p.plans[0])
+        else
+          copy_of = nonion.frozen(p.documents[0], p.looks[0])
+        tell(inside, Tell.frozen, words(without_zeros(copy_of)))
   else if kind == int(Ask.letters)
     take_letters(inside, t)
   else if kind == int(Ask.forget)
