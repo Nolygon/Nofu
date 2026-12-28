@@ -1197,3 +1197,13 @@ fn test_names_of_frames()
       expect(own.frames[1].name == long and own.frames[2].name == "" and own.frames[3].name == "" and own.frames[4].name == "last")
   expect(whole_ones(half) == from_bytes([97, 239, 191, 189, 98]))
   expect(whole_ones(from_bytes([237, 149, 156, 237])) == from_bytes([237, 149, 156, 237]))
+
+# Fonts and pictures can have the bytes of half a letter in them, and have to arrive as they are.
+fn test_bytes_of_fonts_stay()
+  let inside = Inside()
+  let half = from_bytes([97, 237, 160, 128, 98])
+  tell(inside, Tell.font, words(half))
+  tell(inside, Tell.dots, words(half))
+  tell(inside, Tell.opens, words(half))
+  expect(ends_with(inside.out[0], half) and ends_with(inside.out[1], half))
+  expect(ends_with(inside.out[2], whole_ones(half)))

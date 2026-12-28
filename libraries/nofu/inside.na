@@ -216,7 +216,7 @@ record Inside
 
 fn tell(inside: Inside, kind: Tell, what: text)
   let all = what
-  if not contains([Tell.dots, Tell.small, Tell.film, Tell.base, Tell.base_part, Tell.stores, Tell.loads, Tell.sends, Tell.line_says, Tell.frozen, Tell.passes], kind)
+  if not contains([Tell.dots, Tell.small, Tell.font, Tell.film, Tell.base, Tell.base_part, Tell.stores, Tell.loads, Tell.sends, Tell.line_says, Tell.frozen, Tell.passes], kind)
     # The window takes only whole letters, and scripts can also make halves of some. What these others have in them can be any bytes.
     all = whole_ones(what)
   push(inside.out, whole(int(kind)) + whole(inside.at) + all)
