@@ -9,6 +9,7 @@ use running
 use locks
 use talk
 use objects
+use weighing
 use filmwork
 
 library "libc.so.6"
@@ -736,6 +737,13 @@ fn live(words_of: [text])
         # Reading a page and its scripts takes a lot of memory that nobody needs afterwards.
         tidy_pages(inside)
         free_unused()
+        if inside.weighs
+          weigh(inside)
+          let said = take inside.out
+          inside.out = []
+          for one in said
+            send_to(link, one)
+          push_out(link)
         tidied = clock()
         worked = false
       else if rest < 0 or rest > 1000

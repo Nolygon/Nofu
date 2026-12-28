@@ -1,0 +1,111 @@
+# Counts what the process of a page keeps, for whoever wants to make it less. When the app has `NOFU_WEIGH=1` in its environment, it goes to the console
+# of the page each time the process gives memory back. The sizes are close and not exact: lists have some room at their end, and what
+# dictionaries add isn't in them.
+
+use canvases
+use inside
+use nonion
+use script
+use talk
+use webfonts
+
+record Scale parts:{text: int} counts:{text: int}
+
+fn lay(scale: Scale, name: text, count: int, size: int)
+  if not contains(scale.parts, name)
+    scale.parts[name] = 0
+    scale.counts[name] = 0
+  scale.parts[name] += count * size
+  scale.counts[name] += count
+
+fn weigh(inside: Inside)
+  let scale = Scale()
+  let pages = 0
+  for number, leaf in inside.leaves
+    let e = leaf.engine
+    if e
+      weigh_scripts(scale, e)
+      for p in e.pages
+        if p.in_use
+          pages += 1
+          weigh_page(scale, p)
+      for i, pane in leaf.panes
+        for plan in pane.plans
+          weigh_plan(scale, plan)
+  for which, one in inside.files
+    lay(scale, "picture files", length(one.data), 1)
+  for address, one in inside.fonts
+    lay(scale, "font files", length(one.data), 1)
+  for one in inside.letters
+    lay(scale, "canvas fonts", length(one.data), 1)
+  lay(scale, "cut fonts", inside.cut_size, 1)
+  for word, wide in inside.widths
+    lay(scale, "word widths", 1, length(word) + 72)
+  for one in inside.later
+    lay(scale, "messages", length(one), 1)
+  for one in inside.out
+    lay(scale, "messages", length(one), 1)
+  let left: [text] = []
+  let total = 0
+  for name, size in scale.parts
+    total += size
+    if size >= 262144
+      push(left, name)
+  let out: [text] = []
+  while length(left) > 0
+    let best = 0
+    for i, name in left
+      if scale.parts[name] > scale.parts[left[best]]
+        best = i
+    let name = remove(left, best)
+    push(out, f"{name} {in_mb(scale.parts[name])} ({scale.counts[name]})")
+  tell(inside, Tell.says, whole(1) + words("log") + words(f"weight in MB: {in_mb(total)} known, {length(inside.leaves)} kept, {pages} pages. " + join(out, ", ")))
+
+fn in_mb(size: int) -> text
+  let tenths = size * 10 // 1048576
+  return f"{tenths // 10}.{tenths % 10}"
+
+fn weigh_scripts(scale: Scale, e: script.Engine)
+  lay(scale, "script heap", length(e.cells), 8)
+  lay(scale, "script steps", length(e.steps), 8)
+  lay(scale, "script caches", length(e.caches), 8)
+  lay(scale, "script stack", length(e.stack), 8)
+  lay(scale, "script constants", length(e.constants), 8)
+  lay(scale, "script lines", length(e.lines) + length(e.handlers), 4)
+  lay(scale, "script functions", length(e.codes), 80)
+  lay(scale, "script marks", length(e.marking) + length(e.atoms) + length(e.marks) + length(e.back) + length(e.runs), 8)
+  for one in e.sources
+    lay(scale, "script sources", length(one.letters), 1)
+  for one in e.scopes
+    lay(scale, "script scopes", 1, 136 + (length(one.keys) + length(one.kinds) + length(one.places)) * 8)
+
+fn weigh_page(scale: Scale, p: script.Page)
+  for d in p.documents
+    lay(scale, "page source", length(d.source), 1)
+    lay(scale, "page made", length(d.made), 1)
+    lay(scale, "nodes", length(d.nodes), 48)
+    lay(scale, "attributes", length(d.attributes), 20)
+  for l in p.looks
+    for name, sheet in l.files
+      lay(scale, "sheets", length(sheet), 1)
+    lay(scale, "sheets joined", length(l.source) + length(l.made), 1)
+    lay(scale, "sheet cuts", length(l.cuts), 24)
+    lay(scale, "sheet rules", length(l.rules), 24)
+    lay(scale, "sheet declarations", length(l.declared), 40)
+    lay(scale, "sheet selectors", length(l.selectors), 24)
+    lay(scale, "sheet parts", length(l.parts), 28)
+    for one in l.styles
+      lay(scale, "styles", 1, 64 + length(one.values) * 24)
+    lay(scale, "style lists", length(l.style_of) + length(l.classes) + length(l.class_from) + length(l.class_count) + length(l.id_of) + length(l.nth) + length(l.nth_last) + length(l.type_nth) + length(l.type_last) + length(l.members), 4)
+  for one in p.plans
+    weigh_plan(scale, one)
+
+fn weigh_plan(scale: Scale, plan: nonion.Plan)
+  lay(scale, "boxes", length(plan.boxes), 280)
+  for one in plan.words
+    lay(scale, "words", 1, 48 + length(one.what))
+  lay(scale, "placed words", length(plan.pieces), 40)
+  lay(scale, "spans", length(plan.spans), 48)
+  lay(scale, "bits and marks", length(plan.bits) + length(plan.marks) + length(plan.inks), 32)
+  lay(scale, "drawings", length(plan.drawings), 128)
+  lay(scale, "targets", length(plan.targets) + length(plan.frames), 56)

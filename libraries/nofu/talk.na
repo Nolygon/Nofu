@@ -33,6 +33,7 @@ use apart
 #   cookies   the cookies of the page, as names and values, because an answer from the website changed them
 #   letters   a font for canvases: its weight, whether it is slanted, its family, and the file
 #   freeze    asks for the page as one file
+#   weigh     from now on, says in the console what it keeps each time it gives memory back, see weighing.na
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
 #             all pages, the origin of the sender, and the message
@@ -48,7 +49,7 @@ use apart
 #   load_brings  some bytes of it
 #   load_ends    whether that was all of it
 #   base      an answer for a database: the number of its page, and then what `KeptAnswer` of Nonion's `fetch` has
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
