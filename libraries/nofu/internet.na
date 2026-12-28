@@ -109,9 +109,18 @@ fn is_over(net: fetch.Web, id: int, since: int) -> bool
       return true
   return false
 
+# What `fetch` says went wrong, for people to read.
+fn as_sentence(what: text) -> text
+  if what == ""
+    return ""
+  let out = upper(slice(what, 0, 1)) + slice(what, 1, length(what))
+  if ends_with(out, ".")
+    return out
+  return out + "."
+
 fn page_from(load: fetch.Load) -> Answer
   if load.problem != ""
-    return Answer(problem=copy(load.problem))
+    return Answer(problem=as_sentence(load.problem))
   let type = lower(trim(split(load.type + ";", ";")[0]))
   if starts_with(type, "image/")
     # It comes once more as a part of this page.

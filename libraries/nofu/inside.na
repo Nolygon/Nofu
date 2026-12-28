@@ -386,6 +386,9 @@ fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
     # More than can be seen, so that scrolling has something to show before the next part is there.
     leaf.from = floor(max(document.top - inside.height * 1.5, 0.0))
     leaf.to = document.top + inside.height * 2.5
+    if plan.changes > 0
+      # Slow changes of color are pictures, and they only come up when the page is drawn.
+      size_pictures(inside, document, plan)
     tell(inside, Tell.drawn, drawn(inside, document, leaf, plan))
   let line = ""
   if takes_text(document, document.focused)

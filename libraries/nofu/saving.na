@@ -196,7 +196,7 @@ fn mark_as_foreign(path: text)
 fn fail_download(web: Web, download: Download, problem: text)
   drop_part(web, download)
   download.state = Loads.failed
-  download.problem = problem
+  download.problem = as_sentence(problem)
 
 # Ends the loading and deletes what was there of the file.
 fn drop_part(web: Web, download: Download)
