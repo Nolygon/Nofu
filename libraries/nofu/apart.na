@@ -7,6 +7,7 @@ use running
 use locks
 use talk
 use objects
+use filmwork
 
 library "libc.so.6"
   fn u_pair(family: int32, kind: int32, how: int32, both: bytes) -> int32 = "socketpair"
@@ -63,6 +64,7 @@ library "advapi32.dll"
 
 # The word that a page's process is started with, and the variable that says that this program asked `run_page`.
 const page_word = "--nofu-page"
+const film_word = "--nofu-film"
 const ready_name = "NOFU_PAGES"
 
 # How much is read or written in one go, and the longest message of a page.
@@ -99,6 +101,10 @@ record Link
   words=0
   # Which of the counters are ours, and how far they are.
   page=false
+  # Windows: how much memory both see, the word for the process, and how much memory it gets.
+  size=0
+  word=""
+  most=0
   wrote=0
   read=0
   # What didn't fit yet, from `left_at` on, and what came of a message so far.
@@ -134,10 +140,16 @@ fn new_link(signal: int) -> Link?
   if signal == 0
     return none
   if platform() == "windows"
-    return new_windows_link(signal)
+    return new_windows_link(signal, page_word, shared_size, 4294967296)
   if platform() == "linux" or platform() == "linux-arm"
     return new_linux_link(signal)
   return none
+
+# A process for a film. Only Windows has the decoders for it.
+fn new_film_link(signal: int) -> Link?
+  if signal == 0 or platform() != "windows"
+    return none
+  return new_windows_link(signal, film_word, film_size, 1073741824)
 
 fn new_linux_link(signal: int) -> Link?
   let both = bytes(8)
@@ -417,14 +429,14 @@ fn for_others() -> bytes
   put_int32(out, 16, 1)
   return out
 
-fn new_windows_link(signal: int) -> Link?
+fn new_windows_link(signal: int, word: text, size: int, most: int) -> Link?
   let safety = for_others()
-  let map = w_map(-1, safety, 4, 0, shared_size, 0)
+  let map = w_map(-1, safety, 4, 0, size, 0)
   let calls = w_event(safety, 0, 0, 0)
   if map == 0 or calls == 0
     return none
-  let view = w_view(map, 6, 0, 0, shared_size)
-  let link = Link(map=map, calls=calls, wakes=signal, view=view, room=bytes(one_go + 1))
+  let view = w_view(map, 6, 0, 0, size)
+  let link = Link(size=size, word=word, most=most, map=map, calls=calls, wakes=signal, view=view, room=bytes(one_go + 1))
   if view == 0 or not start_windows_page(link)
     if link.process != 0
       w_end(link.process, 1)
@@ -456,12 +468,12 @@ fn last_words(link: Link) -> text
   return ""
 
 fn start_windows_page(link: Link) -> bool
-  # Everything in this job ends with the program, nothing in it can start another program, and it gets 4 GB at most.
+  # Everything in this job ends with the program, nothing in it can start another program, and it gets only so much memory.
   link.job = w_job(0, 0)
   let limits = bytes(144)
   put_int32(limits, 16, 9480)
   put_int32(limits, 40, 1)
-  put_whole(limits, 112, 4294967296)
+  put_whole(limits, 112, link.most)
   if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0
     return false
   # It only gets these handles, and none of the others that the app has.
@@ -490,7 +502,7 @@ fn start_windows_page(link: Link) -> bool
   put_whole(start, 96, prints)
   let out = bytes(24)
   let path = own_path()
-  let line = f"\"{path}\" {page_word} {link.map} {link.calls} {link.wakes}"
+  let line = f"\"{path}\" {link.word} {link.map} {link.calls} {link.wakes}"
   # 4 lets it wait, 524288 says that the list is there, and 8 that it gets no console, which it would not be allowed to use.
   let weak = weak_token()
   let works = false

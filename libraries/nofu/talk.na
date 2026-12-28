@@ -36,8 +36,9 @@ use apart
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
 #             all pages, the origin of the sender, and the message
+#   film      news about a film: the page, the number of the film, its turn, the state (see `FilmState` in Nonion), and where it is
 #   again     pictures that the window has let go of while nobody saw the page, and that it needs now
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
@@ -82,8 +83,9 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   passes    the mouse did something on such a frame: the number that the window has for it, or 0 when it left, and the frame
 #   takes_keys   the person clicked on this page and not in a frame
 #   posts     a message for a frame, or with -1 and -2 for the page around this one and the first one: the origin that may read it, and that
+#   film      an order for a film, see `next_order`
 #   leads     another address for the page around this one, or the first one
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film
 
 record Talk what="" at=0 bad=false
 
@@ -280,3 +282,42 @@ fn before_sign(address: text) -> text
   if at < 0
     return address
   return slice(address, 0, at)
+
+# What a page wants of a film. It goes to the window, which hands on all up to `film_jump` to the process of the film. The numbers are those
+# of `FilmWish` and `FilmState` in Nonion.
+const film_setup = 0
+const film_sample = 1
+const film_over = 2
+const film_jump = 3
+const film_play = 4
+const film_pause = 5
+const film_rate = 6
+const film_volume = 7
+const film_close = 8
+
+const film_plays = 0
+const film_waits = 1
+const film_ended = 2
+const film_failed = 3
+
+# No film is longer than this, 14 years.
+const longest_film = 4503599627370496
+
+record Order film=0 picture=0 turn=0 what=0 is_sound=false at=0 long=0 by=0.0 w=0 h=0 channels=0 hertz=0 data:bytes
+
+# Reads such an order, from behind the kind of the message and the number of the page.
+fn next_order(t: Talk) -> Order
+  let one = Order(film=next_whole(t), picture=next_whole(t), turn=next_whole(t), what=next_whole(t), is_sound=next_yes(t), at=next_whole(t), long=next_whole(t), by=next_fine(t), w=next_whole(t), h=next_whole(t), channels=next_whole(t), hertz=next_whole(t))
+  let count = next_whole(t)
+  let data = next_words(t)
+  if count < 0 or count > 16777216 or one.what < 0 or one.what > film_close or one.turn < 0 or abs(one.at) > longest_film or one.long < 0 or one.long > longest_film
+    t.bad = true
+  if one.w < 0 or one.w > 8192 or one.h < 0 or one.h > 8192 or one.channels < 0 or one.channels > 8 or one.hertz < 0 or one.hertz > 200000
+    t.bad = true
+  if t.bad
+    return one
+  if count > 0
+    one.data = unpacked(data, count)
+    if length(one.data) == 0
+      t.bad = true
+  return one

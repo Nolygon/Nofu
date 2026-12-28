@@ -1,0 +1,308 @@
+# The process that unpacks one film. It gets packed pictures and sounds from the window, and gives back dots and waves. It never hears of
+# an address or a file, and is locked in like the process of a page, because the packed bytes come from strangers.
+#
+# Pictures go through `slots`: places in the memory that it shares with the window. It fills those that are free, and the window says when
+# it has taken one. So it's never more than some pictures ahead. Sound is small, so all that is there is unpacked at once.
+use apart
+use decoders
+use locks
+use media
+use objects
+use talk
+
+# What the window says is what the page said, see `Tell.film`, and `free` with the number of a slot. Then back:
+#   ready     a picture: the turn, the slot, its time, how long it shows, and how wide and high it is
+#   sound     the turn, its time, how many waves in a second, how many channels, how many frames, and the waves
+#   over      the turn, and whether that is about the sound: all of it is unpacked
+#   failed    why it can't go on
+#   works     whether the two decoders are there
+enum FilmTell ready sound over failed works
+
+# How many slots there are, and the largest picture for them.
+const slots = 6
+const slot_size = 8355840
+const slots_at = 8388864
+const film_size = 58523904
+
+# The longest packed picture or sound.
+const most_packed = 16777216
+
+record Job what=FilmJob.sample at=0 long=0 w=0 h=0 channels=0 hertz=0 data:bytes
+
+enum FilmJob setup sample over
+
+# One of the two tracks. `drains` is set while the decoder gives the rest of what it has.
+record Half
+  is_sound=false
+  jobs:[Job]
+  decoders:[Decoder]
+  setup:[Job]
+  drains=false
+  ends=false
+
+record Work
+  # Where the shared memory is, and what goes to the window next.
+  view=0
+  says:[text]
+  functions=0
+  turn=0
+  # What ends before this is for the decoder only.
+  from=0
+  ways:[Half]
+  taken:[bool]
+  dots:bytes
+  failed=false
+
+fn say_window(work: Work, kind: FilmTell, what: text)
+  push(work.says, whole(int(kind)) + what)
+
+fn fail_work(work: Work, why: text)
+  if not work.failed
+    work.failed = true
+    say_window(work, FilmTell.failed, words(why))
+
+# The whole life of such a process.
+fn live_film(words_of: [text])
+  if platform() != "windows" or length(words_of) < 4
+    return
+  let link = Link(page=true, room=bytes(one_go + 1))
+  link.map = int(words_of[1]) else 0
+  link.wakes = int(words_of[2]) else 0
+  link.calls = int(words_of[3]) else 0
+  link.view = w_view(link.map, 6, 0, 0, film_size)
+  if link.view == 0
+    return
+  let functions = begin_decoders()
+  let there = warm_up(functions, media.Kind.picture) and warm_up(functions, media.Kind.sound)
+  lock_page()
+  let work = Work(view=link.view, functions=functions, ways=[Half(), Half(is_sound=true)], taken=[])
+  for i in 0..slots
+    push(work.taken, false)
+  say_window(work, FilmTell.works, whole(yes(there)))
+  let busy = false
+  while not link.broken
+    for one in messages_of(link, not busy)
+      hear_window(work, one)
+    busy = step_work(work)
+    for one in work.says
+      send_to(link, one)
+    clear(work.says)
+    push_out(link)
+    while link.left != "" and not link.broken
+      w_wait(link.wakes, 1000)
+      push_out(link)
+
+# Windows reads the libraries of a decoder when the first one starts, which is only allowed before `lock_page`.
+fn warm_up(functions: int, kind: media.Kind) -> bool
+  let r = media.Reader()
+  let file = embed("warm.mp4")
+  let data = bytes(length(file))
+  for i in 0..length(file)
+    put_byte(data, i, file[i])
+  media.feed(r, data, 0, length(data))
+  for track in r.tracks
+    if track.kind != kind
+      continue
+    let d = open_decoder(functions, kind)
+    if not d
+      return false
+    let works = set_up(d, track)
+    let count = 0
+    for one in r.samples
+      if works and one.track == track.id
+        give_packed(d, one.data, one.at, one.long)
+        while next_unpacked(d)
+          count += 1
+    drain(d)
+    while works and next_unpacked(d)
+      count += 1
+    works = works and count > 0 and d.problem == ""
+    close_decoder(d)
+    return works
+  return false
+
+fn hear_window(work: Work, message: text)
+  let t = Talk(what=message)
+  let kind = next_whole(t)
+  if kind == -1
+    let slot = next_whole(t)
+    if slot >= 0 and slot < slots
+      work.taken[slot] = false
+    return
+  # The number of the page.
+  next_whole(t)
+  let one = next_order(t)
+  if t.bad
+    fail_work(work, "a message makes no sense")
+    return
+  let which = 0
+  if one.is_sound
+    which = 1
+  if one.what == film_jump
+    work.turn = one.turn
+    work.from = one.at
+    for way in work.ways
+      clear(way.jobs)
+      clear(way.setup)
+      way.drains = false
+      way.ends = false
+      for d in way.decoders
+        flush_decoder(d)
+  else if one.turn != work.turn
+    return
+  else if one.what == film_setup
+    push(work.ways[which].jobs, Job(what=FilmJob.setup, w=one.w, h=one.h, channels=one.channels, hertz=one.hertz, data=take one.data))
+  else if one.what == film_sample
+    push(work.ways[which].jobs, Job(at=one.at, long=one.long, data=take one.data))
+  else if one.what == film_over
+    push(work.ways[which].jobs, Job(what=FilmJob.over))
+
+# Does one thing, the sound first. False when there is nothing that can be done now.
+fn step_work(work: Work) -> bool
+  if work.failed
+    return false
+  if step_way(work, work.ways[1])
+    return true
+  let free = find(work.taken, false)
+  if free < 0
+    return false
+  return step_way(work, work.ways[0])
+
+fn step_way(work: Work, way: Half) -> bool
+  if length(way.decoders) > 0
+    let d = way.decoders[0]
+    let out = next_unpacked(d)
+    if d.problem != ""
+      fail_work(work, d.problem)
+      return false
+    if out
+      if way.is_sound
+        give_sound(work, d, out)
+      else
+        give_picture(work, d, out)
+      return true
+  if way.drains
+    way.drains = false
+    if way.ends
+      way.ends = false
+      say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
+    else
+      close_decoder(way.decoders[0])
+      clear(way.decoders)
+    return true
+  if length(way.jobs) == 0
+    return false
+  let job = way.jobs[0]
+  match job.what
+    FilmJob.setup
+      if length(way.decoders) > 0
+        if is_same(way, job)
+          remove(way.jobs, 0)
+          return true
+        # The rest of the old one comes out first, and then this job is there again.
+        way.drains = true
+        drain(way.decoders[0])
+        return true
+      let kind = media.Kind.picture
+      if way.is_sound
+        kind = media.Kind.sound
+      let d = open_decoder(work.functions, kind)
+      if not d
+        fail_work(work, "this Windows has no decoder for it")
+        return false
+      push(way.decoders, d)
+      if not set_up(way.decoders[0], media.Track(kind=kind, w=job.w, h=job.h, channels=job.channels, hertz=job.hertz, setup=copy(job.data)))
+        fail_work(work, way.decoders[0].problem)
+        return false
+      way.setup = [copy(job)]
+    FilmJob.sample
+      if length(way.decoders) == 0
+        fail_work(work, "a sample came before its setup")
+        return false
+      if not give_packed(way.decoders[0], job.data, job.at, job.long)
+        # It gave nothing and takes nothing.
+        fail_work(work, "the decoder is stuck")
+        return false
+    FilmJob.over
+      if length(way.decoders) > 0
+        way.drains = true
+        way.ends = true
+        drain(way.decoders[0])
+      else
+        say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
+  remove(way.jobs, 0)
+  return true
+
+fn is_same(way: Half, job: Job) -> bool
+  if length(way.setup) == 0
+    return false
+  let old = way.setup[0]
+  return old.w == job.w and old.h == job.h and old.channels == job.channels and old.hertz == job.hertz and old.data == job.data
+
+fn give_sound(work: Work, d: Decoder, out: Unpacked)
+  let each = d.channels * 2
+  let count = length(out.data) // each
+  if count == 0 or out.at + count * 10000000 // d.hertz <= work.from
+    return
+  say_window(work, FilmTell.sound, whole(work.turn) + whole(out.at) + whole(d.hertz) + whole(d.channels) + whole(count) + words(packed(out.data, count * each)))
+
+fn give_picture(work: Work, d: Decoder, out: Unpacked)
+  if out.at + max(out.long, 1) <= work.from
+    return
+  let w = d.w - d.w % 2
+  let h = d.h - d.h % 2
+  if w < 2 or h < 2 or w * h * 4 > slot_size or length(out.data) < d.row * d.lines * 3 // 2 or d.row < 0 or d.lines < d.top + h
+    fail_work(work, "a picture has a size that doesn't work here")
+    return
+  let slot = find(work.taken, false)
+  if slot < 0
+    return
+  if length(work.dots) != w * h * 4
+    work.dots = bytes(w * h * 4)
+  make_dots(out.data, d.row, d.lines, d.left, d.top, w, h, d.matrix, d.full, work.dots)
+  if work.view != 0
+    copy_to(work.view + slots_at + slot * slot_size, work.dots, w * h * 4)
+  work.taken[slot] = true
+  say_window(work, FilmTell.ready, whole(work.turn) + whole(slot) + whole(out.at) + whole(out.long) + whole(w) + whole(h))
+
+# Turns NV12 into red, green, blue and alpha. All numbers are 65536 times as large as in https://www.itu.int/rec/R-REC-BT.709
+fn make_dots(data: bytes, row: int, lines: int, left: int, top: int, w: int, h: int, matrix: int, full: bool, out: bytes)
+  let black = 16
+  let light = 76309
+  let red = 117489
+  let green_u = 13975
+  let green_v = 34925
+  let blue = 138438
+  if matrix == 2
+    red = 104597
+    green_u = 25675
+    green_v = 53279
+    blue = 132201
+  if full
+    # The colors reach further there.
+    black = 0
+    light = 65536
+    red = red * 224 // 255
+    green_u = green_u * 224 // 255
+    green_v = green_v * 224 // 255
+    blue = blue * 224 // 255
+  for y in 0..h // 2
+    let one = (top + y * 2) * row + left
+    let two = one + row
+    let colors = lines * row + (top // 2 + y) * row + left // 2 * 2
+    let to = y * 2 * w * 4
+    for x in 0..w // 2
+      let u = get_byte(data, colors + x * 2) - 128
+      let v = get_byte(data, colors + x * 2 + 1) - 128
+      let r = v * red + 32768
+      let g = 32768 - u * green_u - v * green_v
+      let b = u * blue + 32768
+      for k in 0..4
+        let a = 0
+        let place = to + x * 8 + k * 4
+        if k < 2
+          a = (get_byte(data, one + x * 2 + k) - black) * light
+        else
+          a = (get_byte(data, two + x * 2 + k - 2) - black) * light
+          place += w * 4 - 8
+        put_int32(out, place, clamp(shift_right(a + r, 16), 0, 255) + clamp(shift_right(a + g, 16), 0, 255) * 256 + clamp(shift_right(a + b, 16), 0, 255) * 65536 + 4278190080)

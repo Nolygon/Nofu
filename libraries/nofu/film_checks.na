@@ -1,5 +1,6 @@
 # What Windows makes of a small film and its sound: how many pictures come out, when, and with which colors. The two files are Nonion's.
 use decoders
+use filmwork
 use media
 use objects
 
@@ -97,3 +98,20 @@ fn test_sound()
   # Three seconds of a tone with 440 waves in each.
   expect(abs(frames - 3 * 44100) < 4096 and abs(turns - 1360) < 60)
   close_decoder(d)
+
+# Red, white and a dark blue, in the numbers of older films and of HD.
+fn test_colors_of_films()
+  let wants = [[81, 90, 240, 2, 255, 0, 0], [63, 102, 240, 1, 255, 0, 0], [235, 128, 128, 1, 255, 255, 255], [16, 128, 128, 1, 0, 0, 0], [32, 240, 118, 1, 0, 0, 255]]
+  for want in wants
+    let data = bytes(8 * 4 * 3 // 2)
+    for i in 0..32
+      put_byte(data, i, want[0])
+    for i in 0..8
+      put_byte(data, 32 + i * 2, want[1])
+      put_byte(data, 33 + i * 2, want[2])
+    let out = bytes(4 * 2 * 4)
+    make_dots(data, 8, 4, 2, 2, 4, 2, want[3], false, out)
+    for i in 0..8
+      for k in 0..3
+        expect(abs(get_byte(out, i * 4 + k) - want[4 + k]) < 4)
+      expect(get_byte(out, i * 4 + 3) == 255)

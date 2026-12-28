@@ -1,0 +1,162 @@
+# A page with a film that its script hands over in pieces, as YouTube does it, without a window that anybody sees. Only Windows has the
+# decoders. The film and its sound are Nonion's test files, three seconds long.
+use noice
+use nofu
+
+library "kernel32.dll"
+  fn w_open(how: int32, inherits: int32, number: int32) -> int = "OpenProcess"
+  fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
+  fn w_close(which: int) -> int32 = "CloseHandle"
+
+fn main()
+  if nofu.run_page()
+    return
+  if platform() != "windows"
+    print("only Windows has the decoders")
+    return
+  let window = noice.Window()
+  let ui = noice.Ui()
+  create_folder("build/film") else problem
+    give_up(problem.message)
+  put("build/film/media.js", "const media = ['" + in_letters("picture.mp4") + "', '" + in_letters("sound.mp4") + "'];")
+  copy_page("common.js")
+  copy_page("play.html")
+  copy_page("bad.html")
+  put("build/film/after.html", "<title>After</title>")
+  let web = nofu.open_web(window, "build/film")
+  nofu.open_page(web, at("play.html"))
+  until_title(window, ui, web, "Ended")
+  click(window, ui, web, 20.0, 60.0)
+  until_title(window, ui, web, "Loud")
+  let process = film_process(web)
+  check(process != 0, "a film has a process of its own")
+  end(process)
+  until_title(window, ui, web, "Broken 3")
+  check(web.pages[0].problem == "", "the page goes on without it")
+  nofu.go(web.pages[0], at("play.html"))
+  until_title(window, ui, web, "Ended")
+  process = film_process(web)
+  nofu.go(web.pages[0], at("after.html"))
+  until_title(window, ui, web, "After")
+  for i in 0..20
+    turn(window, ui, web, noice.Input())
+    sleep(5000)
+  check(is_gone(process), "another page ends the film")
+  nofu.go(web.pages[0], at("bad.html"))
+  until_title(window, ui, web, "Done")
+  check(web.pages[0].problem == "", "a damaged film doesn't hurt the page")
+  nofu.close_web(web)
+  print("all of it works")
+
+fn copy_page(name: text)
+  let what = read_file("tests/film/" + name) else ""
+  put("build/film/" + name, what)
+
+fn film_process(web: nofu.Web) -> int
+  let own = web.pages[0].own
+  if own
+    for show in own.films
+      let link = show.link
+      if link
+        return link.number
+  return 0
+
+# The bytes of a file in base64, which a script can read.
+fn in_letters(file: text) -> text
+  let what = read_file("build/Nonion/tests/media/" + file) else ""
+  let signs = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  let out = ""
+  let i = 0
+  while i < length(what)
+    let all = 0
+    for k in 0..3
+      all = all * 256
+      if i + k < length(what)
+        all += what[i + k]
+    for k in 0..4
+      let one = shift_right(all, 18 - k * 6) % 64
+      if i + k > length(what)
+        out += "="
+      else
+        out += slice(signs, one, one + 1)
+    i += 3
+  return out
+
+fn put(file: text, what: text)
+  write_file(file, what) else problem
+    give_up(problem.message)
+
+fn give_up(what: text)
+  print_error(what)
+  exit(1)
+
+fn check(good: bool, what: text)
+  if not good
+    give_up("not so: " + what)
+  print("ok: " + what)
+
+fn at(page: text) -> text
+  let here = replace(own_path(), "\\", "/")
+  let parts = split(here, "/build/")
+  here = parts[0]
+  if not starts_with(here, "/")
+    here = "/" + here
+  return "file://" + here + "/build/film/" + page
+
+fn turn(window: noice.Window, ui: noice.Ui, web: nofu.Web, input: noice.Input)
+  input.w = 420
+  input.h = 440
+  nofu.hear(web, window)
+  noice.begin(ui, input)
+  nofu.show_page_at(web, window, ui, web.pages[0], [10.0, 40.0, 400.0, 390.0])
+  noice.finish(ui)
+
+fn click(window: noice.Window, ui: noice.Ui, web: nofu.Web, x: number, y: number)
+  let input = noice.Input()
+  input.x = x
+  input.y = y
+  turn(window, ui, web, input)
+  let down = noice.Input()
+  down.x = x
+  down.y = y
+  down.down = true
+  down.click = true
+  turn(window, ui, web, down)
+  let up = noice.Input()
+  up.x = x
+  up.y = y
+  up.up = true
+  turn(window, ui, web, up)
+
+fn until_title(window: noice.Window, ui: noice.Ui, web: nofu.Web, title: text)
+  let begun = clock()
+  while web.pages[0].title != title or web.pages[0].loading
+    if clock() - begun > 20000000 or starts_with(web.pages[0].title, "wrong")
+      say_lines(web)
+      give_up(f"the page isn't at {title} but at {web.pages[0].title}, with the problem \"{web.pages[0].problem}\"")
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  say_lines(web)
+  print("ok: " + title)
+
+fn say_lines(web: nofu.Web)
+  for line in web.pages[0].said
+    print("  " + line)
+  clear(web.pages[0].said)
+
+fn end(process: int)
+  let handle = w_open(1, 0, process)
+  w_end(handle, 1)
+  w_close(handle)
+
+fn is_gone(process: int) -> bool
+  let handle = w_open(4096, 0, process)
+  if handle == 0
+    return true
+  w_close(handle)
+  # Windows keeps the number for a moment.
+  sleep(500000)
+  handle = w_open(4096, 0, process)
+  if handle != 0
+    w_close(handle)
+  return handle == 0

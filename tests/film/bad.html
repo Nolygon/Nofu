@@ -1,0 +1,9 @@
+<!DOCTYPE html><title>Starts</title><body style='margin:0'><video id=v muted style='display:block;width:320px;height:180px'></video><p>film</p>
+<script src="media.js"></script>
+<script src="common.js"></script>
+<script>
+film.fill(255, 3000, 20000);
+v.onerror = () => say('error ' + v.error.code);
+load().then(() => v.play()).then(() => once(v, 'ended')).then(() => say('Ended'), e => say('stopped'));
+setTimeout(() => say('Done'), 6000);
+</script>

@@ -11,6 +11,7 @@ use fetch
 use apart
 use drawing
 use far
+use films
 use fonts
 use inside
 use internet
@@ -80,6 +81,7 @@ record Own
   pictures:{int: Shot}
   dots=0
   letters_sent=0
+  films:[Show]
   gone:[int]
   # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
   # of the rest went out, and whether it took too long.
@@ -281,6 +283,7 @@ fn say_to(own: Own, kind: Ask, what: text)
 
 fn hear_own(web: Web, window: noice.Window)
   web.heard = []
+  web.soon = 0
   web.asks_before = take web.asks
   web.asks = []
   free_pictures(window, web.gone)
@@ -345,6 +348,8 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
     page.wanted = ""
     open_own(web, window, page, own, address)
   exchange(web, window, page, own)
+  step_films(web, window, own)
+  exchange(web, window, page, own)
   own.news = false
   hear_frames(web, window, page, own)
 
@@ -392,6 +397,9 @@ fn lose(page: Page, own: Own, why: text)
         remove(page.said, 0)
     end_link(link)
   own.link = none
+  for show in own.films
+    # `step_films` ends them.
+    show.which = -1
   page.busy = false
   page.process = 0
   own.inside = none
@@ -711,6 +719,9 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     return not t.bad
   if kind == int(Tell.dots)
     take_dots(window, own, which, t)
+    return not t.bad
+  if kind == int(Tell.film)
+    take_order(web, own, which, t, message)
     return not t.bad
   if kind == int(Tell.stores)
     let stays = next_whole(t) == 1
@@ -1192,6 +1203,8 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     ui.soon = 100
     if own.slow
       ui.soon = 1000
+  if web.soon > 0 and (ui.soon == 0 or ui.soon > web.soon)
+    ui.soon = web.soon
   if own.inside
     # Without a process of its own, nothing else wakes the page.
     let rest = time_to_rest(own.inside)
@@ -1391,6 +1404,7 @@ fn close_own(web: Web, page: Page)
       close_own(web, child)
   own.frames = {}
   end_page_load(web, own)
+  end_films(web, own)
   lose(page, own, "")
   for id in own.ended
     end_load(web, id)

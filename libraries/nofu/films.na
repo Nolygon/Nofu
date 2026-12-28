@@ -1,0 +1,462 @@
+# Films on the side with the window: one process for each unpacks it (filmwork.na), and here the pictures and the sound come out at the
+# same moment. The sound says what time it is, because ears notice more than eyes. Without sound, the clock does.
+#
+# Times are whole numbers of 100 nanoseconds.
+use apart
+use canvases
+use filmwork
+use frames
+use inside
+use nofu
+use noice
+use objects
+use own
+use pictures
+use script
+use talk
+
+# How many films one page can have at the same time.
+const most_films = 4
+
+# So much sound goes to the speaker ahead, and so much has to be there before a film begins.
+const sound_ahead = 8000000
+const sound_enough = 2000000
+
+# A film waits when no picture came for so long.
+const most_still = 3000000
+
+# How often the page hears where it is, in millionths of a second.
+const news_each = 250000
+
+const most_waiting_bytes = 67108864
+
+record Piece at=0 count=0 hertz=0 channels=0 data:bytes
+
+record Ready slot=0 at=0 long=0 w=0 h=0
+
+#   which, number, picture   its page, its number there, and that of the picture that shows it
+#   plays, goes              whether the page wants it to play, and whether it does
+#   at, clock                where it was at that time of the clock
+#   base, put_to             the time of the first frame that the speaker got, and that of the end of the last one
+#   heard_to, seen_to        up to where sound and pictures came from the process
+record Show
+  which=0
+  number=0
+  picture=0
+  link:Link
+  turn=0
+  plays=false
+  goes=false
+  rate=1.0
+  volume=1.0
+  at=0
+  clock=0
+  has:[bool]
+  over:[bool]
+  pieces:[Piece]
+  ready:[Ready]
+  flows:[noice.Flow]
+  hertz=0
+  channels=0
+  base=0
+  put_to=0
+  heard_to=0
+  seen_to=0
+  has_shown=false
+  told_at=0
+  gone=false
+
+# An order for a film, from the page.
+fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
+  let one = next_order(t)
+  if t.bad
+    return
+  let i = 0
+  while i < length(own.films) and (own.films[i].which != which or own.films[i].number != one.film)
+    i += 1
+  if one.what == film_close
+    if i < length(own.films)
+      end_film(web, own, own.films[i])
+    return
+  if i == length(own.films)
+    if one.what != film_jump
+      # One that has ended, or a volume before there is anything to play. The next jump begins it.
+      return
+    let show = Show(which=which, number=one.film, turn=one.turn, has=[false, false], over=[false, false])
+    if web.apart and length(own.films) < most_films
+      show.link = new_film_link(web.signal)
+    if not show.link
+      say_film(own, show, film_failed)
+      return
+    push(own.films, show)
+  let show = own.films[i]
+  if show.gone
+    return
+  show.picture = one.picture
+  let k = 0
+  if one.is_sound
+    k = 1
+  if one.what == film_jump
+    show.turn = one.turn
+    stop_film(web, show)
+    for ready in show.ready
+      free_slot(show, ready.slot)
+    clear(show.ready)
+    clear(show.pieces)
+    empty_flow(web, show)
+    show.at = one.at
+    show.has = [false, false]
+    show.over = [false, false]
+    show.heard_to = one.at
+    show.seen_to = one.at
+    show.has_shown = false
+  else if one.what == film_setup
+    show.has[k] = true
+  else if one.what == film_play
+    show.plays = true
+  else if one.what == film_pause
+    stop_film(web, show)
+    show.plays = false
+  else if one.what == film_rate or one.what == film_volume
+    note_time(show)
+    if one.what == film_rate
+      show.rate = clamp(one.by, 0.0, 16.0)
+    else
+      show.volume = clamp(one.by, 0.0, 1.0)
+    let speaker = web.speaker
+    if speaker and length(show.flows) > 0
+      noice.set_stream(speaker, show.flows[0], show.volume, max(show.rate, 0.01))
+  if one.what <= film_jump
+    let link = show.link
+    if link
+      send_to(link, message)
+      if length(link.left) - link.left_at > most_waiting_bytes
+        fail_show(web, own, show)
+
+fn say_film(own: Own, show: Show, state: int)
+  say_to(own, Ask.film, whole(show.which) + whole(show.number) + whole(show.turn) + whole(state) + whole(show.at))
+
+fn fail_show(web: Web, own: Own, show: Show)
+  say_film(own, show, film_failed)
+  end_film(web, own, show)
+
+fn end_film(web: Web, own: Own, show: Show)
+  let speaker = web.speaker
+  if speaker
+    for flow in show.flows
+      noice.close_stream(speaker, flow)
+  clear(show.flows)
+  let link = show.link
+  if link
+    end_link(link)
+  show.link = none
+  show.gone = true
+
+fn end_films(web: Web, own: Own)
+  for show in own.films
+    if not show.gone
+      end_film(web, own, show)
+  own.films = []
+
+fn free_slot(show: Show, slot: int)
+  if show.link
+    send_to(show.link, whole(-1) + whole(slot))
+
+# Where the film is. While sound plays, that is what the speaker has played.
+fn note_time(show: Show)
+  let now = clock()
+  if show.goes
+    if length(show.flows) > 0 and has_sound_left(show)
+      show.at = max(show.at, show.base + noice.frames_heard(show.flows[0]) * 10000000 // show.hertz)
+    else
+      show.at += int(number(now - show.clock) * 10.0 * show.rate)
+  show.clock = now
+
+fn has_sound_left(show: Show) -> bool
+  return length(show.flows) > 0 and noice.frames_waiting(show.flows[0]) > 0
+
+fn stop_film(web: Web, show: Show)
+  note_time(show)
+  show.goes = false
+  let speaker = web.speaker
+  if speaker and length(show.flows) > 0
+    noice.hold_stream(speaker, show.flows[0], true)
+
+fn empty_flow(web: Web, show: Show)
+  let speaker = web.speaker
+  if speaker
+    for flow in show.flows
+      noice.close_stream(speaker, flow)
+  clear(show.flows)
+
+# All films of a page, each time the window wakes.
+fn step_films(web: Web, window: noice.Window, own: Own)
+  if length(own.films) == 0
+    return
+  let now = -1
+  if own.at >= 0
+    now = own.stops[own.at].number
+  for show in own.films
+    if show.gone
+      continue
+    if show.which != now
+      # Another page is there.
+      end_film(web, own, show)
+      continue
+    step_show(web, window, own, show)
+  let i = length(own.films)
+  while i > 0
+    i -= 1
+    if own.films[i].gone
+      remove(own.films, i)
+
+fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
+  let link = show.link
+  if not link
+    return
+  for one in answers_of(link)
+    if not hear_film_process(show, one)
+      link.broken = true
+  if link.broken
+    let what = last_words(link)
+    if what != ""
+      print_error("Nofu: the process of a film ended: " + what)
+    fail_show(web, own, show)
+    return
+  note_time(show)
+  let state = -1
+  if show.goes
+    if is_at_end(show)
+      stop_film(web, show)
+      show.plays = false
+      state = film_ended
+    else if is_starved(show)
+      stop_film(web, show)
+      state = film_waits
+  else if show.plays and has_enough(show)
+    show.goes = true
+    show.clock = clock()
+    state = film_plays
+  feed_speaker(web, show)
+  let speaker = web.speaker
+  if state == film_plays and speaker and length(show.flows) > 0
+    noice.hold_stream(speaker, show.flows[0], false)
+  show_picture(window, own, show)
+  if state >= 0 or show.goes and clock() - show.told_at > news_each
+    show.told_at = clock()
+    if state < 0
+      state = film_plays
+    say_film(own, show, state)
+  if show.goes
+    # Until the next picture is due.
+    let rest = 20
+    if length(show.ready) > 0
+      rest = clamp((show.ready[0].at - show.at) // 10000, 1, 20)
+    if web.soon == 0 or rest < web.soon
+      web.soon = rest
+  push_out(link)
+
+fn is_starved(show: Show) -> bool
+  if show.has[1] and not show.over[1] and show.heard_to <= show.at + 100000
+    return true
+  return show.has[0] and not show.over[0] and length(show.ready) == 0 and show.seen_to + most_still < show.at
+
+fn has_enough(show: Show) -> bool
+  if not show.has[0] and not show.has[1]
+    return false
+  if show.has[1] and not show.over[1] and show.heard_to < show.at + sound_enough
+    return false
+  return not show.has[0] or show.over[0] or show.has_shown or length(show.ready) > 0
+
+fn is_at_end(show: Show) -> bool
+  for k in 0..2
+    if show.has[k] and not show.over[k]
+      return false
+  return length(show.pieces) == 0 and not has_sound_left(show) and show.at >= max(show.heard_to, show.seen_to)
+
+# What the process of a film says. False when that makes no sense.
+fn hear_film_process(show: Show, message: text) -> bool
+  let t = Talk(what=message)
+  let kind = next_whole(t)
+  if kind == int(FilmTell.works)
+    return next_yes(t) and not t.bad
+  if kind == int(FilmTell.failed)
+    print_error("Nofu: a film can't be shown: " + shorter_words(next_words(t)))
+    return false
+  let turn = next_whole(t)
+  if kind == int(FilmTell.ready)
+    let one = Ready(slot=next_whole(t), at=next_whole(t), long=next_whole(t), w=next_whole(t), h=next_whole(t))
+    if t.bad or one.slot < 0 or one.slot >= slots or one.w < 2 or one.h < 2 or one.w > 8192 or one.h > 8192 or one.w * one.h * 4 > slot_size or length(show.ready) >= slots
+      return false
+    if turn != show.turn
+      free_slot(show, one.slot)
+      return true
+    show.seen_to = max(show.seen_to, one.at + clamp(one.long, 0, 100000000))
+    push(show.ready, one)
+    return true
+  if kind == int(FilmTell.over)
+    let is_sound = next_yes(t)
+    if turn == show.turn
+      if is_sound
+        show.over[1] = true
+      else
+        show.over[0] = true
+    return not t.bad
+  if kind == int(FilmTell.sound)
+    let one = Piece(at=next_whole(t), hertz=next_whole(t), channels=next_whole(t), count=next_whole(t))
+    if t.bad or one.count < 1 or one.count > 100000 or one.channels < 1 or one.channels > 2 or one.hertz < 1000 or one.hertz > 200000 or length(show.pieces) > 10000
+      return false
+    if turn != show.turn
+      return true
+    one.data = unpacked(next_words(t), one.count * one.channels * 2)
+    if t.bad or length(one.data) == 0
+      return false
+    show.heard_to = max(show.heard_to, one.at + one.count * 10000000 // one.hertz)
+    push(show.pieces, one)
+    return true
+  return false
+
+fn shorter_words(what: text) -> text
+  if length(what) > 200
+    return slice(what, 0, whole_part(what, 200))
+  return what
+
+# Hands sound to the speaker, a little ahead. Pieces that overlap are cut, and gaps are filled with silence, so that the count of frames
+# always tells the time.
+fn feed_speaker(web: Web, show: Show)
+  if length(show.pieces) == 0
+    return
+  if not web.speaker
+    web.speaker = noice.open_speaker()
+  let speaker = web.speaker
+  if not speaker
+    return
+  if speaker.device == 0
+    # Nobody hears it. The clock tells the time then.
+    clear(show.pieces)
+    return
+  while length(show.pieces) > 0
+    let one = show.pieces[0]
+    if length(show.flows) > 0 and (one.hertz != show.hertz or one.channels != show.channels)
+      if show.goes and has_sound_left(show)
+        return
+      empty_flow(web, show)
+    if length(show.flows) == 0
+      show.hertz = one.hertz
+      show.channels = one.channels
+      # What comes before the place where it begins is cut off below.
+      show.base = max(one.at, show.at)
+      show.put_to = show.base
+      let flow = noice.open_stream(speaker, one.hertz, one.channels)
+      noice.set_stream(speaker, flow, show.volume, max(show.rate, 0.01))
+      push(show.flows, flow)
+      if show.goes
+        noice.hold_stream(speaker, show.flows[0], false)
+    if show.put_to > show.at + sound_ahead
+      return
+    let each = one.channels * 2
+    let data = one.data
+    let count = one.count
+    let off = one.at - show.put_to
+    if off > 200000
+      # Not more than a second at once.
+      count = min(off, 10000000) * one.hertz // 10000000
+      if not noice.feed_stream(speaker, show.flows[0], bytes(count * each), count)
+        return
+      show.put_to += count * 10000000 // one.hertz
+      continue
+    if off < -200000
+      let cut = -off * one.hertz // 10000000
+      if cut >= count
+        remove(show.pieces, 0)
+        continue
+      count -= cut
+      let rest = bytes(count * each)
+      for i in 0..count * each
+        put_byte(rest, i, get_byte(data, cut * each + i))
+      one.data = rest
+      one.at = show.put_to
+      one.count = count
+      continue
+    if not noice.feed_stream(speaker, show.flows[0], data, count)
+      return
+    # From the start each time, so that small remainders don't add up.
+    show.put_to = show.base + (noice.frames_heard(show.flows[0]) + noice.frames_waiting(show.flows[0])) * 10000000 // show.hertz
+    remove(show.pieces, 0)
+
+# Shows the picture that is due, and leaves out those that come too late.
+fn show_picture(window: noice.Window, own: Own, show: Show)
+  while length(show.ready) > 1 and show.ready[1].at <= show.at
+    free_slot(show, show.ready[0].slot)
+    remove(show.ready, 0)
+  if length(show.ready) == 0 or show.has_shown and show.ready[0].at > show.at
+    return
+  let one = show.ready[0]
+  let link = show.link
+  if link and own.seen
+    put_picture(window, own, show, link, one)
+  show.has_shown = true
+  free_slot(show, one.slot)
+  remove(show.ready, 0)
+
+fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Ready)
+  if platform() != "windows"
+    return
+  let size = one.w * one.h * 4
+  let which = show.picture
+  if contains(own.pictures, which)
+    let old = own.pictures[which].painting
+    if not old or old.w != one.w or old.h != one.h or length(old.dots) != size
+      drop_picture(own, which)
+  if not contains(own.pictures, which)
+    let painting = noice.Painting(w=one.w, h=one.h, dots=bytes(size))
+    copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
+    noice.add_painting(window, painting)
+    own.pictures[which] = Shot(painting=painting, number=show.which)
+    own.dots += one.w * one.h + dots_more
+  else
+    let painting = own.pictures[which].painting
+    if painting
+      copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
+      noice.update_painting(window, painting)
+  own.news = true
+
+# From here on, the side with the page.
+
+# Hands on what the films of a page want.
+fn send_films(inside: Inside, pane: Pane, p: script.Page)
+  if length(p.film_orders) == 0
+    return
+  let orders = take p.film_orders
+  p.film_orders = []
+  for one in orders
+    let node = 0
+    for f in p.films
+      if f.number == one.film
+        node = f.node
+    let picture = 0
+    if node > 0
+      picture = surface_number(inside, pane, node)
+    tell(inside, Tell.film, whole(pane.serial * numbers_of_pane + one.film) + whole(picture) + whole(one.turn) + whole(int(one.what)) + whole(yes(one.is_sound)) + whole(one.at) + whole(one.long) + fine(one.by) + whole(one.w) + whole(one.h) + whole(one.channels) + whole(one.hertz) + whole(length(one.data)) + words(packed(one.data, length(one.data))))
+
+# What the window says about one.
+fn take_film(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let number = next_whole(t)
+  let turn = next_whole(t)
+  let state = next_whole(t)
+  let at = next_whole(t)
+  if t.bad or not contains(inside.leaves, which) or state < 0 or state > film_failed
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  settle_panes(inside, leaf, e)
+  let i = pane_with(leaf, number // numbers_of_pane)
+  if i < 0
+    return
+  leaf.more = true
+  script.enter_page(e, i)
+  script.film_told(e, i, number % numbers_of_pane, turn, script.FilmState(state), at)
+  script.enter_page(e, 0)

@@ -1,0 +1,28 @@
+<!DOCTYPE html><title>Starts</title><body style='margin:0'><video id=v muted style='display:block;width:320px;height:180px'></video><p>film</p>
+<script src="media.js"></script>
+<script src="common.js"></script>
+<script>
+(async () => {
+  await load();
+  const begun = performance.now();
+  await v.play();
+  await once(v, 'timeupdate'); await once(v, 'timeupdate');
+  console.log('begins after ' + Math.round(performance.now() - begun) + ' ms');
+  const one = performance.now(), at = v.currentTime;
+  await new Promise(done => setTimeout(done, 1000));
+  const late = (v.currentTime - at) * 1000 - (performance.now() - one);
+  console.log('off by ' + Math.round(late) + ' ms in a second');
+  if (Math.abs(late) > 120) throw 'the time is wrong';
+  v.pause();
+  v.currentTime = 1; await once(v, 'seeked');
+  await v.play(); await once(v, 'ended');
+  if (Math.abs(v.currentTime - 3.07) > 0.05) throw 'it ends at ' + v.currentTime;
+  say('Ended');
+})().catch(e => say('wrong: ' + e));
+document.body.onclick = async () => {
+  v.muted = false; v.volume = 0.1; v.currentTime = 0;
+  await v.play(); await once(v, 'timeupdate'); await once(v, 'timeupdate');
+  say('Loud');
+  v.onerror = () => say('Broken ' + v.error.code);
+};
+</script>

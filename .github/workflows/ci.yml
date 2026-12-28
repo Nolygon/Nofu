@@ -47,6 +47,8 @@ jobs:
       - run: build/noira.exe build main.na --window --out build/nofu.exe
       - run: build/noira.exe build apart_test.na --out build/apart_test.exe
       - run: build/apart_test.exe
+      - run: build/noira.exe build film_test.na --out build/film_test.exe
+      - run: build/film_test.exe
       - run: build/noira.exe build internet_test.na --out build/internet_test.exe
       - run: build/internet_test.exe
       - run: build/noira.exe build web_test.na --out build/web_test.exe

@@ -5,6 +5,7 @@ use noice
 use nonion
 use script
 use inside
+use films
 use frames
 use pictures
 use talk
@@ -47,6 +48,7 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   let engine = script.new_engine()
   engine.most_time = most_time
   engine.takes_frames = true
+  engine.plays_films = platform() == "windows"
   let chance: [int] = []
   for i in 0..next_count(t)
     push(chance, clamp(next_whole(t), 0, 255))
@@ -182,6 +184,7 @@ fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
   script.enter_page(e, 0)
 
 fn hear_page_of(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.Page)
+  send_films(inside, pane, p)
   while length(p.wants) > 0
     let wants = take p.wants
     p.wants = []

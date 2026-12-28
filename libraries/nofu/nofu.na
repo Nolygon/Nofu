@@ -8,6 +8,8 @@ use fetch
 use noice
 use nonion
 use apart
+use filmwork
+use films
 use internet
 use own
 use saving
@@ -40,6 +42,9 @@ record Web
   # Whether pages of Nonion get a process of their own.
   apart=false
   signal=0
+  # Where the sound of films comes out, once there is some, and how many thousandths of a second the next picture of one waits.
+  speaker:noice.Speaker
+  soon=0
   # What comes from the internet, once a page needs it.
   folder=""
   internet:fetch.Web
@@ -126,6 +131,9 @@ fn run_page() -> bool
   let words = args()
   if length(words) > 0 and words[0] == page_word
     live(words)
+    return true
+  if length(words) > 0 and words[0] == film_word
+    live_film(words)
     return true
   note_ready()
   return false
