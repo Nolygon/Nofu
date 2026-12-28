@@ -26,7 +26,7 @@ fn unpack_all(d: Decoder, r: media.Reader) -> [Unpacked]
   let out: [Unpacked] = []
   for one in r.samples
     # A file can have both.
-    if track_with(r, one.track).kind != d.kind
+    if length(r.tracks) > 0 and track_with(r, one.track).kind != d.kind
       continue
     while not give_packed(d, one.data, one.at, one.long)
       let more = next_unpacked(d)

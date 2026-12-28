@@ -182,7 +182,7 @@ fn file_trip(own: Own, stop: Stop, trip: Trip, address: text)
 fn file_film(own: Own, stop: Stop, trip: Trip, address: text)
   let file = lower(local_file(address))
   let known = false
-  for one in [".mp4", ".m4a", ".m4v", ".mp3"]
+  for one in [".mp4", ".m4a", ".m4v", ".mp3", ".webm"]
     if ends_with(file, one)
       known = true
   if not known or not may_open(stop.address, address)
@@ -397,7 +397,7 @@ fn may_be_film(own: Own, trip: Trip, load: fetch.Load) -> bool
   if load.status == 206 and not starts_with(trim(header_of(load, "content-range")), "bytes 0-")
     return false
   let start = first_of(load.body, 12)
-  let known = length(start) == 12 and (slice(start, 4, 8) == "ftyp" or starts_with(start, "ID3") or start[0] == 255 and start[1] >= 226)
+  let known = length(start) == 12 and (slice(start, 4, 8) == "ftyp" or starts_with(start, "ID3") or start[0] == 255 and start[1] >= 226 or start[0] == 26 and start[1] == 69 and start[2] == 223 and start[3] == 163)
   if known
     if length(own.known_films) >= 200
       remove(own.known_films, 0)

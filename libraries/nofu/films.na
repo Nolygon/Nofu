@@ -110,7 +110,7 @@ fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
       return
     let show = Show(which=which, number=one.film, turn=one.turn, has=[false, false], over=[false, false])
     if web.apart and count_films(own) < most_films
-      show.link = new_film_link(web.signal)
+      show.link = new_film_link(web.signal, [])
     if not show.link
       say_film(own, show, film_failed)
       return
