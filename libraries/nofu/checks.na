@@ -730,7 +730,7 @@ fn test_numbers_that_end_nothing()
 fn test_where_pages_may_lead()
   let here = "file:///home/a/one.html"
   expect(may_lead(here, "file:///home/a/two.htm") and may_lead(here, "file:///b/PAGE.HTML?x#y") and may_lead(here, "https://one.example/"))
-  for one in ["file:///home/a/cookies.txt", "file:///etc/passwd", "file:///a/b.html/c", "file:///a/b.txt?c.html", "file:///a/b.txt#.html", "file:///a/"]
+  for one in ["file:///home/a/cookies.txt%00.html", "file:///home/a/cookies.txt", "file:///etc/passwd", "file:///a/b.html/c", "file:///a/b.txt?c.html", "file:///a/b.txt#.html", "file:///a/"]
     expect(not may_lead(here, one))
   expect(not may_lead("https://one.example/", "file:///home/a/two.html"))
 
@@ -744,13 +744,17 @@ fn test_pages_that_open_others()
   let window = noice.Window()
   let web = from_web(window, "https://one.example/a")
   let page = web.pages[0]
-  if page.own
-    page.own.asked_from = "https://one.example/a"
-  let next = open_wanted(web, page, "https://two.example/")
-  let own = next.own
-  expect(own)
-  if own
-    expect(own.from == "https://one.example/a" and own.public)
+  let asks = page.own
+  if asks
+    note_asker(asks, Asker(address="https://two.example/", from="https://one.example/a"))
+    note_asker(asks, Asker(address="https://three.example/", from="http://192.168.1.1/", public=false))
+  let froms = ["https://one.example/a", "http://192.168.1.1/", "about:blank"]
+  for i, address in ["https://two.example/", "https://three.example/", "https://four.example/"]
+    let next = open_wanted(web, web.pages[0], address)
+    let own = next.own
+    expect(own)
+    if own
+      expect(own.from == froms[i] and own.public == (i != 1))
 
 # Nothing may run in the program itself once pages have processes of their own.
 fn test_no_process_no_page()

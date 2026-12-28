@@ -6,6 +6,7 @@ library "libc.so.6"
   fn l_control(what: int32, one: int, two: bytes, three: int, four: int) -> int32 = "prctl"
   fn l_control_plain(what: int32, one: int, two: int, three: int, four: int) -> int32 = "prctl"
   fn l_limit(what: int32, how: bytes) -> int32 = "setrlimit"
+  fn l_get_limit(what: int32, how: bytes) -> int32 = "getrlimit"
   fn l_place(to: bytes, from: bytes, size: int) -> int = "memmove"
 
 library "advapi32.dll"
@@ -45,6 +46,19 @@ fn lock_page() -> bool
     return t_give_back() != 0 and trusts
   return false
 
+# Where the system already allows less than this, that stays.
+fn lower_limit(what: int, most: int) -> bool
+  let both = bytes(16)
+  if l_get_limit(what, both) != 0
+    return false
+  let now = whole_in(both, 8)
+  # Without a limit it's -1.
+  if now < 0 or now > most
+    now = most
+  put_whole(both, 0, now)
+  put_whole(both, 8, now)
+  return l_limit(what, both) == 0
+
 # How many bytes of addresses this process has.
 fn addresses_now() -> int
   let about = read_file("/proc/self/status") else ""
@@ -59,14 +73,9 @@ fn lock_on_linux(calls: [int], machine: int) -> bool
   # sets aside more of them than it uses. Once it can read that there is a limit (`getrlimit`), it doesn't do that any more.
   let works = l_control_plain(1, 9, 0, 0, 0) == 0
   let room = 8589934592 + addresses_now()
-  let most = bytes(16)
-  put_whole(most, 0, room)
-  put_whole(most, 8, room)
-  works = l_limit(9, most) == 0 and works
+  works = lower_limit(9, room) and works
   # Nobody writes down what was in the memory when it crashes, which can take seconds. (0 would not count for all ways to do that.)
-  put_whole(most, 0, 1)
-  put_whole(most, 8, 1)
-  works = l_limit(4, most) == 0 and works
+  works = lower_limit(4, 1) and works
   # Nothing can give it more rights than it has now.
   works = l_control_plain(38, 1, 0, 0, 0) == 0 and works
   # A small program that the kernel asks at each call: 32 reads a number, 21 compares, 69 looks for a bit, and 6 answers.

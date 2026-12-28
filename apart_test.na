@@ -10,7 +10,6 @@ library "kernel32.dll"
   fn w_open(how: int32, inherits: int32, number: int32) -> int = "OpenProcess"
   fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
   fn w_close(which: int) -> int32 = "CloseHandle"
-  fn w_own() -> int32 = "GetCurrentProcessId"
 
 library "ntdll.dll"
   fn w_hold(process: int) -> int32 = "NtSuspendProcess"
@@ -291,7 +290,7 @@ fn look_at_rights(process: int)
     let files = list_folder(f"/proc/{process}/fd") else []
     check(length(files) == 5, "it has no other files open")
   else if platform() == "windows"
-    let desk = f"nofu-{w_own()}"
+    let desk = environment("NOFU_DESK")
     let there = w_desktop(name_of(desk), 0, 0, 1)
     check(there != 0, "it is on a desktop that nobody sees")
     w_leave(there)

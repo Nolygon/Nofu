@@ -344,7 +344,7 @@ fn take_ways(web: Web, own: Own)
       if load.problem == "" and load.status < 400 and may_have(way.font, first_of(load.body, 4096))
         data = packed(load.body, length(load.body))
         foreign = load.crossed or fetch.origin_of(load.address) != way.home
-        if way.font and foreign and is_web(way.whose) and not lets_read(load, way.whose, false)
+        if way.font and foreign and not is_file_address(way.whose) and not lets_read(load, way.whose, false)
           data = ""
     say_to(own, Ask.picture, whole(way.which) + words(data) + whole(yes(foreign)))
     fetch.stop(net, way.id)

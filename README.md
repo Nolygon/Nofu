@@ -48,6 +48,7 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `clear_cookies(web)`: forgets all cookies and all that websites keep, and with them the sign-ins
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
 - `open_wanted(web, page, address: text) -> Page`: the same for an address from `page.wants`. Use it for these, so that the new page counts as opened by that website and doesn't get cookies that are only for its own pages
+- `go_wanted(page, address: text)`: opens such an address in the same page
 - `hear(web, window)`: once in every frame, before the pages. It brings what is in each `Page` up to date
 - `show_page(web, window, ui, page)`: shows a page in the next part of the layout
 - `show_page_at(web, window, ui, page, place: [number])`: the same at a left, top, width and height

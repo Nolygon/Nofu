@@ -38,6 +38,9 @@ record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Draw
 # what is in them, and which of them came.
 record Sheets ticket=0 number=0 since=0 ids:[int] texts:[text] good:[bool] asks:[int] places:[text] headers:[text]
 
+# The page that asked for this address, and whether that page came from the internet.
+record Asker address="" from="" public=true
+
 record Own
   stops:[Stop]
   # Whose pages the other side has, by `site_of`. Those of another website get a process of their own.
@@ -75,9 +78,8 @@ record Own
   hidden_at=0
   # When it was last looked at how much memory the process takes.
   weighed_at=0
-  # The page that asked for what is in `Page.wants`, and whether it came from the internet.
-  asked_from=""
-  asked_public=true
+  # Who asked for the newest addresses in `Page.wants`.
+  askers:[Asker]
   away:[int]
   focus=true
   # The icon that is on its way, and the address of the one that is there.
@@ -418,7 +420,7 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
     else
       let link = own.link
       if not link
-        own.sends = sends
+        # Without a process there is nobody who would ever read them.
         return
       for one in sends
         send_to(link, one)
@@ -753,6 +755,10 @@ fn local_file(address: text) -> text
     if at >= 0
       out = slice(out, 0, at)
   out = replace(plain_letters(out), "\\", "/")
+  for i in 0..length(out)
+    if out[i] < 32
+      # No file has such a name, and what comes behind a zero would only be there for show.
+      return ""
   if starts_with(out, "//")
     # On Windows, that is another computer, which would hear who the person is.
     return ""
@@ -1083,6 +1089,19 @@ fn warn(own: Own, what: text, left: number, bottom: number)
   own.said_bottom = bottom
   own.news = true
 
+fn note_asker(own: Own, take one: Asker)
+  if length(own.askers) >= 50
+    remove(own.askers, 0)
+  push(own.askers, one)
+
+# Who asked for this address last. Without anybody, it's as if a page of nobody had asked.
+fn asker_of(own: Own, address: text) -> Asker
+  for k in 0..length(own.askers)
+    let one = own.askers[length(own.askers) - 1 - k]
+    if one.address == address
+      return copy(one)
+  return Asker(address=address, from="about:blank")
+
 # The page wants another address, in a window with this name.
 fn wants(page: Page, own: Own, stop: Stop, said: text, name: text)
   own.news = true
@@ -1107,8 +1126,7 @@ fn wants(page: Page, own: Own, stop: Stop, said: text, name: text)
     own.body = ""
   else if takes_wish(own)
     push(page.wants, copy(address))
-    own.asked_from = copy(stop.address)
-    own.asked_public = not stop.near
+    note_asker(own, Asker(address=copy(address), from=copy(stop.address), public=not stop.near))
   else
     warn(own, "The website tried to open a new page by itself.", -1.0, -1.0)
 

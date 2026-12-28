@@ -76,7 +76,7 @@ fn main()
       noice.set_title(window, title + " - Nofu")
     # Links that want a window of their own open here.
     if length(page.wants) > 0
-      nofu.go(page, page.wants[0])
+      nofu.go_wanted(page, page.wants[0])
       page.wants = []
 
     if seeks

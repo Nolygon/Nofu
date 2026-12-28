@@ -70,6 +70,7 @@ library "advapi32.dll"
 const page_word = "--nofu-page"
 const film_word = "--nofu-film"
 const ready_name = "NOFU_PAGES"
+const desk_word = "NOFU_DESK"
 
 # How much is read or written in one go, and the longest message of a page.
 const one_go = 262144
@@ -247,6 +248,11 @@ fn push_out(link: Link)
     wrote = true
   if link.left_at >= length(link.left)
     link.left = ""
+    link.left_at = 0
+  else if link.left_at > 1048576
+    # Otherwise what is long gone would stay in memory as long as the other side is a little behind.
+    let rest = slice(link.left, link.left_at, length(link.left))
+    link.left = rest
     link.left_at = 0
   if platform() == "windows"
     if wrote
@@ -571,6 +577,19 @@ fn memory_of(link: Link) -> int
       return count * 1024
   return 0
 
+# One desktop is for all pages of the program. Nobody else can know its name before, and have a desktop ready that is called the same.
+fn desk_name_now() -> text
+  let out = environment(desk_word)
+  let start = f"nofu-{w_own_number()}-"
+  if starts_with(out, start)
+    return out
+  out = start
+  let chance = fetch.chance(16)
+  for i in 0..length(chance)
+    out += text(get_byte(chance, i) + 100)
+  w_variable(wide(desk_word), wide(out))
+  return out
+
 fn start_windows_page(link: Link) -> bool
   # Everything in this job ends with the program, nothing in it can start another program, and it gets only so much memory.
   link.job = w_job(0, 0)
@@ -583,7 +602,7 @@ fn start_windows_page(link: Link) -> bool
   put_int32(screen, 0, 255)
   if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0 or w_set_job(link.job, 4, screen, 4) == 0
     return false
-  let desk = f"nofu-{w_own_number()}"
+  let desk = desk_name_now()
   link.desktop = hidden_desktop(desk)
   if link.desktop == 0
     return false
@@ -607,7 +626,11 @@ fn start_windows_page(link: Link) -> bool
   let size = bytes(8)
   w_new_list(0, 1, 0, size)
   let list = bytes(max(whole_in(size, 0), 64))
-  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, handle_bytes, 0, 0) == 0
+  if w_list_in(list, 1, 0, size) == 0
+    w_close(prints)
+    return false
+  if w_add(list, 0, 131074, handles, handle_bytes, 0, 0) == 0
+    w_end_list(list)
     w_close(prints)
     return false
   let start = bytes(112)
