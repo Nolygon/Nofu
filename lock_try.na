@@ -1,0 +1,174 @@
+# Tries ways to take rights from a process on Windows, and says how each of them went.
+use noice
+
+library "advapi32.dll"
+  fn t_open(process: int, how: int32, out: bytes) -> int32 = "OpenProcessToken"
+  fn t_about(token: int, what: int32, out: bytes, size: int32, needs: bytes) -> int32 = "GetTokenInformation"
+  fn t_restrict(token: int, how: int32, denies: int32, denied: bytes, privileges: int32, taken: int, limits: int32, limited: bytes, out: bytes) -> int32 = "CreateRestrictedToken"
+  fn t_copy(token: int, how: int32, safety: int, level: int32, kind: int32, out: bytes) -> int32 = "DuplicateTokenEx"
+  fn t_lend(thread: bytes, token: int) -> int32 = "SetThreadToken"
+  fn t_give_back() -> int32 = "RevertToSelf"
+  fn t_set(token: int, what: int32, value: bytes, size: int32) -> int32 = "SetTokenInformation"
+  fn w_start_as(token: int, program: bytes, line: bytes, one: int, two: int, inherits: int32, how: int32, around: int, folder: int, start: bytes, out: bytes) -> int32 = "CreateProcessAsUserW"
+
+library "kernel32.dll"
+  fn w_error() -> int32 = "GetLastError"
+  fn w_close(which: int) -> int32 = "CloseHandle"
+  fn w_go_on(thread: int) -> int32 = "ResumeThread"
+  fn w_wait(which: int, time: int32) -> int32 = "WaitForSingleObject"
+  fn w_code(process: int, code: bytes) -> int32 = "GetExitCodeProcess"
+  fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
+  fn to_wide(kind: int32, how: int32, from: text, size: int32, to: bytes, room: int32) -> int32 = "MultiByteToWideChar"
+
+library "msvcrt.dll"
+  fn place_of(to: bytes, from: bytes, size: int) -> int = "memmove"
+
+library "ws2_32.dll"
+  fn n_begin(version: int32, about: bytes) -> int32 = "WSAStartup"
+  fn n_socket(family: int32, kind: int32, how: int32) -> int = "socket"
+
+fn put_whole(to: bytes, at: int, value: int)
+  put_int32(to, at, bit_and(value, 4294967295))
+  put_int32(to, at + 4, bit_and(shift_right(value, 32), 4294967295))
+
+fn whole_in(from: bytes, at: int) -> int
+  return bit_or(bit_and(get_int32(from, at), 4294967295), shift_left(get_int32(from, at + 4), 32))
+
+fn wide(what: text) -> bytes
+  let count = to_wide(65001, 0, what, -1, bytes(2), 0)
+  let out = bytes(max(count, 1) * 2)
+  to_wide(65001, 0, what, -1, out, count)
+  return out
+
+fn main()
+  if platform() != "windows"
+    return
+  if length(args()) > 0 and args()[0] == "child"
+    if platform() == "windows"
+      child(args()[1])
+    return
+  # Which rights the process has, which its first thread has until it gives them back, and whether it gets a hidden console or none.
+  for rights in ["all", "groups", "lockdown", "limited", "logon"]
+    for thread in ["none", "same", "whole"]
+      for console in [134217728, 8]
+        if platform() == "windows"
+          try_one(rights, thread, console)
+
+fn child(low: text)
+  if platform() == "windows"
+    t_give_back()
+    let out = 100
+    read_file("README.md") else problem
+      out += 1
+    let about = bytes(512)
+    n_begin(514, about)
+    let socket = n_socket(2, 1, 6)
+    if socket == -1
+      out += 2
+    write_file("build/x.txt", "x") else problem
+      out += 4
+    exit(out)
+
+fn about_token(token: int, what: int) -> bytes
+  let needs = bytes(4)
+  t_about(token, what, bytes(0), 0, needs)
+  let out = bytes(max(int(get_int32(needs, 0)), 16))
+  t_about(token, what, out, length(out), needs)
+  return out
+
+fn sid(kind: int, last: int) -> bytes
+  let out = bytes(12)
+  put_byte(out, 0, 1)
+  put_byte(out, 1, 1)
+  put_byte(out, 7, kind)
+  put_int32(out, 8, last)
+  return out
+
+fn made(kind: text) -> int
+  if platform() == "windows"
+    let own = bytes(8)
+    t_open(-1, 983551, own)
+    let token = whole_in(own, 0)
+    if kind == "whole" or kind == "all"
+      return token
+    let user = about_token(token, 1)
+    let groups = about_token(token, 2)
+    let count = int(get_int32(groups, 0))
+    let list = bytes((count + 1) * 16)
+    let many = 0
+    let logon = 0
+    for i in 0..count
+      let how = get_int32(groups, 16 + i * 16)
+      if bit_and(how, 3221225472) == 3221225472
+        logon = whole_in(groups, 8 + i * 16)
+        if kind == "logon" or kind == "limited"
+          continue
+      if bit_and(how, 32) == 0
+        put_whole(list, many * 16, whole_in(groups, 8 + i * 16))
+        many += 1
+    let with_user = bytes(length(list))
+    for i in 0..length(list)
+      put_byte(with_user, i, get_byte(list, i))
+    put_whole(with_user, many * 16, whole_in(user, 0))
+    let out = bytes(8)
+    let good = 0
+    let nobody = sid(0, 0)
+    let everyone = sid(1, 0)
+    let limited = sid(5, 12)
+    let some = bytes(64)
+    if kind == "same"
+      good = t_restrict(token, 1, 0, bytes(0), 0, 0, many + 1, with_user, out)
+    else if kind == "groups"
+      good = t_restrict(token, 1, many + 1, with_user, 0, 0, 0, bytes(0), out)
+    else if kind == "lockdown"
+      put_whole(some, 0, place_of(nobody, nobody, 0))
+      good = t_restrict(token, 1, many + 1, with_user, 0, 0, 1, some, out)
+    else if kind == "logon"
+      put_whole(some, 0, logon)
+      good = t_restrict(token, 1, many + 1, with_user, 0, 0, 1, some, out)
+    else if kind == "limited"
+      put_whole(some, 0, logon)
+      put_whole(some, 16, place_of(everyone, everyone, 0))
+      put_whole(some, 32, place_of(limited, limited, 0))
+      good = t_restrict(token, 1, 0, bytes(0), 0, 0, 3, some, out)
+    if good == 0
+      print(f"  no token {kind}: {int(w_error())}")
+      return 0
+    return whole_in(out, 0)
+  return 0
+
+fn try_one(rights: text, thread: text, console: int)
+  if platform() == "windows"
+    let token = made(rights)
+    if token == 0
+      return
+    let start = bytes(104)
+    put_int32(start, 0, 104)
+    let out = bytes(24)
+    let line = f"\"{own_path()}\" child x"
+    if w_start_as(token, wide(own_path()), wide(line), 0, 0, 0, 4 + console, 0, 0, start, out) == 0
+      print(f"{rights} {thread} {console}: not started, {int(w_error())}")
+      return
+    let process = whole_in(out, 0)
+    let first = whole_in(out, 8)
+    if thread != "none"
+      let from = made(thread)
+      let copied = bytes(8)
+      t_copy(from, 983551, 0, 2, 2, copied)
+      let which = bytes(8)
+      put_whole(which, 0, first)
+      if t_lend(which, whole_in(copied, 0)) == 0
+        print(f"  can't lend: {int(w_error())}")
+    w_go_on(first)
+    let code = bytes(4)
+    if w_wait(process, 8000) != 0
+      w_end(process, 5)
+      print(f"{rights} {thread} {console}: hangs")
+      return
+    w_code(process, code)
+    let got = bit_and(get_int32(code, 0), 4294967295)
+    let said = ""
+    if got >= 100 and got < 108
+      let bits = got - 100
+      said = f"runs, reads {bit_and(bits, 1) == 0}, internet {bit_and(bits, 2) == 0}, writes {bit_and(bits, 4) == 0}"
+    print(f"{rights} {thread} {console}: {got} {said}")
