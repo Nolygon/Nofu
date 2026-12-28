@@ -442,6 +442,11 @@ fn new_windows_link(signal: int, word: text, size: int, most: int) -> Link?
   if view == 0 or not start_windows_page(link)
     if link.process != 0
       w_end(link.process, 1)
+      w_close(link.process)
+    if link.job != 0
+      w_close(link.job)
+    if view != 0
+      w_end_view(view)
     w_close(map)
     w_close(calls)
     if link.words != 0

@@ -30,6 +30,9 @@ const news_each = 250000
 
 const most_waiting_bytes = 67108864
 
+# Unpacked sound, about 20 minutes of it. The process unpacks all that the page has.
+const most_waiting_sound = 268435456
+
 record Piece at=0 count=0 hertz=0 channels=0 data:bytes
 
 record Ready slot=0 at=0 long=0 w=0 h=0
@@ -63,6 +66,7 @@ record Show
   heard_to=0
   seen_to=0
   has_shown=false
+  shown_in=-1
   # How many frames the speaker had played when the film went on, or -1 once it plays more. It takes a moment to start.
   before=-1
   told_at=0
@@ -222,7 +226,7 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
       link.broken = true
   if link.broken
     let what = last_words(link)
-    print_error("Nofu: the process of a film ended with the code " + end_code(link) + ". " + what)
+    print_error("Nofu: the process of a film ended with the code " + end_code(link) + ". " + plain_line(what))
     fail_show(web, own, show)
     return
   note_time(show)
@@ -290,12 +294,12 @@ fn hear_film_process(show: Show, message: text) -> bool
   let t = Talk(what=message)
   let kind = next_whole(t)
   if kind == int(FilmTell.failed)
-    print_error("Nofu: a film can't be shown: " + shorter_words(next_words(t)))
+    print_error("Nofu: a film can't be shown: " + plain_line(next_words(t)))
     return false
   let turn = next_whole(t)
   if kind == int(FilmTell.ready)
     let one = Ready(slot=next_whole(t), at=next_whole(t), long=next_whole(t), w=next_whole(t), h=next_whole(t))
-    if t.bad or one.slot < 0 or one.slot >= slots or one.w < 2 or one.h < 2 or one.w > 8192 or one.h > 8192 or one.w * one.h * 4 > slot_size or length(show.ready) >= slots
+    if t.bad or one.slot < 0 or one.slot >= slots or one.w < 2 or one.h < 2 or one.w > 8192 or one.h > 8192 or one.w * one.h * 4 > slot_size or abs(one.at) > longest_film or length(show.ready) >= slots
       return false
     if turn != show.turn
       free_slot(show, one.slot)
@@ -313,22 +317,42 @@ fn hear_film_process(show: Show, message: text) -> bool
     return not t.bad
   if kind == int(FilmTell.sound)
     let one = Piece(at=next_whole(t), hertz=next_whole(t), channels=next_whole(t), count=next_whole(t))
-    if t.bad or one.count < 1 or one.count > 100000 or one.channels < 1 or one.channels > 2 or one.hertz < 1000 or one.hertz > 200000 or length(show.pieces) > 10000
+    if t.bad or one.count < 1 or one.count > 100000 or one.channels < 1 or one.channels > 2 or one.hertz < 1000 or one.hertz > 200000 or abs(one.at) > longest_film or length(show.pieces) > 10000
       return false
     if turn != show.turn
       return true
     one.data = unpacked(next_words(t), one.count * one.channels * 2)
     if t.bad or length(one.data) == 0
       return false
+    # Looking at all of them each time would take long.
+    if length(show.pieces) % 32 == 31 and has_too_much(show)
+      return false
     show.heard_to = max(show.heard_to, one.at + one.count * 10000000 // one.hertz)
     push(show.pieces, one)
     return true
   return false
 
-fn shorter_words(what: text) -> text
-  if length(what) > 200
-    return slice(what, 0, whole_part(what, 200))
-  return what
+# Words of a process that a film may have taken over: one line, and nothing in it that a terminal would obey.
+fn plain_line(what: text) -> text
+  if not are_letters(what)
+    return "(no letters)"
+  let out = bytes(min(length(what), 200) + 1)
+  let count = length(what)
+  if count > 200
+    count = whole_part(what, 200)
+  for i in 0..count
+    let one = what[i]
+    if one < 32 or one == 127
+      one = 32
+    put_byte(out, i, one)
+  return text_in(out)
+
+# Whether so much sound waits that its process can't mean well.
+fn has_too_much(show: Show) -> bool
+  let all = 0
+  for one in show.pieces
+    all += length(one.data)
+  return all > most_waiting_sound
 
 # Hands sound to the speaker, a little ahead. Pieces that overlap are cut, and gaps are filled with silence, so that the count of frames
 # always tells the time.
@@ -375,7 +399,8 @@ fn feed_speaker(web: Web, show: Show)
       show.put_to += count * 10000000 // one.hertz
       continue
     if off < -200000
-      let cut = -off * one.hertz // 10000000
+      # No piece is longer than a hundred seconds.
+      let cut = min(-off, 1000000000) * one.hertz // 10000000
       if cut >= count
         remove(show.pieces, 0)
         continue
@@ -413,11 +438,20 @@ fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Read
     return
   let size = one.w * one.h * 4
   let which = show.picture
+  # A page that names another place each time doesn't fill the memory.
+  if show.shown_in != which and contains(own.pictures, show.shown_in)
+    drop_picture(own, show.shown_in)
+  show.shown_in = which
   if contains(own.pictures, which)
     let old = own.pictures[which].painting
     if not old or old.w != one.w or old.h != one.h or length(old.dots) != size
       drop_picture(own, which)
   if not contains(own.pictures, which)
+    let more = one.w * one.h + dots_more
+    if own.dots + more > many_dots and own.at >= 0
+      drop_pictures(own, own.stops[own.at].number)
+    if own.dots + more > most_dots_kept
+      return
     let painting = noice.Painting(w=one.w, h=one.h, dots=bytes(size))
     copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
     noice.add_painting(window, painting)
