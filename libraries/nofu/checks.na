@@ -315,3 +315,75 @@ fn test_what_websites_keep()
   let fresh = empty.pages[0].own
   if fresh
     expect(not contains(store_words(empty, fresh, true), "name"))
+
+fn test_memory_that_scripts_can_fill()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  let large = join(filled(4000000, "a"), "")
+  for i in 0..40
+    hears(web, window, whole(int(Tell.loads)) + whole(1) + whole(i) + words("fetch") + words("POST") + words("https://one.example/slow") + list_words([]) + words(large) + whole(0) + words("follow"))
+  expect(length(own.trips) == most_sent // 4000000)
+  end_trips(web, own, false)
+  for i in 0..10
+    hears(web, window, whole(int(Tell.says)) + whole(1) + whole(1) + words("log") + words(large))
+  expect(length(page.said) == 10 and length(page.said[9]) <= 2000)
+  expect(hears(web, window, whole(int(Tell.says)) + whole(1) + whole(5000) + join(filled(10000, words("a")), "")) == "refused")
+
+# Going back and loading again is done for whoever asked for the page the first time.
+fn test_steps_remember_who_asked()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  let home = "http://192.168.1.1/cgi?reboot=1"
+  hears(web, window, whole(int(Tell.goes)) + whole(1) + words(home) + whole(0))
+  own.going = false
+  come_in(web, window, page, own, home, Answer(problem="This is in the network at home."))
+  reload_own(page)
+  expect(own.from == "https://one.example/" and own.public)
+  own.going = false
+  step_own(page, -1)
+  expect(own.from == "")
+  own.going = false
+  come_in(web, window, page, own, "https://one.example/", Answer(source="<title>Good</title>"))
+  own.shown = Shown(number=own.stops[own.at].number)
+  hears(web, window, whole(int(Tell.steps)) + whole(own.stops[own.at].number) + whole(1))
+  expect(page.address == home and own.from == "https://one.example/" and own.public and not own.shown)
+
+fn test_one_owner_of_many_websites()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  forget_stores(web)
+  let half = join(filled(1000000, "a"), "")
+  let all = 0
+  for i in 0..12
+    let own = page.own
+    if own
+      own.again = false
+      come_in(web, window, page, own, f"https://a{i}.one.example/", Answer())
+      change_store(web, own, true, "name", true, half)
+      all += length(store_words(web, own, true)) // 1000000
+      save_stores(web, true)
+      save_stores(web, true)
+      expect(length(web.stores) <= 1)
+  expect(all == most_large)
+  let own = page.own
+  if own
+    come_in(web, window, page, own, "https://a0.one.example/", Answer())
+    expect(length(store_words(web, own, true)) > 1000000)
+  forget_stores(web)
+
+fn test_only_https()
+  let load = fetch.Load(status=302, address="https://one.example/a", host="one.example", said=["location", "http://one.example/a"])
+  load.asks = fetch.Request(only_https=true)
+  fetch.finish(load)
+  expect(load.done and load.problem != "")

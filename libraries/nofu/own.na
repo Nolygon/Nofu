@@ -19,8 +19,9 @@ use webfonts
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`. A page can have several of these in a row, and `step` counts them.
-# `back` is how far it was scrolled before it had to load again, or 0.
-record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0
+# `back` is how far it was scrolled before it had to load again, or 0. `from` and `public` are those of `Own` at the time, so that nobody
+# goes on for the person later what a website began.
+record Stop number=0 offset=0.0 address="" title="" problem="" near=false step=0 back=0.0 from="" public=false
 
 # The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
@@ -163,11 +164,16 @@ fn reload_own(page: Page)
   own.going = true
   own.again = true
   # What a form sent isn't sent twice.
-  own.from = ""
+  come_from(own)
   own.type = ""
   own.body = ""
   page.wanted = copy(own.stops[own.at].address)
   page.loading = true
+
+# The page loads again for whoever asked for it the first time.
+fn come_from(own: Own)
+  own.from = copy(own.stops[own.at].from)
+  own.public = own.stops[own.at].public
 
 fn stop_own(page: Page)
   let own = page.own
@@ -182,7 +188,6 @@ fn step_own(page: Page, by: int)
     return
   own.going = false
   own.ends_load = true
-  own.from = ""
   own.type = ""
   own.body = ""
   let before = own.stops[own.at].number
@@ -191,7 +196,9 @@ fn step_own(page: Page, by: int)
   if stop.number == 0 or stop.number != before
     own.ends_parts = true
   if stop.number == 0
-    # It isn't there any more, so it loads again.
+    # It isn't there any more, so it loads again. Until then nothing of another page stands under its address.
+    own.shown = none
+    come_from(own)
     own.going = true
     own.again = true
     page.wanted = copy(stop.address)
@@ -327,6 +334,8 @@ fn lose(page: Page, own: Own, why: text)
     for id in sheets.ids
       push(own.ended, id)
   own.grants = []
+  # A click on the page of before says nothing about the next one.
+  own.wished = 0
   if own.icon
     push(own.ended, own.icon.id)
   own.icon = none
@@ -371,7 +380,7 @@ fn watch(page: Page, own: Own)
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1)
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem), near=now.near, step=now.step + 1, from=copy(now.from), public=now.public)
   leave_later(own)
   push(own.stops, next)
   own.at += 1
@@ -465,6 +474,8 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     stop.address = copy(address)
     stop.problem = answer.problem
     stop.near = answer.near
+    stop.from = copy(own.from)
+    stop.public = own.public
     aims = stop.offset < 0.0
     if stop.offset > 0.0
       stop.back = stop.offset
@@ -474,7 +485,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
       say_to(own, Ask.drop, whole(before))
   else
     leave_later(own)
-    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near))
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem, near=answer.near, from=copy(own.from), public=own.public))
     own.at = length(own.stops) - 1
     leave_oldest(own)
     say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source) + about_browser(web, own, address))
@@ -750,11 +761,14 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
   else if kind == int(Tell.cookie)
     keep_cookie_of(web, own, stop, next_words(t))
   else if kind == int(Tell.says)
-    for i in 0..next_count(t)
+    let count = next_count(t)
+    if count > 100
+      return false
+    for i in 0..count
       let line = next_letters(t) + ": " + next_letters(t)
       if t.bad
         return false
-      push(page.said, line)
+      push(page.said, slice(line, 0, whole_part(line, most_line)))
     while length(page.said) > most_said
       remove(page.said, 0)
   else

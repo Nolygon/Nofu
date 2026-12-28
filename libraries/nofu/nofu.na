@@ -347,6 +347,10 @@ fn clear_cookies(web: Web)
   if web.engine == "Nonion"
     forget_cookies(web)
     forget_stores(web)
+    for page in web.pages
+      let own = page.own
+      if own
+        own.stores = {}
 
 # Closes all pages. Call it before `noice.close_window` in a program that goes on after that.
 fn close_web(web: Web)

@@ -150,7 +150,9 @@ fn may_be_script(load: fetch.Load) -> bool
   let start = trim(first_of(load.body, 1024))
   if starts_with(start, from_bytes([239, 187, 191]))
     start = trim(slice(start, 3, length(start)))
-  for sign in ["<", "[", ")]}", "{\"", "{ \"", "{\n", "{\r", "%PDF", "PK"]
+  if starts_with(start, "{") and starts_with(trim(slice(start, 1, length(start))) + "\"", "\"")
+    return false
+  for sign in ["<", "[", ")]}", "%PDF", "PK"]
     if starts_with(start, sign)
       return false
   return true
@@ -219,9 +221,10 @@ fn may_have(font: bool, start: text) -> bool
     return is_font(start)
   return is_picture(start)
 
-# Whether an answer is a style sheet, by what the website says.
-fn is_sheet(load: fetch.Load) -> bool
-  return contains(["", "text/css"], lower(trim(split(load.type + ";", ";")[0])))
+# Whether an answer is a style sheet, by what the website says. For the page of another website it has to say so.
+fn is_sheet(load: fetch.Load, page: text) -> bool
+  let type = lower(trim(split(load.type + ";", ";")[0]))
+  return type == "text/css" or type == "" and not is_other(page, load.address)
 
 # The person did something on the page.
 fn note_wish(own: Own)

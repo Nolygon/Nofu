@@ -13,6 +13,10 @@ use trips
 # How long a website may take for the beginning of its answer, in millionths of a second.
 const most_silence = 20000000
 
+# How many bytes one answer can have, and all that are on their way or wait for their page.
+const most_answer = 134217728
+const most_held = 536870912
+
 fn is_web(address: text) -> bool
   let start = lower(slice(address, 0, min(length(address), 8)))
   return starts_with(start, "http://") or starts_with(start, "https://")
@@ -32,6 +36,7 @@ fn work_on_loads(web: Web, window: noice.Window)
   if not net
     return
   fetch.work(net, 4)
+  hold_down(net)
   for load in net.loads
     if not load.done
       # Nothing wakes the window for it.
@@ -39,8 +44,28 @@ fn work_on_loads(web: Web, window: noice.Window)
         window.soon = 10
       return
 
+# Websites can't fill the memory with answers that never end: when all together take too much, the largest go.
+fn hold_down(net: fetch.Web)
+  while true
+    let all = 0
+    let most = 0
+    let which = 0
+    for load in net.loads
+      let asks = load.asks
+      if not asks or asks.most == 0
+        # Downloads go to the disk.
+        continue
+      let size = fetch.size_of_load(load)
+      all += size
+      if size > most
+        most = size
+        which = load.id
+    if all <= most_held or which == 0
+      return
+    fetch.end_with(net, which, "the website sends more than fits in here")
+
 fn begin_page(web: Web, own: Own, address: text) -> int
-  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public)
+  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public, most=most_answer)
   if own.type != ""
     asks.method = "POST"
     asks.type = copy(own.type)
@@ -58,6 +83,8 @@ fn begin_part_with(web: Web, from: Stop, address: text, take asks: fetch.Request
   asks.address = address
   asks.from = copy(from.address)
   asks.public = not from.near
+  asks.most = most_answer
+  asks.only_https = starts_with(lower(from.address), "https:")
   return begin_load(web, asks)
 
 fn begin_load(web: Web, asks: fetch.Request) -> int
@@ -107,6 +134,9 @@ fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
         warn(own, "The website tried to save another file by itself.", -1.0, -1.0)
         return
       own.saves += 1
+      let asks = begun.asks
+      if asks
+        asks.most = 0
       begin_download(web, page, own, own.load, copy(begun.address), copy(begun.name), begun.expected)
       own.load = 0
       return
@@ -160,7 +190,11 @@ fn page_from(load: fetch.Load) -> Answer
 fn take_sheets(web: Web, own: Own)
   let i = 0
   while i < length(own.sheets)
-    if are_there(web, own.sheets[i])
+    let from = ""
+    let stop = stop_of_page(own, own.sheets[i].number)
+    if stop
+      from = copy(stop.address)
+    if are_there(web, own.sheets[i], from)
       let sheets = own.sheets[i]
       if own.at >= 0 and own.stops[own.at].number == sheets.number
         let out = whole(sheets.ticket)
@@ -171,7 +205,8 @@ fn take_sheets(web: Web, own: Own)
     else
       i += 1
 
-fn are_there(web: Web, sheets: Sheets) -> bool
+# `from` is the address of the page.
+fn are_there(web: Web, sheets: Sheets, from: text) -> bool
   let net = web.internet
   let out = true
   for i, id in sheets.ids
@@ -183,7 +218,7 @@ fn are_there(web: Web, sheets: Sheets) -> bool
         continue
       let load = fetch.look(net, id)
       if load
-        if load.problem == "" and load.status < 400 and is_sheet(load)
+        if load.problem == "" and load.status < 400 and is_sheet(load, from)
           sheets.texts[i] = fetch.page_text(load)
           sheets.good[i] = true
       fetch.stop(net, id)

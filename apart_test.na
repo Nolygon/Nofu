@@ -192,6 +192,8 @@ fn until_title(window: noice.Window, ui: noice.Ui, web: nofu.Web, which: int, ti
   let begun = clock()
   while web.pages[which].title != title or web.pages[which].loading
     if clock() - begun > 20000000
+      for line in web.pages[which].said
+        print("  " + line)
       give_up(f"page {which} isn't at {title} but at {web.pages[which].title}, with the problem \"{web.pages[which].problem}\"")
     turn(window, ui, web, noice.Input())
     sleep(1000)

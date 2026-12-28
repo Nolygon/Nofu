@@ -11,19 +11,26 @@ use talk
 
 # A load for a script: the number of the page, the one that the script has for it, and the one of `fetch`. `kind` says what it is for, as
 # in `Want.words` of Nonion's `script`. `asks_first` is true when it only asks another website whether something may be sent.
-record Trip page=0 number=0 id=0 since=0 kind="" address="" other=false cookies=false asks_first=false
+record Trip page=0 number=0 id=0 since=0 kind="" address="" other=false cookies=false asks_first=false size=0
 
-# What one website keeps on this computer. `file` is "" for what goes with the tab.
-record Store words:{text: text} size=0 file="" changed=false saved=0
+# What one website keeps on this computer, and how much that can be. `file` is "" for what goes with the tab. `owner` is who has the
+# website, because one person can have any number of them, such as a.one.example and b.one.example.
+record Store words:{text: text} size=0 most=0 owner="" file="" changed=false saved=0
 
 # How many loads of scripts can be on their way at once, and how many yeses of other websites are remembered.
 const most_trips = 1000
 const most_grants = 1000
 
-# How much an answer can have for a script, how much a website can keep, and in how many pieces.
-const most_answer = 134217728
+# How much scripts can send at once, how much a website can keep, and in how many pieces.
+const most_sent = 67108864
 const most_store = 10485760
+const most_small_store = 262144
 const most_names = 100000
+
+# How many websites of one owner can keep much, how many can keep anything, and how much all can keep for one tab.
+const most_large = 5
+const most_stores = 100
+const most_of_tab = 52428800
 
 fn lost(own: Own, page: int, number: int)
   say_to(own, Ask.loaded, whole(page) + whole(number) + whole(0))
@@ -45,6 +52,13 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
     file_trip(own, stop, trip, address)
     return
   if not is_web(address) or not is_word_of_header(method) or contains(["CONNECT", "TRACE", "TRACK"], upper(method)) or length(own.trips) >= most_trips
+    lost(own, trip.page, trip.number)
+    return
+  trip.size = length(body)
+  let sent = trip.size
+  for one in own.trips
+    sent += one.size
+  if sent > most_sent
     lost(own, trip.page, trip.number)
     return
   trip.address = address
@@ -223,7 +237,7 @@ fn store_of(web: Web, own: Own, stays: bool) -> Store
       web.stores[site] = read_store(web, site)
     return web.stores[site]
   if not contains(own.stores, site)
-    own.stores[site] = Store()
+    own.stores[site] = Store(most=most_store)
   return own.stores[site]
 
 fn store_words(web: Web, own: Own, stays: bool) -> text
@@ -237,8 +251,14 @@ fn change_store(web: Web, own: Own, stays: bool, name: text, there: bool, value:
     size -= length(name) + length(store.words[name])
   if there
     size += length(name) + length(value)
-    if size > most_store or length(store.words) >= most_names
+    if size > store.most or length(store.words) >= most_names
       return
+    if not stays
+      let all = size - store.size
+      for site, one in own.stores
+        all += one.size
+      if all > most_of_tab
+        return
     store.words[name] = value
   else if contains(store.words, name)
     remove(store.words, name)
@@ -252,26 +272,53 @@ fn store_folder(web: Web) -> text
 
 # The first line of the file is the website, in case two ever get the same name.
 fn read_store(web: Web, site: text) -> Store
-  let out = Store()
-  if web.folder == "" or site == ""
-    return out
-  let name = ""
-  let hash = fetch.try_hash(256, bytes_from(site))
-  for i in 0..min(length(hash), 16)
-    name += slice("0123456789abcdef", get_byte(hash, i) // 16, get_byte(hash, i) // 16 + 1) + slice("0123456789abcdef", get_byte(hash, i) % 16, get_byte(hash, i) % 16 + 1)
-  out.file = store_folder(web) + "/" + name
-  let what = read_file(out.file) else ""
+  let out = Store(owner=fetch.owner_of(split(site, " ")[0]))
+  if out.owner == ""
+    out.owner = copy(site)
+  let others = 0
+  for name, one in web.stores
+    if one.owner == out.owner
+      others += 1
+  let what = ""
+  if web.folder != ""
+    # The names of all files of one owner begin in the same way.
+    let start = short_hash(out.owner) + "-"
+    let name = start + short_hash(site)
+    let files = list_folder(store_folder(web)) else []
+    others = max(others, count_starts(files, start))
+    out.file = store_folder(web) + "/" + name
+    what = read_file(out.file) else ""
+  if others < most_large
+    out.most = most_store
+  else if others < most_stores
+    out.most = most_small_store
   if what == ""
     return out
   let t = Talk(what=what)
   if next_words(t) != site
     return out
+  let most = next_whole(t)
   let all = next_pairs(t)
   if t.bad
     return out
   for key, value in all
     out.size += length(key) + length(value)
   out.words = all
+  out.most = clamp(most, 0, most_store)
+  return out
+
+fn count_starts(files: [text], start: text) -> int
+  let out = 0
+  for file in files
+    if starts_with(file, start)
+      out += 1
+  return out
+
+fn short_hash(what: text) -> text
+  let out = ""
+  let hash = fetch.try_hash(256, bytes_from(what))
+  for i in 0..min(length(hash), 16)
+    out += slice("0123456789abcdef", get_byte(hash, i) // 16, get_byte(hash, i) // 16 + 1) + slice("0123456789abcdef", get_byte(hash, i) % 16, get_byte(hash, i) % 16 + 1)
   return out
 
 fn bytes_from(what: text) -> bytes
@@ -282,16 +329,29 @@ fn bytes_from(what: text) -> bytes
 
 # Writes those that changed. A large one waits longer.
 fn save_stores(web: Web, now: bool)
+  let done: [text] = []
   for site, store in web.stores
+    if not store.changed and store.file != "" and not is_open(web, site)
+      push(done, site)
     if not store.changed or store.file == "" or not now and clock() - store.saved < 2000000 + store.size
       continue
     store.changed = false
     store.saved = clock()
     create_folder(store_folder(web)) else problem
       continue
-    fetch.save_privately(store.file, words(site) + pair_words(store.words)) else problem
+    fetch.save_privately(store.file, words(site) + whole(store.most) + pair_words(store.words)) else problem
       # It stays as it was, and is written after the next change.
       continue
+  # What no page uses any more is only in its file.
+  for site in done
+    remove(web.stores, site)
+
+fn is_open(web: Web, site: text) -> bool
+  for page in web.pages
+    let own = page.own
+    if own and own.site == site
+      return true
+  return false
 
 fn forget_stores(web: Web)
   web.stores = {}
