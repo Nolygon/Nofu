@@ -3,8 +3,8 @@
 #   noira run get.na
 #
 # To use a Noice or a Nonion with changes of your own, name its folder in the environment variable NOICE or NONION.
-const noice = "a00fd9ba743385d7b7011876c0673e809753b76f00e6118d21ebaf690605059c"
-const nonion = "9907d4f892586754424dda662119fbcfb8a51b5b"
+const noice = "e036d6b691e999495d2781c90708143fcb0919117e1ae34fc4920acf6e775949"
+const nonion = "8301582665e82e6c77e2cb457cb7b33caabd6666"
 
 fn main()
   get("Noice", "noice", environment("NOICE"), noice) else problem
