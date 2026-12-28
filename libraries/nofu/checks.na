@@ -1070,3 +1070,22 @@ fn test_hops_of_others()
   expect(own.sends[length(own.sends) - 1] == whole(int(Ask.hop)) + whole(id) + whole(number) + whole(int(Hops.picture)) + whole(5) + words("https://three.example/"))
   hears(web, window, whole(int(Tell.hop)) + whole(1) + whole(id) + whole(0))
   expect(contains(state_of_load(web, id), "doesn't allow"))
+
+# Noice says Backspace and Delete as letters too, and a page gets them only as keys. Parts of a page that people can write in count as well.
+fn test_keys_that_erase()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = open_web(window, "build/checks")
+  web.apart = false
+  try write_file("build/checks/keys.html", "<div id=d contenteditable>abcd</div><script>d.focus();d.oninput=()=>document.title=d.textContent;getSelection().collapse(d.firstChild,2)</script>")
+  open_page(web, folder + "keys.html")
+  let page = web.pages[0]
+  pictures_within(web, window, page, true, -1)
+  let own = page.own
+  expect(own)
+  if own
+    say_to(own, Ask.key, words("Backspace") + whole(0) + whole(0) + whole(0) + words(from_bytes([8])))
+    say_to(own, Ask.key, words("Delete") + whole(0) + whole(0) + whole(0) + words(from_bytes([127])))
+    say_to(own, Ask.typed, words("x") + whole(0))
+    pictures_within(web, window, page, true, -1)
+  expect(page.title == "axd")

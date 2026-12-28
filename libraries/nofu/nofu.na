@@ -11,6 +11,7 @@ use apart
 use blocks
 use hiding
 use choosing
+use crash
 use filmwork
 use films
 use internet
@@ -179,9 +180,11 @@ record Download address="" file="" size=-1 got=0 state=Loads.going problem="" pa
 fn run_page() -> bool
   let words = args()
   if length(words) > 0 and words[0] == page_word
+    tell_faults(false)
     live(words)
     return true
   if length(words) > 0 and words[0] == film_word
+    tell_faults(true)
     live_film(words)
     return true
   note_ready()

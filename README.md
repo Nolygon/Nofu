@@ -98,6 +98,8 @@ After a click with the right mouse button, `page.menu` says what was there: `lin
 
 People can mark words on a page with the mouse, with two clicks for a word and three for a paragraph, and with Ctrl+A. Ctrl+C copies them.
 
+When a page's process ends by a fault on Windows, `page.said` gets a line with the kind of fault and where in the program it was, in bytes after its start, with the places that called it. For a film's process, the app prints it.
+
 When your app starts with `NOFU_WEIGH=1` in its environment, each page's process tells what it keeps in memory, in `page.said`, each time it has given back what it no longer needs. The app's own process adds what it keeps for that page, such as pictures and fonts, and how much memory each of the processes takes.
 
 `freeze_page(page)` puts the page as one HTML file into `page.frozen` a little later: as scripts have made it by then, with its style sheets and without its scripts. Such a file opens in any browser, so it helps to find out what is drawn wrong. The example writes one with `--freeze page.html address`.

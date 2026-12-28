@@ -1,0 +1,79 @@
+# What the process of a page, a frame or a film says when a fault ends it on Windows. Windows itself keeps no note about a process that is
+# locked in. The line tells the kind of fault and where in the program it was, and only roughly which address it touched.
+use nofu
+
+library "kernel32.dll"
+  fn c_on_fault(first: int32, what: int) -> int = "AddVectoredExceptionHandler"
+  fn c_program(name: int) -> int = "GetModuleHandleW"
+  fn c_end(process: int, code: int) -> int32 = "TerminateProcess"
+
+library "msvcrt.dll"
+  fn c_copy_from(to: bytes, from: int, size: int) -> int = "memmove"
+
+# How large a program can be at most, and how many places of the stack are looked at.
+const most_program = 268435456
+const most_places = 48
+
+# Once at the start of such a process. The decoders of Windows, which a film uses, may meet faults that they handle themselves.
+fn tell_faults(film: bool)
+  if platform() != "windows"
+    return
+  if film
+    c_on_fault(1, address_of(met_film_fault))
+  else
+    c_on_fault(1, address_of(met_fault))
+
+# Windows calls these with two addresses in the memory at `place`: that of what happened, and that of the registers. 0 lets it go on as if
+# nobody had asked.
+callback fn met_fault(place: int) -> int32
+  tell_fault(place, false)
+  return 0
+
+callback fn met_film_fault(place: int) -> int32
+  tell_fault(place, true)
+  return 0
+
+# The process ends right here and with the same code as without this. Looking for somebody who handles the fault could meet the next one, since
+# Windows doesn't know how the functions of a Noira program use the stack.
+fn tell_fault(place: int, only_own: bool)
+  let both = bytes(16)
+  c_copy_from(both, place, 16)
+  let what = bytes(56)
+  c_copy_from(what, whole_in(both, 0), 56)
+  let code = int(get_int32(what, 0))
+  let kind = code_of(code)
+  if not contains(["C0000005", "C000001D", "C0000094", "C0000096", "C00000FD"], kind)
+    return
+  let start = c_program(0)
+  let at = whole_in(what, 16) - start
+  let is_own = at >= 0 and at < most_program
+  if only_own and not is_own
+    return
+  let out = f"Fault {kind} {at} bytes after the start of the program"
+  if not is_own
+    out = f"Fault {kind} in a library"
+  if kind != "C00000FD"
+    # What the stack has from the program is mostly where one function called the next, the last call first.
+    let registers = bytes(160)
+    c_copy_from(registers, whole_in(both, 8), 160)
+    let stack = bytes(most_places * 8)
+    c_copy_from(stack, whole_in(registers, 152), most_places * 8)
+    let calls: [text] = []
+    for i in 0..most_places
+      let from = whole_in(stack, i * 8) - start
+      if from > 4096 and from < most_program and length(calls) < 6
+        push(calls, text(from))
+    if length(calls) > 0
+      out += ", called from about " + join(calls, ", ")
+  if kind == "C0000005" and get_int32(what, 24) >= 2
+    let way = "reading"
+    if whole_in(what, 32) == 1
+      way = "writing"
+    else if whole_in(what, 32) == 8
+      way = "running"
+    let where = "elsewhere"
+    if whole_in(what, 40) >= 0 and whole_in(what, 40) < 65536
+      where = "near zero"
+    out += f", {way} {where}"
+  print_error(out + ".")
+  c_end(-1, code)

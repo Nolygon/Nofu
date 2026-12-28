@@ -917,7 +917,11 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
   else if kind == int(Ask.typed)
     let what = next_words(t)
     script.enter_page(e, leaf.keys)
-    script.type_text(e, what, next_yes(t))
+    let is_pasted = next_yes(t)
+    if is_pasted or key_of_sign(what) == ""
+      script.type_text(e, what, is_pasted)
+    else
+      use_key(inside, leaf, e, key_of_sign(what), "", script.Keys())
   else if kind == int(Ask.pasted)
     let files = files_said(t)
     script.enter_page(e, leaf.keys)
@@ -932,9 +936,16 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let from = 0
     while from + letter_size(letters, from) < length(letters)
       let one = slice(letters, from, from + letter_size(letters, from))
-      use_key(inside, leaf, e, upper(one), one, keys)
+      if key_of_sign(one) != ""
+        use_key(inside, leaf, e, key_of_sign(one), "", keys)
+      else
+        use_key(inside, leaf, e, upper(one), one, keys)
       from += length(one)
-    use_key(inside, leaf, e, name, slice(letters, from, length(letters)), keys)
+    let rest = slice(letters, from, length(letters))
+    if key_of_sign(rest) != ""
+      # Noice also says these as letters.
+      rest = ""
+    use_key(inside, leaf, e, name, rest, keys)
   script.enter_page(e, 0)
   hear_scripts(inside, leaf, e)
   leaf.more = true
@@ -966,6 +977,14 @@ fn letter_size(what: text, at: int) -> int
   while at + out < length(what) and what[at + out] >= 128 and what[at + out] < 192
     out += 1
   return out
+
+# The keys that erase come as letters too. To a page they are only keys.
+fn key_of_sign(what: text) -> text
+  if length(what) == 1 and what[0] == 8
+    return "Backspace"
+  if length(what) == 1 and what[0] == 127
+    return "Delete"
+  return ""
 
 fn use_key(inside: Inside, leaf: Leaf, e: script.Engine, name: text, letter: text, keys: script.Keys)
   let writes = letter != "" and not keys.ctrl
@@ -1129,7 +1148,7 @@ fn takes_text(document: nonion.Document, node: int) -> bool
   if node == 0
     return false
   let name = nonion.name_of(document, node)
-  if name == "textarea"
+  if name == "textarea" or nonion.writing_host(document, node) > 0
     return true
   return name == "input" and not contains(["checkbox", "radio", "range", "submit", "reset", "button", "image", "file", "color", "hidden"], lower(nonion.attribute(document, node, "type")))
 
