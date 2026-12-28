@@ -16,7 +16,7 @@ use talk
 #   sound     the turn, its time, how many waves in a second, how many channels, how many frames, and the waves
 #   over      the turn, and whether that is about the sound: all of it is unpacked
 #   failed    why it can't go on
-#   notes     how the work goes, only when the environment variable NOFU_FILM has "tell" in it. With "card" in it, the graphics card unpacks the pictures
+#   notes     how the work goes, only when the environment variable NOFU_FILM has "tell" in it. With "soft" in it, the graphics card isn't used
 enum FilmTell ready sound over failed notes
 
 # How many slots there are, and the largest picture for them.
@@ -91,7 +91,7 @@ fn live_film(words_of: [text])
   let why = ""
   let wishes = environment("NOFU_FILM")
   work.tells = contains(wishes, "tell")
-  if contains(wishes, "card")
+  if not contains(wishes, "soft")
     # The card's decoder comes first, and the other one takes over when it fails.
     warm_up(functions, work.ways[0], true) else problem
       note(work, "the graphics card isn't used: " + problem.message)
