@@ -37,6 +37,7 @@ library "libc.so.6"
   fn u_copy_from(to: bytes, from: int, size: int) -> int = "memmove"
 
 library "kernel32.dll"
+  fn w_take(place: int, size: int, how: int32, may: int32) -> int = "VirtualAlloc"
   fn w_map(file: int, safety: bytes, how: int32, high: int32, low: int32, name: int) -> int = "CreateFileMappingW"
   fn w_view(map: int, how: int32, high: int32, low: int32, size: int) -> int = "MapViewOfFile"
   fn w_end_view(view: int) -> int32 = "UnmapViewOfFile"
@@ -501,13 +502,26 @@ fn for_others() -> bytes
   put_int32(out, 16, 1)
   return out
 
+# Takes this part of the memory that was set aside for a film. Once more does nothing.
+fn use_slot(place: int, size: int) -> bool
+  return w_take(place, size, 4096, 4) != 0
+
 fn new_windows_link(signal: int, word: text, size: int, most: int, more: [text]) -> Link?
   let safety = for_others()
-  let map = w_map(-1, safety, 4, 0, size, 0)
+  # 67108864 sets the memory of a film aside, and `use_slot` takes what is needed. Both sides see it then.
+  let how = 4
+  if size != both_ways
+    how += 67108864
+  let map = w_map(-1, safety, how, 0, size, 0)
   let calls = w_event(safety, 0, 0, 0)
   if map == 0 or calls == 0
     return none
   let view = w_view(map, 6, 0, 0, size)
+  if view != 0 and size != both_ways and not use_slot(view, shared_size)
+    w_end_view(view)
+    w_close(map)
+    w_close(calls)
+    return none
   let link = Link(size=size, word=word, most=most, more=copy(more), map=map, calls=calls, wakes=signal, view=view, room=bytes(one_go + 1))
   if view != 0 and size == both_ways
     let asks = w_event(safety, 0, 0, 0)

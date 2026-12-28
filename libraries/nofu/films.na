@@ -494,6 +494,10 @@ fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Read
   if platform() != "windows"
     return
   let size = one.w * one.h * 4
+  let place = link.view + slots_at + one.slot * slot_size
+  # The other side has done that already, unless it lies. Reading would end this program then.
+  if not use_slot(place, size)
+    return
   let which = show.picture
   # A page that names another place each time doesn't fill the memory.
   if show.shown_in != which and contains(own.pictures, show.shown_in)
@@ -510,7 +514,7 @@ fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Read
     if own.dots + more > most_dots_kept
       return
     let painting = noice.Painting(w=one.w, h=one.h, dots=bytes(size))
-    copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
+    copy_from(painting.dots, place, size)
     noice.add_painting(window, painting)
     noice.enlarge_smoothly(window, painting)
     own.pictures[which] = Shot(painting=painting, number=show.which)
@@ -518,7 +522,7 @@ fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Read
   else
     let painting = own.pictures[which].painting
     if painting
-      copy_from(painting.dots, link.view + slots_at + one.slot * slot_size, size)
+      copy_from(painting.dots, place, size)
       noice.update_painting(window, painting)
   own.news = true
 

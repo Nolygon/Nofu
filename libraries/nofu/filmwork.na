@@ -19,11 +19,11 @@ use talk
 #   notes     how the work goes, only when the environment variable NOFU_FILM has "tell" in it. With "soft" in it, the graphics card isn't used
 enum FilmTell ready sound over failed notes
 
-# How many slots there are, and the largest picture for them.
+# How many slots there are, and the largest picture for them, 4096 x 2176. Windows only gives memory for what `use_slot` was asked for.
 const slots = 6
-const slot_size = 8355840
+const slot_size = 35651584
 const slots_at = 8388864
-const film_size = 58523904
+const film_size = 222298368
 
 # The longest packed picture or sound.
 const most_packed = 16777216
@@ -422,6 +422,9 @@ fn give_picture(work: Work, d: Decoder, out: Unpacked)
     return
   let slot = find(work.taken, false)
   if slot < 0
+    return
+  if work.view != 0 and not use_slot(work.view + slots_at + slot * slot_size, w * h * 4)
+    fail_work(work, "there is no memory left for a picture")
     return
   let begun = clock()
   # Row by row, because one row stays in the fastest memory of the processor, and a whole picture doesn't.
