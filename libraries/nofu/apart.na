@@ -1,0 +1,16 @@
+use noice
+record Link
+  broken=false
+
+fn new_link(window: noice.Window) -> Link?
+  return none
+fn send_to(link: Link, what: text)
+  return
+fn push_out(link: Link)
+  return
+fn answers_of(link: Link) -> [text]
+  return []
+fn end_link(link: Link)
+  return
+fn wait_for_answer(link: Link, most: int)
+  return

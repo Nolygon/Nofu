@@ -1,0 +1,453 @@
+# The side with the page. Nonion does the work here. It knows only what the other side tells it: it has no window, no files and no
+# internet, so this can run in a process that isn't allowed to have them. `talk.na` says what the two sides tell each other.
+use nonion
+use talk
+
+# How wide the bar for scrolling is, with a little room.
+const bar_wide = 10.0
+
+# A page stays as it was left, with all that is in its fields, so that going back finds it that way.
+record Leaf
+  document:nonion.Document
+  looks:nonion.Looks
+  plan:nonion.Plan
+  # The style sheets, by their address in the page.
+  files:{text: text}
+  # The number of each font of `plan`, as the other side knows it.
+  faces:[int]
+  # The size that everything has its place for, and whether it is higher than that and needs a bar at the right.
+  width=0.0
+  height=0.0
+  bar=false
+  # Whether `plan` waits for the sizes of its words, and whether the page has to go to what its address names.
+  half=false
+  aims=false
+  # Whether the other side has to draw it again, and which part it has.
+  changed=true
+  from=0.0
+  to=0.0
+
+record Inside
+  leaves:{int: Leaf}
+  at=0
+  width=0.0
+  height=0.0
+  # What the other side has measured: fonts, words by the number of their font, and pictures by their address.
+  faces:[nonion.Face]
+  face_at:{text: int}
+  sized=0
+  widths:{text: number}
+  wide:{text: number}
+  high:{text: number}
+  # What was asked for, in the order in which the answers come.
+  asked_files:[text]
+  asked_words:[text]
+  asked_pictures:[text]
+  # The number of the last question, which its answer has too.
+  ticket=0
+  # While it waits for an answer, what the person does comes later.
+  waits=false
+  later:[text]
+  out:[text]
+  count=0
+  # Where the mouse is, or below 0, and what `looks` said last.
+  x=-1.0
+  y=-1.0
+  said=""
+
+fn tell(inside: Inside, kind: Tell, what: text)
+  push(inside.out, whole(int(kind)) + whole(inside.at) + what)
+
+# Does what these messages ask for, and gives back what there is to say.
+fn take_in(inside: Inside, messages: [text]) -> [text]
+  for one in messages
+    hear_one(inside, one)
+  inside.count += length(messages)
+  settle(inside)
+  while length(inside.later) > 0 and not inside.waits
+    let next = remove(inside.later, 0)
+    hear_one(inside, next)
+    settle(inside)
+  report(inside)
+  if length(messages) > 0
+    push(inside.out, whole(int(Tell.heard)) + whole(inside.count))
+  let out = take inside.out
+  inside.out = []
+  return out
+
+fn hear_one(inside: Inside, message: text)
+  let t = Talk(what=message)
+  let kind = next_whole(t)
+  if kind == int(Ask.open)
+    open_leaf(inside, t)
+  else if kind == int(Ask.show)
+    show_leaf(inside, t)
+  else if kind == int(Ask.drop)
+    let which = next_whole(t)
+    if contains(inside.leaves, which) and which != inside.at
+      remove(inside.leaves, which)
+  else if kind == int(Ask.size)
+    inside.width = next_far(t)
+    inside.height = next_far(t)
+  else if kind == int(Ask.files)
+    take_files(inside, t)
+  else if kind == int(Ask.sizes)
+    take_sizes(inside, t)
+  else
+    settle(inside)
+    if inside.waits
+      push(inside.later, message)
+    else if contains(inside.leaves, inside.at)
+      let leaf = inside.leaves[inside.at]
+      if leaf.document and leaf.looks and leaf.plan
+        use_input(inside, leaf.document, leaf.looks, leaf.plan, kind, t)
+
+fn come_to(inside: Inside, which: int)
+  inside.at = which
+  inside.waits = false
+  inside.later = []
+  inside.asked_files = []
+  inside.asked_words = []
+  inside.asked_pictures = []
+  inside.sized = 0
+  inside.x = -1.0
+  inside.said = ""
+  # Fonts that nobody measured yet are asked for again.
+  while length(inside.faces) > 0 and inside.faces[length(inside.faces) - 1].average < 0.0
+    pop(inside.faces)
+  let known: {text: int} = {}
+  for name, at in inside.face_at
+    if at < length(inside.faces)
+      known[name] = at
+  inside.face_at = known
+
+fn open_leaf(inside: Inside, t: Talk)
+  come_to(inside, next_whole(t))
+  let address = next_words(t)
+  let aims = next_yes(t)
+  let document = nonion.parse(next_words(t), false)
+  document.address = address
+  nonion.aim(document, after_sign(address))
+  document.stale = 3
+  tell(inside, Tell.about, words(nonion.title(document)))
+  inside.leaves[inside.at] = Leaf(document=document, aims=aims)
+
+fn show_leaf(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  if not contains(inside.leaves, which)
+    return
+  come_to(inside, which)
+  let address = next_words(t)
+  let leaf = inside.leaves[which]
+  leaf.aims = next_yes(t)
+  leaf.changed = true
+  leaf.half = false
+  let document = leaf.document
+  if document
+    if document.address != address
+      document.address = address
+      nonion.aim(document, after_sign(address))
+      document.stale = 3
+    if document.stale == 0
+      document.stale = 1
+    tell(inside, Tell.about, words(nonion.title(document)))
+
+# Does again what has to be, until everything has its place or something from the other side is missing.
+fn settle(inside: Inside)
+  if inside.waits or inside.width <= 0.0 or not contains(inside.leaves, inside.at)
+    return
+  let leaf = inside.leaves[inside.at]
+  let document = leaf.document
+  if not document
+    return
+  if leaf.width != inside.width or leaf.height != inside.height
+    leaf.width = inside.width
+    leaf.height = inside.height
+    leaf.bar = false
+    document.stale = 3
+  while document.stale > 0
+    if document.stale >= 3
+      leaf.half = false
+      let looks = nonion.new_looks(room_of(leaf), leaf.height)
+      looks.files = copy(leaf.files)
+      nonion.dress(document, looks)
+      if length(looks.missing) > 0
+        ask_files(inside, document, looks.missing)
+        return
+      leaf.looks = looks
+      document.stale = 2
+    let looks = leaf.looks
+    if not looks
+      return
+    if document.stale >= 2
+      if not leaf.half
+        leaf.plan = nonion.make_plan(document, looks)
+        leaf.half = true
+      let plan = leaf.plan
+      if plan
+        if asks_sizes(inside, leaf, document, plan)
+          return
+        leaf.half = false
+        nonion.lay_out(document, looks, plan)
+        if plan.height > leaf.height and not leaf.bar and leaf.width > bar_wide * 4.0
+          # The bar takes some of the room, so everything gets its place once more.
+          leaf.bar = true
+          document.stale = 3
+          continue
+    let plan = leaf.plan
+    if plan
+      nonion.paint(document, looks, plan)
+    document.stale = 0
+    leaf.changed = true
+
+fn room_of(leaf: Leaf) -> number
+  if leaf.bar
+    return leaf.width - bar_wide
+  return leaf.width
+
+fn ask_files(inside: Inside, document: nonion.Document, names: [text])
+  inside.ticket += 1
+  let out = whole(inside.ticket) + whole(length(names))
+  inside.asked_files = copy(names)
+  for name in names
+    out += words(nonion.resolve(nonion.base(document), name))
+  tell(inside, Tell.needs, out)
+  inside.waits = true
+
+fn take_files(inside: Inside, t: Talk)
+  if not inside.waits or not contains(inside.leaves, inside.at) or next_whole(t) != inside.ticket
+    return
+  let leaf = inside.leaves[inside.at]
+  for name in inside.asked_files
+    # What isn't there counts as empty, as in a browser.
+    leaf.files[name] = next_words(t)
+  inside.asked_files = []
+  inside.waits = false
+
+# Gives the words and pictures of a plan their sizes. True when some have to be measured first.
+fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, plan: nonion.Plan) -> bool
+  let new_faces: [text] = []
+  leaf.faces = []
+  for face in plan.faces
+    let name = f"{face.weight} {yes(face.slanted)} {face.families}"
+    if not contains(inside.face_at, name)
+      inside.face_at[name] = length(inside.faces)
+      push(inside.faces, nonion.Face(average=-1.0))
+      push(new_faces, words(face.families) + whole(int(face.weight)) + whole(yes(face.slanted)))
+    push(leaf.faces, inside.face_at[name])
+  let new_words: [text] = []
+  inside.asked_words = []
+  let asked: {text: bool} = {}
+  for word in plan.words
+    if word.what == ""
+      continue
+    let which = leaf.faces[word.face]
+    let name = f"{which} {word.what}"
+    if contains(inside.widths, name)
+      word.w = inside.widths[name]
+    else if not contains(asked, name)
+      asked[name] = true
+      push(inside.asked_words, name)
+      push(new_words, whole(which) + words(word.what))
+  let new_pictures: [text] = []
+  inside.asked_pictures = []
+  for picture in plan.pictures
+    let address = nonion.resolve(nonion.base(document), picture.address)
+    if contains(inside.wide, address)
+      picture.w = inside.wide[address]
+      picture.h = inside.high[address]
+    else if not contains(inside.asked_pictures, address)
+      push(inside.asked_pictures, address)
+      push(new_pictures, words(address))
+  if length(new_faces) + length(new_words) + length(new_pictures) > 0
+    inside.sized = length(new_faces)
+    inside.ticket += 1
+    tell(inside, Tell.measure, whole(inside.ticket) + whole(length(inside.faces) - length(new_faces)) + whole(length(new_faces)) + join(new_faces, "") + whole(length(new_words)) + join(new_words, "") + whole(length(new_pictures)) + join(new_pictures, ""))
+    inside.waits = true
+    return true
+  for i, face in plan.faces
+    let known = inside.faces[leaf.faces[i]]
+    face.up = known.up
+    face.down = known.down
+    face.gap = known.gap
+    face.low = known.low
+    face.average = known.average
+    face.widest = known.widest
+  return false
+
+fn take_sizes(inside: Inside, t: Talk)
+  if not inside.waits or next_whole(t) != inside.ticket
+    return
+  for i in length(inside.faces) - inside.sized..length(inside.faces)
+    let face = inside.faces[i]
+    face.up = next_fine(t)
+    face.down = next_fine(t)
+    face.gap = next_fine(t)
+    face.low = next_fine(t)
+    face.average = max(next_fine(t), 0.0)
+    face.widest = next_fine(t)
+  for name in inside.asked_words
+    inside.widths[name] = next_fine(t)
+  for address in inside.asked_pictures
+    inside.wide[address] = next_far(t)
+    inside.high[address] = next_far(t)
+  inside.sized = 0
+  inside.asked_words = []
+  inside.asked_pictures = []
+  inside.waits = false
+
+# What the person did.
+fn use_input(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, kind: int, t: Talk)
+  if kind == int(Ask.moved)
+    inside.x = next_far(t)
+    inside.y = next_far(t)
+    nonion.move_mouse(document, looks, plan, inside.x, inside.y)
+  else if kind == int(Ask.left)
+    inside.x = -1.0
+    nonion.leave_mouse(document, looks)
+  else if kind == int(Ask.pressed)
+    let x = next_far(t)
+    let y = next_far(t)
+    let clicks = next_whole(t)
+    let shift = next_yes(t)
+    nonion.press_mouse(document, looks, plan, x, y, clicks, shift, next_yes(t))
+  else if kind == int(Ask.released)
+    let x = next_far(t)
+    let y = next_far(t)
+    nonion.release_mouse(document, looks, plan, x, y, next_yes(t))
+  else if kind == int(Ask.turned)
+    let x = next_far(t)
+    let y = next_far(t)
+    let across = next_far(t)
+    let down = next_far(t)
+    if not nonion.turn_wheel(document, looks, plan, x, y, across, down)
+      tell(inside, Tell.back, far(down))
+  else if kind == int(Ask.typed)
+    nonion.type_text(document, looks, next_words(t))
+  else if kind == int(Ask.key)
+    let name = next_words(t)
+    let ctrl = next_yes(t)
+    let shift = next_yes(t)
+    let alt = next_yes(t)
+    if not nonion.press_key(document, looks, plan, name, ctrl, shift, alt) and not alt and not ctrl
+      tell(inside, Tell.unused, words(name) + whole(yes(shift)))
+  else if kind == int(Ask.scrolled)
+    document.top = next_far(t)
+
+# Says what is new on the page.
+fn report(inside: Inside)
+  if not contains(inside.leaves, inside.at)
+    return
+  let leaf = inside.leaves[inside.at]
+  if leaf.document and leaf.looks and leaf.plan
+    report_page(inside, leaf, leaf.document, leaf.looks, leaf.plan)
+
+fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan)
+  let wishes = take document.wishes
+  document.wishes = []
+  for wish in wishes
+    report_wish(inside, document, looks, plan, wish)
+  if document.copied != ""
+    tell(inside, Tell.copied, words(document.copied))
+    document.copied = ""
+  if inside.waits or document.stale > 0
+    return
+  if leaf.aims
+    leaf.aims = false
+    let top = max(top_of(document, looks, plan, nonion.aim(document, after_sign(document.address)), inside.height), 0.0)
+    if document.stale < 2 and document.stale > 0
+      nonion.paint(document, looks, plan)
+    document.stale = 0
+    document.top = top
+    tell(inside, Tell.scroll, far(top))
+  if leaf.changed or document.top < leaf.from or document.top + inside.height > leaf.to and leaf.to < plan.height
+    leaf.changed = false
+    # More than can be seen, so that scrolling has something to show before the next part is there.
+    leaf.from = floor(max(document.top - inside.height * 1.5, 0.0))
+    leaf.to = document.top + inside.height * 2.5
+    tell(inside, Tell.drawn, drawn(document, leaf, plan))
+  let line = ""
+  if takes_text(document, document.focused)
+    line = whole(1)
+    let at = far(0.0) + far(-100.0) + far(0.0)
+    for one in plan.drawings
+      if one.kind == nonion.Draw.cursor
+        at = far(one.left) + far(one.top) + far(one.h)
+    line += at
+  else
+    line = whole(0)
+  let pointer = "default"
+  if inside.x >= 0.0
+    pointer = nonion.pointer_at(document, looks, plan, inside.x, inside.y)
+  let said = words(pointer) + line
+  if said != inside.said
+    inside.said = said
+    tell(inside, Tell.looks, said)
+
+# How far to scroll for an element to be at the top of the window, or -1 when there is none.
+fn top_of(document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, node: int, h: number) -> number
+  if node < 0
+    return -1.0
+  if node == 0
+    return 0.0
+  let all = nonion.places(document, looks, plan)
+  return clamp(all[node].top, 0.0, max(plan.height - h, 0.0))
+
+fn takes_text(document: nonion.Document, node: int) -> bool
+  if node == 0
+    return false
+  let name = nonion.name_of(document, node)
+  if name == "textarea"
+    return true
+  return name == "input" and not contains(["checkbox", "radio", "range", "submit", "reset", "button", "image", "file", "color", "hidden"], lower(nonion.attribute(document, node, "type")))
+
+fn report_wish(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, wish: nonion.Wish)
+  match wish.errand
+    nonion.Errand.warn
+      let left = -1.0
+      let bottom = -1.0
+      for one in plan.targets
+        if one.node == wish.node
+          left = one.left
+          bottom = one.bottom
+          break
+      tell(inside, Tell.warns, words(wish.words) + far(left) + far(bottom))
+    nonion.Errand.scroll
+      if wish.address == ""
+        tell(inside, Tell.scroll, far(wish.top))
+      else
+        tell(inside, Tell.inside, words(wish.address) + far(top_of(document, looks, plan, int(wish.node), inside.height)))
+    nonion.Errand.send
+      tell(inside, Tell.sends, words(wish.address) + words(wish.type) + words(wish.body))
+    nonion.Errand.open
+      tell(inside, Tell.opens, words(wish.address) + words(wish.window))
+
+# The part of the page from `leaf.from` to `leaf.to`.
+fn drawn(document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
+  let count = 0
+  let parts = ""
+  for one in plan.drawings
+    let kind = one.kind
+    let cuts = kind == nonion.Draw.cut or kind == nonion.Draw.uncut
+    if not cuts and (one.top - one.size * 2.0 > leaf.to or one.top + one.h + one.size * 2.0 < leaf.from)
+      continue
+    count += 1
+    parts += whole(int(kind))
+    parts += whole(one.color)
+    parts += far(one.left)
+    parts += far(one.top - leaf.from)
+    parts += far(one.w)
+    parts += far(one.h)
+    parts += far(one.radius)
+    parts += far(one.thick)
+    parts += far(one.size)
+    parts += fine(one.between)
+    if kind == nonion.Draw.word
+      let word = plan.words[one.which]
+      parts += whole(leaf.faces[word.face])
+      parts += words(word.what)
+    else if kind == nonion.Draw.picture
+      parts += words(nonion.resolve(nonion.base(document), plan.pictures[one.which].address))
+    else
+      parts += whole(int(one.which))
+  return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts

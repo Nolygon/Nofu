@@ -1,0 +1,155 @@
+# What the side with the window and the side with the page say to each other. Each message is a text: its kind, then numbers with a space
+# behind each, and texts with their length in front. A page can come from a stranger, so whoever reads one of these believes nothing.
+
+# From the window to the page.
+#   open      a number for the page, its address, whether to go to what the end of the address names, and the source
+#   show      a page of before: its number, the address, and the same
+#   drop      forget the page with this number
+#   size      how wide and high the place of the page is
+#   files     the number of the question, and what is in each style sheet that was asked for
+#   sizes     the number of the question, how far the letters of each font reach, how wide each word is, and how large each picture
+#   moved     where the mouse is, on the page
+#   left      the mouse isn't on it any more
+#   pressed   where, which click in a row, and whether Shift and Ctrl are held
+#   released  where, and whether Ctrl is held
+#   turned    the wheel: where, and how far across and down
+#   typed     letters
+#   key       its name, and whether Ctrl, Shift and Alt are held
+#   scrolled  how far down the page is
+enum Ask open show drop size files sizes moved left pressed released turned typed key scrolled
+
+# From the page to the window. All but `heard` begin with the number of the page that they are about.
+#   heard     how many messages it is done with
+#   about     its title
+#   needs     a number for the question, and the addresses of style sheets
+#   measure   a number for the question, how many fonts are known already, and new fonts, words and pictures
+#   drawn     a part of the page: from where to where, how high all of it is, how wide the page is, and what to draw
+#   scroll    how far down the page should be
+#   looks     how the mouse looks there, whether somebody types into a text box, and where its cursor is
+#   back      how far the wheel was turned that the page has no use for
+#   unused    a key that the page has no use for, and whether Shift is held
+#   copied    what goes onto the clipboard
+#   opens     an address, and the name of a window for it
+#   sends     a form: its address, the kind of what is in it, and that
+#   inside    another place on the same page: the address, and how far down that is, or -1
+#   warns     what to say about a field, and where that is
+enum Tell heard about needs measure drawn scroll looks back unused copied opens sends inside warns
+
+record Talk what="" at=0 bad=false
+
+# The longest message that is read.
+const most_letters = 268435456
+
+fn yes(what: bool) -> int
+  if what
+    return 1
+  return 0
+
+# A place on the page, in 64ths of a px.
+fn far(what: number) -> text
+  return text(int(clamp(what, -30000000.0, 30000000.0) * 64.0)) + " "
+
+# Something small, such as how wide a word is with letters of 1 px.
+fn fine(what: number) -> text
+  return text(int(clamp(what, -100000.0, 100000.0) * 65536.0)) + " "
+
+fn whole(what: int) -> text
+  return text(what) + " "
+
+fn words(what: text) -> text
+  return text(length(what)) + " " + what
+
+fn next_whole(t: Talk) -> int
+  let out = 0
+  let i = t.at
+  let what = t.what
+  let minus = i < length(what) and what[i] == 45
+  if minus
+    i += 1
+  let from = i
+  while i < length(what) and what[i] >= 48 and what[i] <= 57 and i - from < 16
+    out = out * 10 + what[i] - 48
+    i += 1
+  if i == from or i >= length(what) or what[i] != 32
+    t.bad = true
+    t.at = length(what)
+    return 0
+  t.at = i + 1
+  if minus
+    return -out
+  return out
+
+fn next_far(t: Talk) -> number
+  return clamp(number(next_whole(t)) / 64.0, -30000000.0, 30000000.0)
+
+fn next_fine(t: Talk) -> number
+  return clamp(number(next_whole(t)) / 65536.0, -100000.0, 100000.0)
+
+fn next_yes(t: Talk) -> bool
+  return next_whole(t) == 1
+
+# How many things follow. Each has 2 letters at least, so a wrong number can't make the reader run for long.
+fn next_count(t: Talk) -> int
+  let out = next_whole(t)
+  if out < 0 or out > length(t.what) - t.at
+    t.bad = true
+    return 0
+  return out
+
+fn next_words(t: Talk) -> text
+  let count = next_whole(t)
+  if count < 0 or t.at + count > length(t.what)
+    t.bad = true
+    return ""
+  let out = slice(t.what, t.at, t.at + count)
+  t.at += count
+  return out
+
+# The same for something that people see, which has to be made of whole letters.
+fn next_letters(t: Talk) -> text
+  let out = next_words(t)
+  if are_letters(out)
+    return out
+  t.bad = true
+  return ""
+
+# Whether this is right UTF-8 without zeros.
+fn are_letters(what: text) -> bool
+  let i = 0
+  let count = length(what)
+  while i < count
+    let one = what[i]
+    if one < 128
+      if one == 0
+        return false
+      i += 1
+      continue
+    let more = 1
+    if one >= 240 and one <= 244
+      more = 3
+    else if one >= 224 and one < 240
+      more = 2
+    else if one < 194 or one >= 224
+      return false
+    if i + more >= count
+      return false
+    let next = what[i + 1]
+    if one == 224 and next < 160 or one == 237 and next >= 160 or one == 240 and next < 144 or one == 244 and next >= 144
+      return false
+    for k in 1..more + 1
+      if what[i + k] < 128 or what[i + k] >= 192
+        return false
+    i += more + 1
+  return true
+
+fn after_sign(address: text) -> text
+  let at = find(address, "#")
+  if at < 0
+    return ""
+  return slice(address, at + 1, length(address))
+
+fn before_sign(address: text) -> text
+  let at = find(address, "#")
+  if at < 0
+    return address
+  return slice(address, 0, at)

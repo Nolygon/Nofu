@@ -2,11 +2,12 @@
 use noice
 use nofu
 use nonion
+use own
 use fonts
 
-# The top left of the page is at `x` and `y`, and what is outside of `up` to `low` can't be seen.
-fn draw_sheet(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, sheet: Sheet, plan: nonion.Plan, x: number, y: number, up: number, low: number)
-  for one in plan.drawings
+# The top left of what is drawn is at `x` and `y`, and what is outside of `up` to `low` can't be seen.
+fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, x: number, y: number, up: number, low: number)
+  for one in shown.drawings
     let left = x + one.left
     let top = y + one.top
     let kind = one.kind
@@ -29,24 +30,25 @@ fn draw_sheet(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, sheet:
           noice.box(ui, left, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
           noice.box(ui, left + one.w - one.thick, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
       nonion.Draw.word
-        let word = plan.words[one.which]
-        let font = letters(window, fonts, sheet.faces[word.face])
+        let word = shown.texts[one.which]
+        let font = letters(window, fonts, own.faces[shown.faces[one.which]])
         let scale = one.size / 16.0
         if one.between == 0.0
-          noice.write(ui, font, word.what, left, top - one.size, scale, color)
+          noice.write(ui, font, word, left, top - one.size, scale, color)
         else
           let to = left
           let at = 0
-          while at < length(word.what)
-            let end = at + noice.bytes_at(word.what, at)
-            let letter = slice(word.what, at, end)
+          while at < length(word)
+            let end = at + noice.bytes_at(word, at)
+            let letter = slice(word, at, end)
             noice.write(ui, font, letter, to, top - one.size, scale, color)
             to += noice.width_of(font, letter) * scale + one.between
             at = end
       nonion.Draw.picture
-        let picture = noice.photo(window, ui, plan.pictures[one.which].address)
-        if picture > 0
-          noice.picture(ui, picture, left, top, one.w, one.h)
+        if may_open(stop.address, shown.texts[one.which])
+          let picture = noice.photo(window, ui, local_file(shown.texts[one.which]))
+          if picture > 0
+            noice.picture(ui, picture, left, top, one.w, one.h)
       nonion.Draw.arrow
         if one.which == 1
           noice.polygon(ui, [left, top, left + one.w, top, left + one.w / 2.0, top + one.h], color)

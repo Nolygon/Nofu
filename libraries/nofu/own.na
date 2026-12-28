@@ -1,54 +1,82 @@
-# Pages through Nonion, our own engine. It has no window and opens no files, so this file does that: it gets what a page needs, gives
-# letters and pictures their sizes, hands on the mouse and the keys, and keeps the pages of before for going back.
+# Pages through Nonion, our own engine. This is the side with the window: it gets files, measures letters, draws what the other side
+# says, hands on the mouse and the keys, and keeps where the person was for going back. The page itself is in inside.na, most of the
+# time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
+# nothing that it says is trusted here.
 use noice
 use nofu
 use nonion
-use fonts
+use apart
 use drawing
+use fonts
+use inside
+use talk
 
-# A page stays as it was left, with all that is in its fields, so that going back finds it that way.
-record Sheet
-  address=""
-  document:nonion.Document
-  looks:nonion.Looks
-  plan:nonion.Plan
-  # The style sheets by their address in the page, and the files of its fonts.
-  files:{text: text}
-  faces:[text]
-  # The size that everything has its place for, and whether it is higher than that and needs a bar at the right.
-  width=0.0
-  height=0.0
-  bar=false
+# A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
+# -1 while that isn't known, and its address with the end after `#`.
+record Stop number=0 offset=0.0 address="" title="" problem=""
 
-# A place that the person was at: a page, how far it was scrolled, or -1 while it is new, and its address with the end after `#`.
-record Stop sheet=0 offset=0.0 address="" problem=""
+# The part of a page that can be drawn, from one height of it to another. `texts` has the words and the addresses of pictures, and `faces`
+# the font for each.
+record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Drawing] texts:[text] faces:[int]
 
 record Own
-  sheets:[Sheet]
   stops:[Stop]
   at=-1
+  # The number of the newest page.
+  last=0
   # Whether `hear` has to open `page.wanted`, and whether that takes the place of the page that is there.
   going=false
   again=false
-  # Whether the button of the mouse went down on the page, where the mouse was last, and how far the page was scrolled then.
+  # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
+  # of the rest went out, and whether it took too long.
+  link:Link
+  inside:Inside
+  told=0
+  done=0
+  told_at=0
+  slow=false
+  sends:[text]
+  shown:Shown
+  shown_offset=0.0
+  # What the other side knows about the place of the page.
+  width=0.0
+  height=0.0
+  down=-1.0
+  # The files of the fonts, by the number that the other side has for them.
+  faces:[text]
+  # Whether the button of the mouse went down on the page, and where the mouse was last.
   held=false
   x=-1.0
   y=-1.0
-  down=0.0
-  # Whether the cursor shows right now.
+  over=false
+  # How the mouse looks there, whether somebody types into a text box, and where its cursor is.
+  pointer="default"
+  types=false
+  line:[number]
+  # Whether that cursor shows right now.
   blinks=false
-  # What the page has to say, and the element that it's about.
+  # What the page has to say, and where.
   said=""
-  about=0
-  wishes:[nonion.Wish]
+  said_left=-1.0
+  said_bottom=-1.0
+  # What is left for the next frame: the way for the Tab key, and how far to scroll.
+  tab=0
+  turned=0.0
+  # Whether the person copies, so that the page may put something on the clipboard.
+  copies=false
   # Whether the next frame gives the keys to the page.
   asks_keys=false
+  # Whether something came that the program hasn't seen.
+  news=false
 
 # The most pages that are kept for going back.
-const most_sheets = 20
+const most_kept = 20
 
-# How wide the bar for scrolling is, with a little room.
-const bar_wide = 10.0
+# How long a page may think before the program says so, in millionths of a second.
+const most_thinking = 5000000
+
+const stopped_working = "The page stopped working. Loading it again can help."
+const no_answer = "The page doesn't answer. Loading it again can help."
 
 # The next `hear` opens `page.wanted`.
 fn go_own(page: Page)
@@ -78,18 +106,24 @@ fn step_own(page: Page, by: int)
     return
   own.going = false
   own.at += by
-  let address = copy(own.stops[own.at].address)
-  let document = own.sheets[own.stops[own.at].sheet].document
-  if document
-    document.address = copy(address)
-    nonion.aim(document, after_sign(address))
+  let stop = own.stops[own.at]
+  if stop.number == 0
+    # It isn't there any more, so it loads again.
+    own.going = true
+    own.again = true
+    page.wanted = copy(stop.address)
+  else
+    say_to(own, Ask.show, whole(stop.number) + words(stop.address) + whole(0))
   arrive(page, own)
+  page.loading = own.going
 
 # Tells the program where the page is now.
 fn arrive(page: Page, own: Own)
   own.x = -2.0
+  own.down = -1.0
   own.held = false
   own.said = ""
+  own.types = false
   page.loading = false
   page.can_go_back = own.at > 0
   page.can_go_forward = own.at + 1 < length(own.stops)
@@ -98,9 +132,13 @@ fn arrive(page: Page, own: Own)
   let stop = own.stops[own.at]
   page.address = copy(stop.address)
   page.problem = copy(stop.problem)
-  let document = own.sheets[stop.sheet].document
-  if document
-    page.title = nonion.title(document)
+  page.title = copy(stop.title)
+
+fn say_to(own: Own, kind: Ask, what: text)
+  if own.told == own.done
+    own.told_at = clock()
+  own.told += 1
+  push(own.sends, whole(int(kind)) + what)
 
 fn hear_own(web: Web, window: noice.Window)
   web.heard = []
@@ -113,56 +151,90 @@ fn hear_own(web: Web, window: noice.Window)
     if not page.placed
       page.shown = false
     page.placed = false
-    if length(own.wishes) > 0
-      let wishes = copy(own.wishes)
-      own.wishes = []
-      for wish in wishes
-        follow(page, own, wish)
+    exchange(web, window, page, own)
+    watch(page, own)
     if own.going
       own.going = false
       let address = page.wanted
       page.wanted = ""
-      open_own(page, own, address)
+      open_own(web, window, page, own, address)
+      exchange(web, window, page, own)
+    own.news = false
 
-# Does what the page wants.
-fn follow(page: Page, own: Own, wish: nonion.Wish)
-  match wish.errand
-    nonion.Errand.warn
-      own.said = wish.words
-      own.about = int(wish.node)
-    nonion.Errand.scroll
-      if wish.address == ""
-        own.stops[own.at].offset = wish.top
+# Sends what there is, and does what the other side says, until there is nothing more from it right now.
+fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
+  let fonts = web.fonts
+  if not fonts
+    return
+  for round in 0..100
+    let sends = take own.sends
+    own.sends = []
+    let answers: [text] = []
+    if own.inside
+      if length(sends) == 0
         return
-      step_inside(page, own, wish.address, int(wish.node))
-    nonion.Errand.send
-      own.about = 0
-      own.said = "Nofu can't send forms yet."
-    nonion.Errand.open
-      if not may_open(page.address, wish.address)
-        own.about = 0
-        own.said = "A website can't open files of this computer."
-      else if starts_with(lower(wish.address), "mailto:")
-        noice.open_link(wish.address)
-      else if contains(["", "_self", "_top", "_parent"], lower(wish.window))
-        page.problem = ""
-        page.wanted = copy(wish.address)
-        page.loading = true
-        own.going = true
-        own.again = false
-      else
-        push(page.wants, copy(wish.address))
+      answers = take_in(own.inside, sends)
+    else
+      let link = own.link
+      if not link
+        own.sends = sends
+        return
+      for one in sends
+        send_to(link, one)
+      push_out(link)
+      answers = answers_of(link)
+      if link.broken
+        lose(page, own, stopped_working)
+        return
+    for one in answers
+      if not hear_page(window, fonts, page, own, one)
+        lose(page, own, stopped_working)
+        return
+    if length(answers) == 0 and length(own.sends) == 0
+      return
+
+# The other side is gone, or says things that make no sense. All of its pages have to load again.
+fn lose(page: Page, own: Own, why: text)
+  if own.link
+    end_link(own.link)
+  own.link = none
+  own.inside = none
+  own.sends = []
+  own.told = 0
+  own.done = 0
+  own.slow = false
+  own.shown = none
+  own.faces = []
+  own.width = 0.0
+  own.types = false
+  own.held = false
+  own.news = true
+  for stop in own.stops
+    stop.number = 0
+  page.loading = false
+  if own.at >= 0 and why != ""
+    own.stops[own.at].problem = why
+    page.problem = why
+
+# Says so when the page takes too long, and when it is back.
+fn watch(page: Page, own: Own)
+  let slow = own.told > own.done and clock() - own.told_at > most_thinking
+  if slow == own.slow
+    return
+  own.slow = slow
+  if slow
+    page.problem = no_answer
+  else if page.problem == no_answer
+    page.problem = copy(own.stops[own.at].problem)
 
 # A page from the web gets nothing from the disk.
 fn may_open(from: text, to: text) -> bool
   return not starts_with(lower(to), "file:") or starts_with(lower(from), "file:")
 
-# Another place on the same page is a step for going back too. `node` is what the end of the address names, or -1 for nothing.
-fn step_inside(page: Page, own: Own, address: text, node: int)
+# Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
+fn step_inside(page: Page, own: Own, address: text, offset: number)
   let now = own.stops[own.at]
-  let next = Stop(sheet=now.sheet, offset=now.offset, address=copy(address), problem=copy(now.problem))
-  if node >= 0
-    next.offset = -1.0
+  let next = Stop(number=now.number, offset=offset, address=copy(address), title=copy(now.title), problem=copy(now.problem))
   leave_later(own)
   push(own.stops, next)
   own.at += 1
@@ -171,14 +243,18 @@ fn step_inside(page: Page, own: Own, address: text, node: int)
 # Forgets the steps after this one, and the pages that nothing leads to any more.
 fn leave_later(own: Own)
   while length(own.stops) > own.at + 1
+    let which = own.stops[length(own.stops) - 1].number
     pop(own.stops)
-  let last = -1
-  for one in own.stops
-    last = max(last, one.sheet)
-  while length(own.sheets) > last + 1
-    pop(own.sheets)
+    if which > 0 and not is_kept(own, which)
+      say_to(own, Ask.drop, whole(which))
 
-fn open_own(page: Page, own: Own, wanted: text)
+fn is_kept(own: Own, which: int) -> bool
+  for one in own.stops
+    if one.number == which
+      return true
+  return false
+
+fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   if find(wanted, ":") <= 0
     page.problem = "This isn't an address: " + wanted
     page.loading = false
@@ -186,42 +262,55 @@ fn open_own(page: Page, own: Own, wanted: text)
   let address = nonion.resolve("about:blank", wanted)
   if address == ""
     address = wanted
-  let sign = find(address, "#")
-  if not own.again and own.at >= 0 and sign >= 0 and before_sign(address) == before_sign(page.address) and page.problem == ""
-    let node = -1
-    let there = own.sheets[own.stops[own.at].sheet].document
-    if there
-      there.address = copy(address)
-      node = nonion.aim(there, after_sign(address))
-      there.stale = 3
-    step_inside(page, own, address, node)
+  if own.slow
+    # It would never hear of the new page.
+    lose(page, own, "")
+  if not own.again and own.at >= 0 and own.stops[own.at].number > 0 and find(address, "#") >= 0 and before_sign(address) == before_sign(page.address) and page.problem == ""
+    say_to(own, Ask.show, whole(own.stops[own.at].number) + words(address) + whole(1))
+    step_inside(page, own, address, own.stops[own.at].offset)
     return
+  if not own.link and not own.inside
+    if web.apart
+      own.link = new_link(window)
+    if not own.link
+      own.inside = Inside()
   let answer = answer_from(address)
-  let problem = answer.problem
-  let document = nonion.parse(answer.source, false)
-  document.address = copy(address)
-  nonion.aim(document, after_sign(address))
-  let sheet = Sheet(address=copy(address), document=document, looks=nonion.new_looks(1.0, 1.0), plan=nonion.Plan())
+  own.last += 1
+  let aims = true
   if own.again and own.at >= 0
     let stop = own.stops[own.at]
-    stop.problem = problem
-    own.sheets[stop.sheet] = sheet
-    arrive(page, own)
-    return
-  leave_later(own)
-  while length(own.sheets) >= most_sheets
-    # The oldest page goes, and all steps on it.
-    remove(own.sheets, 0)
-    let kept: [Stop] = []
-    for one in own.stops
-      if one.sheet > 0
-        one.sheet -= 1
-        push(kept, copy(one))
-    own.stops = kept
-  push(own.sheets, sheet)
-  push(own.stops, Stop(sheet=length(own.sheets) - 1, address=copy(address), offset=-1.0, problem=problem))
-  own.at = length(own.stops) - 1
+    let before = stop.number
+    stop.number = own.last
+    stop.problem = answer.problem
+    aims = stop.offset < 0.0
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source))
+    if before > 0 and not is_kept(own, before)
+      say_to(own, Ask.drop, whole(before))
+  else
+    leave_later(own)
+    push(own.stops, Stop(number=own.last, address=copy(address), offset=-1.0, problem=answer.problem))
+    own.at = length(own.stops) - 1
+    say_to(own, Ask.open, whole(own.last) + words(address) + whole(1) + words(answer.source))
+    keep_few(own)
   arrive(page, own)
+  # Until the other side has read it.
+  page.loading = true
+
+# Only the newest pages stay on the other side. The others load again when somebody goes back to them.
+fn keep_few(own: Own)
+  let seen: [int] = []
+  for k in 0..length(own.stops)
+    let stop = own.stops[length(own.stops) - 1 - k]
+    if stop.number == 0 or contains(seen, stop.number)
+      continue
+    if length(seen) < most_kept
+      push(seen, stop.number)
+      continue
+    let gone = stop.number
+    say_to(own, Ask.drop, whole(gone))
+    for one in own.stops
+      if one.number == gone
+        one.number = 0
 
 record Answer source="" problem=""
 
@@ -241,12 +330,6 @@ fn got(address: text) -> text or mistake
     fail "This file can't be opened: " + file
   return what
 
-fn before_sign(address: text) -> text
-  let at = find(address, "#")
-  if at < 0
-    return address
-  return slice(address, 0, at)
-
 # The file that an address is for, or "" when it isn't one here.
 fn local_file(address: text) -> text
   if not starts_with(address, "file:///")
@@ -261,12 +344,6 @@ fn local_file(address: text) -> text
     # `/C:/pages`
     out = slice(out, 1, length(out))
   return out
-
-fn after_sign(address: text) -> text
-  let at = find(address, "#")
-  if at < 0
-    return ""
-  return slice(address, at + 1, length(address))
 
 # Takes away the `%20` and such.
 fn plain_letters(what: text) -> text
@@ -286,6 +363,230 @@ fn plain_letters(what: text) -> text
     else
       out += "%" + part
   return out
+
+# Does what the other side says. False when it makes no sense.
+fn hear_page(window: noice.Window, fonts: Fonts, page: Page, own: Own, message: text) -> bool
+  let t = Talk(what=message)
+  let kind = next_whole(t)
+  let which = next_whole(t)
+  if t.bad
+    return false
+  if kind == int(Tell.heard)
+    if which < own.done or which > own.told
+      return false
+    own.done = which
+    own.told_at = clock()
+    return true
+  if own.at < 0 or own.stops[own.at].number != which
+    # It is about a page that the person left.
+    return true
+  let stop = own.stops[own.at]
+  if kind == int(Tell.about)
+    let title = next_letters(t)
+    if not t.bad
+      stop.title = slice(title, 0, whole_part(title, 1000))
+      page.title = copy(stop.title)
+      page.loading = false
+      own.news = true
+  else if kind == int(Tell.needs)
+    let out = whole(next_whole(t))
+    for i in 0..next_count(t)
+      let address = next_words(t)
+      let what = ""
+      if may_open(stop.address, address)
+        what = got(address) else ""
+      out += words(what)
+    if not t.bad
+      say_to(own, Ask.files, out)
+  else if kind == int(Tell.measure)
+    measure(window, fonts, own, stop, t)
+  else if kind == int(Tell.drawn)
+    own.shown = shown_from(own, which, t)
+  else if kind == int(Tell.scroll)
+    stop.offset = max(next_far(t), 0.0)
+    own.news = true
+  else if kind == int(Tell.looks)
+    own.pointer = next_words(t)
+    own.types = next_yes(t)
+    own.line = []
+    if own.types
+      own.line = [next_far(t), next_far(t), next_far(t)]
+  else if kind == int(Tell.back)
+    own.turned += next_far(t)
+    own.news = true
+  else if kind == int(Tell.unused)
+    let name = next_words(t)
+    scroll_by_key(own, stop, name, next_yes(t))
+    own.news = true
+  else if kind == int(Tell.copied)
+    let what = next_letters(t)
+    if own.copies and not t.bad
+      noice.copy_text(what)
+    own.copies = false
+  else if kind == int(Tell.sends)
+    warn(own, "Nofu can't send forms yet.", -1.0, -1.0)
+  else if kind == int(Tell.warns)
+    let what = next_letters(t)
+    let left = next_far(t)
+    warn(own, slice(what, 0, whole_part(what, 300)), left, next_far(t))
+  else if kind == int(Tell.inside)
+    let address = next_letters(t)
+    let top = next_far(t)
+    if t.bad or before_sign(address) != before_sign(stop.address)
+      return false
+    if top < 0.0
+      top = stop.offset
+    step_inside(page, own, address, top)
+    own.news = true
+  else if kind == int(Tell.opens)
+    let address = next_letters(t)
+    let name = next_words(t)
+    if not t.bad
+      wants(page, own, stop, address, name)
+  else
+    return false
+  return not t.bad
+
+# How much of a text to take for at most so many bytes, without cutting a letter.
+fn whole_part(what: text, most: int) -> int
+  if length(what) <= most
+    return length(what)
+  let out = most
+  while out > 0 and what[out] >= 128 and what[out] < 192
+    out -= 1
+  return out
+
+fn warn(own: Own, what: text, left: number, bottom: number)
+  own.said = what
+  own.said_left = left
+  own.said_bottom = bottom
+  own.news = true
+
+# The page wants another address, in a window with this name.
+fn wants(page: Page, own: Own, stop: Stop, address: text, name: text)
+  own.news = true
+  if not may_open(stop.address, address)
+    warn(own, "A website can't open files of this computer.", -1.0, -1.0)
+  else if starts_with(lower(address), "mailto:")
+    noice.open_link(address)
+  else if contains(["", "_self", "_top", "_parent"], lower(name))
+    page.problem = ""
+    page.wanted = copy(address)
+    page.loading = true
+    own.going = true
+    own.again = false
+  else if length(page.wants) < 20
+    push(page.wants, copy(address))
+
+# Measures fonts, words and pictures for the page.
+fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
+  if length(fonts.files) == 0
+    find_fonts(fonts)
+  let out = whole(next_whole(t))
+  let known = next_whole(t)
+  if known < 0 or known > length(own.faces)
+    t.bad = true
+    return
+  while length(own.faces) > known
+    pop(own.faces)
+  for i in 0..next_count(t)
+    let face = nonion.Face(families=next_letters(t))
+    face.weight = next_whole(t)
+    face.slanted = next_yes(t)
+    if t.bad
+      return
+    let file = font_file(fonts, face)
+    read_sizes(fonts, file, face)
+    push(own.faces, file)
+    out += fine(face.up) + fine(face.down) + fine(face.gap) + fine(face.low) + fine(face.average) + fine(face.widest)
+  for i in 0..next_count(t)
+    let which = next_whole(t)
+    let word = next_letters(t)
+    if t.bad or which < 0 or which >= length(own.faces)
+      t.bad = true
+      return
+    out += fine(noice.width_of(letters(window, fonts, own.faces[which]), word) / 16.0)
+  for i in 0..next_count(t)
+    let address = next_letters(t)
+    if t.bad
+      return
+    let size = [-1, -1]
+    if may_open(stop.address, address)
+      size = noice.picture_size(local_file(address)) else [-1, -1]
+    out += far(number(size[0])) + far(number(size[1]))
+  say_to(own, Ask.sizes, out)
+
+fn shown_from(own: Own, which: int, t: Talk) -> Shown
+  let out = Shown(number=which)
+  out.from = next_far(t)
+  out.to = next_far(t)
+  out.height = max(next_far(t), 0.0)
+  out.width = max(next_far(t), 0.0)
+  let deep = 0
+  for i in 0..next_count(t)
+    let kind = next_whole(t)
+    let one = nonion.Drawing(kind=kind_of(kind))
+    if kind < 0 or kind > int(nonion.Draw.cursor)
+      t.bad = true
+    one.color = bit_and(next_whole(t), 4294967295)
+    one.left = next_far(t)
+    one.top = next_far(t)
+    one.w = next_far(t)
+    one.h = next_far(t)
+    one.radius = next_far(t)
+    one.thick = next_far(t)
+    one.size = next_far(t)
+    one.between = next_fine(t)
+    if one.kind == nonion.Draw.word
+      let face = next_whole(t)
+      if face < 0 or face >= length(own.faces)
+        t.bad = true
+      one.which = length(out.texts)
+      push(out.faces, face)
+      push(out.texts, next_letters(t))
+    else if one.kind == nonion.Draw.picture
+      one.which = length(out.texts)
+      push(out.faces, -1)
+      push(out.texts, next_letters(t))
+    else
+      one.which = clamp_whole(next_whole(t))
+    if one.kind == nonion.Draw.cut
+      deep += 1
+    else if one.kind == nonion.Draw.uncut
+      deep -= 1
+    if deep < 0 or deep > 1000
+      t.bad = true
+    if t.bad
+      return Shown()
+    push(out.drawings, one)
+  if deep != 0
+    t.bad = true
+    return Shown()
+  return out
+
+fn clamp_whole(what: int) -> int
+  return max(min(what, 1000000), -1000000)
+
+fn kind_of(kind: int) -> nonion.Draw
+  if kind == int(nonion.Draw.frame)
+    return nonion.Draw.frame
+  if kind == int(nonion.Draw.word)
+    return nonion.Draw.word
+  if kind == int(nonion.Draw.picture)
+    return nonion.Draw.picture
+  if kind == int(nonion.Draw.arrow)
+    return nonion.Draw.arrow
+  if kind == int(nonion.Draw.tick)
+    return nonion.Draw.tick
+  if kind == int(nonion.Draw.chevron)
+    return nonion.Draw.chevron
+  if kind == int(nonion.Draw.cut)
+    return nonion.Draw.cut
+  if kind == int(nonion.Draw.uncut)
+    return nonion.Draw.uncut
+  if kind == int(nonion.Draw.cursor)
+    return nonion.Draw.cursor
+  return nonion.Draw.box
 
 # Shows the page at a left, top, width and height, with a bar at the right when it is higher than that.
 fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [number])
@@ -308,147 +609,130 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
   if own.at < 0
     noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
     return
-  if length(fonts.files) == 0
-    find_fonts(fonts)
-  let sheet = own.sheets[own.stops[own.at].sheet]
-  if not sheet.document
-    return
-  if sheet.width != place[2] or sheet.height != place[3]
-    sheet.width = place[2]
-    sheet.height = place[3]
-    sheet.bar = false
-    sheet.document.stale = 3
-  work_again(window, fonts, sheet)
-  if sheet.document and sheet.looks and sheet.plan
-    take_input(window, ui, own, sheet, sheet.document, sheet.looks, sheet.plan, place, ui.over == me, has_keys)
-  if sheet.document
-    if length(sheet.document.wishes) > 0
-      # `hear` follows them, because another page can take the place of this one then.
-      own.wishes = take sheet.document.wishes
-      sheet.document.wishes = []
-      ui.soon = 1
-    sheet.document.top = own.stops[own.at].offset
-  work_again(window, fonts, sheet)
-  if sheet.plan
-    draw_page(window, ui, fonts, own, sheet, sheet.plan, place)
-
-fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, sheet: Sheet, plan: nonion.Plan, place: [number])
+  if own.link or own.inside
+    if own.width != place[2] or own.height != place[3]
+      own.width = place[2]
+      own.height = place[3]
+      say_to(own, Ask.size, far(place[2]) + far(place[3]))
+    if own.shown and own.shown.number == own.stops[own.at].number
+      take_input(window, ui, own, own.shown, place, ui.over == me, has_keys)
+    let asks = length(own.sends) > 0
+    exchange(web, window, page, own)
+    if asks and own.link and own.told > own.done
+      # Most answers take less than a frame, and then the page doesn't run behind the hand.
+      wait_for_answer(own.link, 6)
+      exchange(web, window, page, own)
   let stop = own.stops[own.at]
-  let w = room_of(sheet)
-  stop.offset = noice.start_scroll(ui, stop.offset, place[0], place[1], place[2], place[3], plan.height)
+  if own.tab != 0
+    ui.next = own.tab
+    own.tab = 0
+  if own.turned != 0.0
+    stop.offset = max(stop.offset, 0.0) + own.turned
+    own.turned = 0.0
+  if own.shown
+    draw_page(window, ui, fonts, own, own.shown, stop, place)
+  else
+    noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
+  if own.news
+    # The program reads what is new in the next frame.
+    ui.soon = 1
+  else if own.told > own.done and not own.slow
+    ui.soon = 1000
+
+fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, place: [number])
+  let w = min(shown.width, place[2])
+  if shown.number == stop.number
+    own.shown_offset = stop.offset
+  # The page of before stays until the new one can be drawn.
+  let offset = noice.start_scroll(ui, max(own.shown_offset, 0.0), place[0], place[1], place[2], place[3], shown.height)
+  if shown.number == stop.number and stop.offset >= 0.0
+    stop.offset = offset
   noice.start_clip(ui, place[0], place[1], w, place[3])
   noice.box(ui, place[0], place[1], w, place[3], noice.rgb(255, 255, 255))
-  draw_sheet(window, ui, fonts, own, sheet, plan, place[0], place[1] - round(stop.offset), place[1], place[1] + place[3])
+  draw_shown(window, ui, fonts, own, shown, stop, place[0], place[1] - round(offset) + shown.from, place[1], place[1] + place[3])
   if own.said != ""
-    say(ui, own, plan, place, w, stop.offset)
+    say(ui, own, place, w, offset)
   noice.end_clip(ui)
   noice.end_scroll(ui)
 
-# How wide the page itself is.
-fn room_of(sheet: Sheet) -> number
-  if sheet.bar
-    return sheet.width - bar_wide
-  return sheet.width
-
-# How far to scroll for an element to be at the top of the window.
-fn top_of(document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, node: int, h: number) -> number
-  if node <= 0
-    return 0.0
-  let all = nonion.places(document, looks, plan)
-  return clamp(all[node].top, 0.0, max(plan.height - h, 0.0))
-
-# Gives the page what the person did in this frame. `over` says whether the mouse is on it and on nothing above it.
-fn take_input(window: noice.Window, ui: noice.Ui, own: Own, sheet: Sheet, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, place: [number], over: bool, has_keys: bool)
+# Tells the page what the person did in this frame. `over` says whether the mouse is on it and on nothing above it.
+fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place: [number], over: bool, has_keys: bool)
   let stop = own.stops[own.at]
-  let h = place[3]
+  let offset = max(stop.offset, 0.0)
+  if own.down != offset
+    say_to(own, Ask.scrolled, far(offset))
   let x = ui.mouse_x - place[0]
-  if stop.offset < 0.0
-    # The page is new, so it begins at its top or at what the address names.
-    stop.offset = top_of(document, looks, plan, nonion.aim(document, after_sign(stop.address)), h)
-  let y = ui.mouse_y - place[1] + round(stop.offset)
-  document.top = stop.offset
+  let y = ui.mouse_y - place[1] + round(offset)
   # The bar at the right scrolls the page and isn't a part of it.
-  let on_page = over and x < room_of(sheet)
+  let on_page = over and x < shown.width
   if ui.click or has_keys and (ui.typed != "" or ui.key != "")
     own.said = ""
     own.blinks = true
-  if own.x != ui.mouse_x or own.y != ui.mouse_y or own.down != stop.offset
+  if own.x != ui.mouse_x or own.y != ui.mouse_y or own.down != offset or own.over != on_page
     own.x = ui.mouse_x
     own.y = ui.mouse_y
-    own.down = stop.offset
     if on_page or own.held
-      nonion.move_mouse(document, looks, plan, x, y)
-    else
-      nonion.leave_mouse(document, looks)
+      say_to(own, Ask.moved, far(x) + far(y))
+    else if own.over
+      say_to(own, Ask.left, "")
+    own.over = on_page or own.held
+  own.down = offset
   if own.held and not ui.down
     own.held = false
-    nonion.release_mouse(document, looks, plan, x, y, ui.ctrl)
+    say_to(own, Ask.released, far(x) + far(y) + whole(yes(ui.ctrl)))
   else if ui.click and on_page
     own.held = true
-    nonion.press_mouse(document, looks, plan, x, y, max(ui.clicks, 1), ui.shift, ui.ctrl)
+    say_to(own, Ask.pressed, far(x) + far(y) + whole(max(ui.clicks, 1)) + whole(yes(ui.shift)) + whole(yes(ui.ctrl)))
     if not ui.down
       # A quick click comes up in the next frame.
       ui.soon = 1
   if on_page
-    ui.pointer = pointer(nonion.pointer_at(document, looks, plan, x, y))
-    if (ui.wheel != 0.0 or ui.wheel_x != 0.0) and nonion.turn_wheel(document, looks, plan, x, y, ui.wheel_x * 48.0, -ui.wheel * 48.0)
-      # It moved a part of the page and not the page.
+    ui.pointer = pointer(own.pointer)
+    if ui.wheel != 0.0 or ui.wheel_x != 0.0
+      # The page says so when it has no use for it.
+      say_to(own, Ask.turned, far(x) + far(y) + far(ui.wheel_x * 48.0) + far(-ui.wheel * 48.0))
       ui.wheel = 0.0
   if not has_keys
     own.blinks = false
     return
-  let node = document.focused
-  let types = takes_text(document, node)
-  if types
+  if own.types
     ui.types = true
-    for one in plan.drawings
-      if one.kind == nonion.Draw.cursor
-        ui.line = [place[0] + one.left, place[1] + one.top - stop.offset, 1.0, one.h, place[0] + one.left]
+    if length(own.line) == 3
+      ui.line = [place[0] + own.line[0], place[1] + own.line[1] - offset, 1.0, own.line[2], place[0] + own.line[0]]
+    if noice.every(window, 0.53)
+      own.blinks = not own.blinks
   if ui.typed != "" and not ui.alt
-    nonion.type_text(document, looks, ui.typed)
-  if ui.key != ""
-    press(ui, own, document, looks, plan, h, types)
-  if document.copied != ""
-    noice.copy_text(document.copied)
-    document.copied = ""
-  if node > 0 and types and noice.every(window, 0.53)
-    own.blinks = not own.blinks
+    say_to(own, Ask.typed, words(ui.typed))
+  if ui.key == ""
+    return
+  if own.types and (ui.ctrl and ui.key == "V" or ui.shift and ui.key == "Insert")
+    say_to(own, Ask.typed, words(noice.copied_text()))
+    return
+  own.copies = ui.ctrl and (ui.key == "C" or ui.key == "X" or ui.key == "Insert") or ui.shift and ui.key == "Delete"
+  say_to(own, Ask.key, words(ui.key) + whole(yes(ui.ctrl)) + whole(yes(ui.shift)) + whole(yes(ui.alt)))
 
-fn press(ui: noice.Ui, own: Own, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, h: number, types: bool)
-  let stop = own.stops[own.at]
-  if types and (ui.ctrl and ui.key == "V" or ui.shift and ui.key == "Insert")
-    nonion.type_text(document, looks, noice.copied_text())
-    return
-  if nonion.press_key(document, looks, plan, ui.key, ui.ctrl, ui.shift, ui.alt) or ui.alt
-    return
-  if ui.key == "Tab"
-    # Nothing on the page is left for it, so it goes on to the next widget.
-    ui.next = 1
-    if ui.shift
-      ui.next = -1
-    return
-  # What the page has no use for scrolls it.
-  if ui.key == "Down"
-    stop.offset += 40.0
-  else if ui.key == "Up"
-    stop.offset -= 40.0
-  else if ui.key == "PageDown" or ui.key == "Space" and not ui.shift
-    stop.offset += h * 0.875
-  else if ui.key == "PageUp" or ui.key == "Space"
-    stop.offset -= h * 0.875
-  else if ui.key == "Home"
-    stop.offset = 0.0
-  else if ui.key == "End"
-    stop.offset = plan.height
-  stop.offset = clamp(stop.offset, 0.0, max(plan.height - h, 0.0))
-
-fn takes_text(document: nonion.Document, node: int) -> bool
-  if node == 0
-    return false
-  let name = nonion.name_of(document, node)
-  if name == "textarea"
-    return true
-  return name == "input" and not contains(["checkbox", "radio", "range", "submit", "reset", "button", "image", "file", "color", "hidden"], lower(nonion.attribute(document, node, "type")))
+# What the page has no use for scrolls it, and Tab goes on to the next widget.
+fn scroll_by_key(own: Own, stop: Stop, key: text, shift: bool)
+  let h = own.height
+  let offset = max(stop.offset, 0.0)
+  if key == "Tab"
+    own.tab = 1
+    if shift
+      own.tab = -1
+  else if key == "Down"
+    offset += 40.0
+  else if key == "Up"
+    offset -= 40.0
+  else if key == "PageDown" or key == "Space" and not shift
+    offset += h * 0.875
+  else if key == "PageUp" or key == "Space"
+    offset -= h * 0.875
+  else if key == "Home"
+    offset = 0.0
+  else if key == "End" and own.shown
+    offset = own.shown.height
+  if own.shown
+    stop.offset = clamp(offset, 0.0, max(own.shown.height - h, 0.0))
 
 fn pointer(word: text) -> noice.Pointer
   if word == "pointer"
@@ -469,71 +753,8 @@ fn pointer(word: text) -> noice.Pointer
     return noice.Pointer.high
   return noice.Pointer.arrow
 
-# From the styles to the drawing.
-
-# Does again what has to be: everything, or only the places, or only the drawing.
-fn work_again(window: noice.Window, fonts: Fonts, sheet: Sheet)
-  if not sheet.document
-    return
-  let document = sheet.document
-  if document.stale >= 3
-    sheet.looks = dressed(sheet, document)
-  if not sheet.looks
-    return
-  if document.stale >= 2
-    sheet.plan = placed(window, fonts, sheet, document, sheet.looks)
-    if sheet.plan and sheet.plan.height > sheet.height and not sheet.bar and sheet.width > bar_wide * 4.0
-      # The bar takes some of the room, so everything gets its place once more.
-      sheet.bar = true
-      document.stale = 3
-      work_again(window, fonts, sheet)
-      return
-  if not sheet.plan
-    return
-  if sheet.looks and document.stale >= 1
-    nonion.paint(document, sheet.looks, sheet.plan)
-  document.stale = 0
-
-fn dressed(sheet: Sheet, document: nonion.Document) -> nonion.Looks
-  while true
-    let looks = nonion.new_looks(room_of(sheet), sheet.height)
-    looks.files = copy(sheet.files)
-    nonion.dress(document, looks)
-    if length(looks.missing) == 0
-      return looks
-    for name in looks.missing
-      # What isn't there counts as empty, as in a browser.
-      let address = nonion.resolve(nonion.base(document), name)
-      let what = ""
-      if may_open(sheet.address, address)
-        what = got(address) else ""
-      sheet.files[name] = what
-
-# Gives everything on the page its place.
-fn placed(window: noice.Window, fonts: Fonts, sheet: Sheet, document: nonion.Document, looks: nonion.Looks) -> nonion.Plan
-  let plan = nonion.make_plan(document, looks)
-  sheet.faces = []
-  for face in plan.faces
-    let file = font_file(fonts, face)
-    push(sheet.faces, file)
-    read_sizes(fonts, file, face)
-  for word in plan.words
-    if word.what != ""
-      word.w = noice.width_of(letters(window, fonts, sheet.faces[word.face]), word.what) / 16.0
-  for picture in plan.pictures
-    # From here on, the picture has the name of its file.
-    let address = nonion.resolve(nonion.base(document), picture.address)
-    picture.address = ""
-    if may_open(sheet.address, address)
-      picture.address = local_file(address)
-    let size = noice.picture_size(picture.address) else [-1, -1]
-    picture.w = number(size[0])
-    picture.h = number(size[1])
-  nonion.lay_out(document, looks, plan)
-  return plan
-
 # A few words in a box, below the element that they are about or at the bottom of the window.
-fn say(ui: noice.Ui, own: Own, plan: nonion.Plan, place: [number], w: number, offset: number)
+fn say(ui: noice.Ui, own: Own, place: [number], w: number, offset: number)
   let h = place[3]
   let font = ui.font
   if not font
@@ -541,11 +762,16 @@ fn say(ui: noice.Ui, own: Own, plan: nonion.Plan, place: [number], w: number, of
   let wide = noice.width_of(font, own.said) + 20.0
   let left = 12.0
   let top = h - 40.0
-  for one in plan.targets
-    if own.about > 0 and one.node == own.about
-      left = one.left
-      top = min(one.bottom - offset + 6.0, h - 40.0)
-      break
+  if own.said_bottom >= 0.0
+    left = own.said_left
+    top = max(min(own.said_bottom - offset + 6.0, h - 40.0), 0.0)
   left = max(min(left, w - wide - 12.0), 4.0)
   noice.round_box(ui, place[0] + left, place[1] + top, wide, 28.0, 5.0, noice.rgb(40, 40, 44))
   noice.write(ui, font, own.said, place[0] + left + 10.0, place[1] + top + 5.0, 1.0, noice.rgb(255, 255, 255))
+
+# Ends the other side of a page that is closed.
+fn close_own(page: Page)
+  let own = page.own
+  if own and own.link
+    end_link(own.link)
+    own.link = none
