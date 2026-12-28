@@ -29,7 +29,7 @@ library "ole32.dll"
   fn end_words(place: int) = "CoTaskMemFree"
 
 # What a listener can hear. The names of the interfaces are in webview2.na.
-enum Told engine_made view_made starts ends address_changes title_changes history_changes new_page closes breaks keys_leave keys_arrive key_comes
+enum Told engine_made view_made starts ends address_changes title_changes history_changes new_page closes breaks keys_leave keys_arrive key_comes full_changes picture_changes picture_made download_starts download_moves download_ends
 
 # Where things are in a room: the number of the window, or 0 once it is over, then the list of functions, and the first and the last note.
 const room_window = 0
@@ -38,6 +38,8 @@ const room_first = 40
 const room_last = 48
 # After them comes a byte for each key with Ctrl, Alt and Shift: whether the program wants it.
 const room_keys = 56
+# And then whether the program shows downloads itself.
+const room_own_downloads = 2104
 const room_size = 2112
 const all_keys = 2048
 
@@ -131,6 +133,15 @@ fn asked_words(object: int, which: int) -> text
   let out = words_at(place)
   end_words(place)
   return out
+
+# The same object with the functions of a newer version, whose name this is, or 0 when the engine is too old for it. It belongs to the
+# caller, as with `asked`.
+fn newer(object: int, name: text) -> int
+  let which = name_bytes(name)
+  let out = bytes(8)
+  if object == 0 or call(object, 0, [place_of(which, which, 0), place_of(out, out, 0)]) < 0
+    return 0
+  return whole_in(out, 0)
 
 fn hold(object: int)
   call(object, 1, [])
@@ -226,7 +237,7 @@ callback fn told(me: int, one: int, two: int) -> int32
   let value = 0
   let more = 0
   let which = 0
-  if kind == int(Told.engine_made) or kind == int(Told.view_made)
+  if kind == int(Told.engine_made) or kind == int(Told.view_made) or kind == int(Told.picture_made)
     value = low_half(one)
     more = two
     if window == 0
@@ -246,6 +257,10 @@ callback fn told(me: int, one: int, two: int) -> int32
     # Or WebView2 opens a window of its own.
     call(two, 6, [1])
     value = asked(two, 3)
+  else if kind == int(Told.download_starts)
+    value = asked(two, 3)
+    if read_at(room + room_own_downloads) != 0
+      call(two, 9, [1])
   else if kind == int(Told.breaks)
     value = bit_and(asked(two, 3), 4294967295)
   else if kind == int(Told.keys_leave)
@@ -260,6 +275,12 @@ callback fn told(me: int, one: int, two: int) -> int32
   if window == 0
     if kind == int(Told.new_page)
       end_words(value)
+    else if kind == int(Told.download_starts)
+      let_go(value)
+    return 0
+  let last = read_at(room + room_last)
+  if kind == int(Told.download_moves) and last != 0 and read_at(last + note_kind) == kind and read_at(last + note_page) == read_at(me + its_page)
+    # That is known already, and the program looks up how far it is.
     return 0
   let note = new_room(note_size)
   write_at(note + note_kind, kind)
@@ -267,7 +288,6 @@ callback fn told(me: int, one: int, two: int) -> int32
   write_at(note + note_value, value)
   write_at(note + note_more, more)
   write_at(note + note_which, which)
-  let last = read_at(room + room_last)
   if last == 0
     write_at(room + room_first, note)
   else

@@ -11,14 +11,19 @@ use webview2
 #   pages     those that are open
 #   problem   why no page can be shown, or "" while all is well
 #   engine    what draws the pages, such as "WebView2", or "" where nothing does
+#   downloads       the files that pages download or have downloaded since the start, the newest last
+#   own_downloads   whether the program shows them itself. Otherwise the engine opens its own list for each
 record Web
   pages:[Page]
   problem=""
   engine=""
+  downloads:[Download]
+  own_downloads=false
   # The rest is for Nofu itself.
   window=0
   pressed:[int]
   last=0
+  last_download=0
   edge:Edge
 
 # One page. The program reads these fields, and `hear` keeps them right.
@@ -28,6 +33,10 @@ record Web
 #   problem          why the last address didn't open, or ""
 #   wants            addresses that the page wants to open in another page. Take them out, or nothing happens
 #   closes           whether the page asked to be closed
+#   full             whether a part of the page, such as a film, wants the whole screen. The program gives it that with
+#                    `noice.set_full` and by showing nothing but the page
+#   picture          the small picture of the website as a PNG file, or no bytes when it has none
+#   pictures         how often `picture` changed, so that a program knows when to load it again
 #   number           for `close_page` and `page_with`
 record Page
   address=""
@@ -38,6 +47,9 @@ record Page
   problem=""
   wants:[text]
   closes=false
+  full=false
+  picture:bytes
+  pictures=0
   number=0
   # The rest is for Nofu itself.
   wanted=""
@@ -48,6 +60,19 @@ record Page
   blocked=false
   got_keys=false
   view:View
+
+# What became of a download.
+enum Loads going paused done failed
+
+# One file that a page downloads. `hear` keeps it right.
+#   address   where it comes from
+#   file      where it goes, with its whole path
+#   size      how many bytes it has, or -1 while the website doesn't say
+#   got       how many of them are here
+#   state     what became of it, and `problem` says why it failed
+#   page      the number of the page that began it
+#   number    stays the same as long as the program runs
+record Download address="" file="" size=-1 got=0 state=Loads.going problem="" page=0 number=0 object=0
 
 # Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
 # gives. Two programs that run at the same time need a folder each. It doesn't wait, and `problem` says when something went wrong.
@@ -184,6 +209,31 @@ fn shortcut(web: Web, ui: noice.Ui, keys: text) -> bool
 fn give_keys(page: Page)
   if platform() == "windows"
     keys_to_view(page)
+
+# Stops a download for now, and goes on with it. Some websites can't go on, and then it fails.
+fn pause_download(download: Download)
+  if platform() == "windows"
+    tell_download(download, 19)
+
+fn resume_download(download: Download)
+  if platform() == "windows"
+    tell_download(download, 20)
+
+# Ends a download. What was there of the file is deleted.
+fn stop_download(download: Download)
+  if platform() == "windows"
+    tell_download(download, 18)
+
+# Takes a download that isn't going any more out of the list. The file stays.
+fn forget_download(web: Web, number: int)
+  for i, download in web.downloads
+    if download.number == number
+      if download.state == Loads.going or download.state == Loads.paused
+        return
+      if platform() == "windows"
+        free_download(download)
+      remove(web.downloads, i)
+      return
 
 # Closes the page with this `number`. The program can't use it after that.
 fn close_page(web: Web, number: int)

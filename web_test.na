@@ -135,6 +135,7 @@ fn main()
     while length(args()) > 0 and args()[0] == "stay" and noice.next_frame(window, ui, [0.0])
       nofu.hear(web, window)
       nofu.show_page(web, window, ui, last)
+    downloads(t, window, ui, web, last, from, folder)
   # Once more while a page is on its way.
   nofu.open_page(web, from + "one.html")
   nofu.close_web(web)
@@ -144,6 +145,38 @@ fn main()
   if t.failed > 0
     exit(1)
   print("web pages work")
+
+# The small picture of a page, a film that wants the whole screen, and a file that the page makes itself.
+fn downloads(t: Test, window: noice.Window, ui: noice.Ui, web: nofu.Web, page: nofu.Page, from: text, folder: text)
+  web.own_downloads = true
+  let red = "<link rel=icon href='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BAEiJN9aiGUQ1DSgMAkPn/Afnh+ngAAAAASUVORK5CYII='>"
+  write_page(folder + "/three.html", "Three", "background:#ff0000", red + "<script>onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.body.requestFullscreen(); let a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'.repeat(5000)])); a.download = 'nofu-test.bin'; setTimeout(() => a.click(), 300)</script>")
+  nofu.go(page, from + "three.html")
+  wait_for(t, window, ui, web, page, "Three")
+  let until = clock() + 10000000
+  while clock() < until and (length(web.downloads) == 0 or web.downloads[0].state == nofu.Loads.going or length(page.picture) == 0)
+    turn(t, window, ui, web, page)
+  same(t, "whether the picture of the website came", text(length(page.picture) > 8 and get_byte(page.picture, 1) == 80), "true")
+  same(t, "how many downloads there are", text(length(web.downloads)), "1")
+  if length(web.downloads) == 1
+    let first = web.downloads[0]
+    same(t, "what became of the download", text(first.state) + first.problem, "done")
+    same(t, "how much of it is there", f"{first.got} of {first.size}", "5000 of 5000")
+    same(t, "the start of its name", text(contains(first.file, "/nofu-test")), "true")
+    let what = read_file(first.file) else ""
+    same(t, "how large the file is", text(length(what)), "5000")
+    let file = copy(first.file)
+    let number = first.number
+    nofu.forget_download(web, number)
+    same(t, "how many are left in the list", text(length(web.downloads)), "0")
+    if contains(file, "/nofu-test")
+      delete_file(file) else problem
+        print(problem.message)
+  if front_there() == window.handle
+    click(t, window, ui, web, page, 160.0, 240.0)
+    same(t, "whether the page wants the whole screen", text(page.full), "true")
+    click(t, window, ui, web, page, 160.0, 240.0)
+    same(t, "whether it still does", text(page.full), "false")
 
 fn write_page(file: text, title: text, look: text, inside: text)
   write_file(file, f"<!doctype html><meta charset=utf-8><title>{title}</title><body style='{look}'>{inside}") else problem

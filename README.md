@@ -46,16 +46,20 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `close_page(web, number: int)`: closes the page with this `number`
 - `page_with(web, number: int) -> Page?`: finds it again. Noira doesn't let a program use a page that it got before `close_page`, so an app with tabs keeps their numbers
 - `close_web(web)`: closes all pages
+- `pause_download(download)`, `resume_download(download)` and `stop_download(download)`
+- `forget_download(web, number: int)`: takes one that has ended out of `web.downloads`. The file stays
 - `address_from(typed: text) -> text`: the address that somebody means who types `example.com`, or "" for words that need a search engine
 
-A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed) and `number`. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out.
+A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed) and `number`. `full` says that a part of the page, such as a film, wants the whole screen, and `picture` is the small picture of the website as a PNG file. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out.
+
+A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `problem`, the `page` that began it and a `number`. Its `state` is `Loads.going`, `Loads.paused`, `Loads.done` or `Loads.failed`.
 
 ## What to know
 
 - Menus, dialogs, tips and messages of Noice are above the page. The page goes on around them, and doesn't react while a dialog is open. What else you draw in the place of the page is behind it. For a menu of your own, call `noice.put_above` between `noice.start_top` and `noice.end_top`.
 - While somebody types in a page, the app only sees the keys that it asks for with `nofu.shortcut`. Everything else goes to the page, with the shortcuts of WebView2, such as Ctrl+F and F5.
 - Google doesn't allow signing in to its accounts inside of apps like this one.
-- Files that a page downloads go to the usual folder of the person, and WebView2 shows them in a window of its own.
+- WebView2 shows each download in a small window of its own. With `web.own_downloads = true`, your app shows them instead, from the list `web.downloads`. The files go to the folder for downloads of the person either way.
 - Two apps that run at the same time need a folder each.
 
 ## Build

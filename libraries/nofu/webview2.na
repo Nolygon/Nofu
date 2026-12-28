@@ -40,6 +40,9 @@ record Edge room=0 maker=0 spot=0 over=false
 # its window.
 record View frame=0 page=0 loads=0 window=0
 
+# The version of a page that has its small picture.
+const picture_version = "517b2d1d-7dae-4a66-a4f4-10352ffb9518"
+
 const engine_file = "\\EBWebView\\x64\\EmbeddedBrowserWebView.dll"
 const engine_setting = "SOFTWARE\\Microsoft\\EdgeUpdate\\ClientState\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
@@ -95,11 +98,22 @@ fn end_engine(web: Web)
       let_go(note.more)
     else if note.kind == int(Told.view_made)
       close_frame(note.more)
-    else if note.kind == int(Told.new_page)
-      end_words(note.value)
+    else
+      free_note(note)
     note = next_told(edge.room)
+  for download in web.downloads
+    free_download(download)
   let_go(edge.maker)
   web.edge = none
+
+# What a note holds that nobody wants any more.
+fn free_note(note: Note)
+  if note.kind == int(Told.new_page)
+    end_words(note.value)
+  else if note.kind == int(Told.picture_made)
+    let_go(note.more)
+  else if note.kind == int(Told.download_starts)
+    let_go(note.value)
 
 # Keeps the pages from getting this key, until the next frame.
 fn want_key(web: Web, key: int)
@@ -151,6 +165,10 @@ fn hear_engine(web: Web, window: noice.Window)
     return
   # Only the shortcuts that this frame asks for count until the next one.
   copy_to(edge.room + room_keys, bytes(all_keys), all_keys)
+  let own = 0
+  if web.own_downloads
+    own = 1
+  write_at(edge.room + room_own_downloads, own)
   let note = next_told(edge.room)
   while note
     let kind = note.kind
@@ -163,6 +181,15 @@ fn hear_engine(web: Web, window: noice.Window)
       noice.take_back_keys(window)
     else if kind == int(Told.key_comes)
       push(web.pressed, note.value)
+    else if kind == int(Told.download_starts)
+      download_starts(web, note)
+    else if kind == int(Told.download_moves) or kind == int(Told.download_ends)
+      # Its number is in the place for that of the page.
+      for download in web.downloads
+        if download.number == note.page
+          read_download(download)
+    else if page and kind == int(Told.picture_changes)
+      ask_picture(web, page)
     else if page and kind == int(Told.breaks) and note.value == 0
       edge.over = true
     else if page
@@ -170,8 +197,8 @@ fn hear_engine(web: Web, window: noice.Window)
     else if kind == int(Told.view_made)
       # The program closed the page before it was there.
       close_frame(note.more)
-    else if kind == int(Told.new_page)
-      end_words(note.value)
+    else
+      free_note(note)
     note = next_told(edge.room)
   if not edge.over
     watch_place(web, edge)
@@ -214,6 +241,16 @@ fn view_is_made(web: Web, page: Page, note: Note)
   listen(web, page, view.page, 44, Told.new_page, "d4c185fe-c81c-4989-97af-2d3fa7ab5651")
   listen(web, page, view.page, 46, Told.title_changes, "f5f2b923-953e-4042-9f95-f3a118e1afd4")
   listen(web, page, view.page, 59, Told.closes, "5c19e9e0-092f-486b-affa-ca8231913039")
+  listen(web, page, view.page, 52, Told.full_changes, "e45d98b1-afef-45be-8baf-6c7728867f73")
+  # Older engines don't have these.
+  let fourth = newer(view.page, "20d02d59-6df2-42dc-bd06-f98a694b1302")
+  if fourth != 0
+    listen(web, page, fourth, 75, Told.download_starts, "efedc989-c396-41ca-83f7-07f845a55724")
+    let_go(fourth)
+  let fifteenth = newer(view.page, picture_version)
+  if fifteenth != 0
+    listen(web, page, fifteenth, 109, Told.picture_changes, "2913da94-833d-4de0-8dca-900fc524a1a4")
+    let_go(fifteenth)
   listen(web, page, view.frame, 13, Told.keys_leave, "69035451-6dc7-4cb8-9bce-b2bd70ad289f")
   listen(web, page, view.frame, 19, Told.key_comes, "b29c7e28-fa79-41a8-8e44-65811c76dcb2")
   listen(web, page, view.frame, 15, Told.keys_arrive, "05ea24bd-6452-4926-9014-4b82b498135d")
@@ -236,10 +273,13 @@ fn window_of_new(web: Web) -> int
   return at
 
 fn listen(web: Web, page: Page, object: int, which: int, kind: Told, name: text)
+  listen_for(web, page.number, object, which, kind, name)
+
+fn listen_for(web: Web, number: int, object: int, which: int, kind: Told, name: text)
   let edge = web.edge
   if not edge
     return
-  let listener = make_listener(edge.room, kind, name, page.number)
+  let listener = make_listener(edge.room, kind, name, number)
   # It gives back a number for not listening any more, which nobody needs.
   let number_there = bytes(8)
   call(object, which, [listener, place_of(number_there, number_there, 0)])
@@ -274,11 +314,112 @@ fn view_says(page: Page, note: Note)
     end_words(note.value)
   else if kind == int(Told.keys_arrive)
     page.got_keys = true
+  else if kind == int(Told.full_changes)
+    page.full = bit_and(asked(view.page, 54), 4294967295) != 0
+  else if kind == int(Told.picture_made)
+    page.picture = bytes(0)
+    if note.value >= 0 and note.more != 0
+      page.picture = read_stream(note.more)
+    let_go(note.more)
+    page.pictures += 1
   else if kind == int(Told.closes)
     page.closes = true
   else if kind == int(Told.breaks) and note.value <= 2
     page.loading = false
     page.problem = "The page stopped working. Loading it again can help."
+
+fn ask_picture(web: Web, page: Page)
+  let edge = web.edge
+  if not edge or not page.view
+    return
+  let there = newer(page.view.page, picture_version)
+  if there == 0
+    return
+  let address = asked_words(there, 111)
+  if address == ""
+    page.picture = bytes(0)
+    page.pictures += 1
+  else
+    let listener = make_listener(edge.room, Told.picture_made, "a2508329-7da8-49d7-8c05-fa125e4aee8d", page.number)
+    # 0 is for a PNG.
+    call(there, 112, [0, listener])
+    let_go(listener)
+  let_go(there)
+
+# All bytes of a stream of Windows, or none when there are more than a small picture has.
+fn read_stream(stream: int) -> bytes
+  let most = 1048576
+  let block = bytes(most)
+  let count = bytes(4)
+  let at = 0
+  while at < most
+    if call(stream, 3, [place_of(block, block, 0) + at, most - at, place_of(count, count, 0)]) < 0
+      return bytes(0)
+    let got = get_int32(count, 0)
+    if got <= 0
+      return slice(block, 0, at)
+    at += got
+  return bytes(0)
+
+fn download_starts(web: Web, note: Note)
+  if note.value == 0
+    return
+  web.last_download += 1
+  let number = web.last_download
+  push(web.downloads, Download(number=number, page=note.page, object=note.value))
+  let download = web.downloads[length(web.downloads) - 1]
+  download.address = asked_words(note.value, 9)
+  listen_for(web, number, note.value, 3, Told.download_moves, "828e8ab6-d94c-4264-9cef-5217170d6251")
+  listen_for(web, number, note.value, 7, Told.download_ends, "81336594-7ede-4ba9-bf71-acf0a95b58dd")
+  read_download(download)
+
+fn read_download(download: Download)
+  let object = download.object
+  if object == 0
+    return
+  download.file = replace(asked_words(object, 15), "\\", "/")
+  download.size = asked(object, 12)
+  if download.size <= 0
+    download.size = -1
+  download.got = asked(object, 13)
+  let state = bit_and(asked(object, 16), 4294967295)
+  let why = bit_and(asked(object, 17), 4294967295)
+  download.problem = ""
+  if state == 0
+    download.state = Loads.going
+  else if state == 2
+    download.state = Loads.done
+    download.size = download.got
+  else if why == 28
+    download.state = Loads.paused
+  else
+    download.state = Loads.failed
+    download.problem = trouble_with_download(why)
+
+fn trouble_with_download(why: int) -> text
+  if why == 2 or why == 8
+    return "This computer doesn't allow a file there."
+  if why == 3
+    return "The disk is full."
+  if why == 6 or why == 9
+    return "The file looks dangerous."
+  if why >= 12 and why <= 16
+    return "The connection ended."
+  if why >= 17 and why <= 25
+    return "The website didn't give the file."
+  if why == 26 or why == 27
+    return "It was stopped."
+  return "The file couldn't be saved."
+
+# 18 stops it, 19 pauses it and 20 goes on.
+fn tell_download(download: Download, which: int)
+  if download.object != 0
+    call(download.object, which, [])
+    read_download(download)
+
+fn free_download(download: Download)
+  let_go(download.object)
+  download.object = 0
 
 fn trouble_with(status: int) -> text
   if status >= 1 and status <= 5
