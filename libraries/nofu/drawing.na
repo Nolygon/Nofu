@@ -60,8 +60,11 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
           # What it was needed for last.
           shot.number = shown.number
           if shot.painting and shot.painting.picture > 0
-            if one.radius > 0.0 or one.color != 4294967295
-              noice.round_picture(ui, shot.painting.picture, [0.0, 0.0, 1.0, 1.0], left, top, one.w, one.h, one.radius, color)
+            if one.radius > 0.0 or one.color != 4294967295 or length(one.part) == 4
+              let part = [0.0, 0.0, 1.0, 1.0]
+              if length(one.part) == 4
+                part = copy(one.part)
+              noice.round_picture(ui, shot.painting.picture, part, left, top, one.w, one.h, one.radius, color)
             else
               noice.picture(ui, shot.painting.picture, left, top, one.w, one.h)
       nonion.Draw.shadow

@@ -472,6 +472,9 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
     else if kind == nonion.Draw.picture or kind == nonion.Draw.tinted
       let picture = plan.pictures[one.which]
       parts += whole(picture_number(inside, nonion.resolve(nonion.base(document), picture.address), picture.shape))
+      parts += whole(length(one.part))
+      for edge in one.part
+        parts += fine(edge)
     else
       parts += whole(int(one.which))
   return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts

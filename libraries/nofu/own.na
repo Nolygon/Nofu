@@ -685,6 +685,9 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
       push(out.texts, next_letters(t))
     else if one.kind == nonion.Draw.picture or one.kind == nonion.Draw.tinted
       one.which = next_whole(t)
+      if next_whole(t) == 4
+        for k in 0..4
+          push(one.part, clamp(next_fine(t), 0.0, 1.0))
     else
       one.which = clamp_whole(next_whole(t))
     if one.kind == nonion.Draw.cut
