@@ -1651,14 +1651,10 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
   let w = min(shown.width, place[2])
   if shown.number == stop.number
     own.shown_offset = stop.offset
+  let lane = max(own.shown_offset, 0.0)
   if w < place[2]
-    # The page's own color goes on behind the bar.
     noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice.rgb(255, 255, 255))
-    for i in 0..min(length(shown.drawings), 2)
-      let one = shown.drawings[i]
-      let reaches_down = one.top <= 0.0 and one.h >= min(shown.height, place[3])
-      if one.kind == nonion.Draw.box and one.left <= 0.0 and one.w >= w and one.radius == 0.0 and reaches_down
-        noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice_color(one.color))
+    draw_lane(ui, own, shown, w, on_dots(own, lane), place)
   # The page of before stays until the new one can be drawn.
   let offset = noice.start_scroll(ui, max(own.shown_offset, 0.0), place[0], place[1], place[2], place[3], shown.height)
   if shown.number == stop.number and stop.offset >= 0.0
@@ -1669,6 +1665,9 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
       ui.soon = 1
     else
       stop.offset = offset
+  if w < place[2] and offset != lane
+    # The lane still has the colors of the place before.
+    ui.soon = 1
   noice.start_clip(ui, place[0], place[1], w, place[3])
   noice.box(ui, place[0], place[1], w, place[3], noice.rgb(255, 255, 255))
   draw_shown(window, ui, fonts, own, shown, place[0], place[1] - on_dots(own, offset) + shown.from, place[1], place[1], place[1] + place[3])
@@ -1676,6 +1675,39 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
     say(ui, own, place, w, offset)
   noice.end_clip(ui)
   noice.end_scroll(ui)
+
+# Behind the bar, the colors go on that reach the right side of the page: `w` is how wide that is, and `down` how far it's scrolled.
+fn draw_lane(ui: noice.Ui, own: Own, shown: Shown, w: number, down: number, place: [number])
+  let shift = 0.0
+  let outer: [number] = []
+  # The part of the height that shows, inside of what cuts something off. It's empty when that doesn't reach the side.
+  let cuts: [number] = [0.0, place[3]]
+  noice.start_clip(ui, place[0] + w, place[1], place[2] - w, place[3])
+  for one in shown.drawings
+    let top = shown.from - down + one.top + shift
+    let count = length(cuts)
+    let reaches = one.left <= w - 1.0 and one.left + one.w >= w - 0.5
+    if one.kind == nonion.Draw.pin
+      push(outer, shift)
+      shift = clamp(down - one.left, -one.h, one.w) - one.top
+    else if one.kind == nonion.Draw.unpin
+      if length(outer) > 0
+        shift = pop(outer)
+    else if one.kind == nonion.Draw.cut
+      if reaches
+        push(cuts, max(cuts[count - 2], top), min(cuts[count - 1], top + one.h))
+      else
+        push(cuts, 0.0, 0.0)
+    else if one.kind == nonion.Draw.uncut
+      if count > 2
+        pop(cuts)
+        pop(cuts)
+    else if one.kind == nonion.Draw.box and reaches and one.left <= 0.0 and one.turn == 0.0 and one.radius == 0.0 and length(one.corners) == 0
+      let from = max(top, cuts[count - 2])
+      let to = min(top + one.h, cuts[count - 1])
+      if to > from
+        noice.box(ui, place[0] + w, place[1] + from, place[2] - w, to - from, noice_color(faded(one.color, own.fades)))
+  noice.end_clip(ui)
 
 # Tells the page what the person did in this frame. `over` says whether the mouse is on it and on nothing above it.
 fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place: [number], over: bool, has_keys: bool)
