@@ -634,3 +634,14 @@ fn pictures_within(web: Web, window: noice.Window, page: Page, shown: bool, want
   if own
     return length(own.pictures)
   return -1
+
+# Something that only a sheet moves gets there without a script that asks for pictures.
+fn test_motion_of_sheets()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = open_web(window, "build/checks")
+  web.apart = false
+  try write_file("build/checks/moves.html", "<style>@keyframes a{to{transform:translateX(9px)}}b{display:block;animation:a .1s}</style><b onanimationend=\"document.title='there'\">x</b>")
+  open_page(web, folder + "moves.html")
+  pictures_within(web, window, web.pages[0], true, -1)
+  expect(web.pages[0].title == "there")

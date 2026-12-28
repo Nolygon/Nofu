@@ -82,10 +82,10 @@ fn joined(one: [text], other: [text]) -> [text]
   push_all(out, other)
   return out
 
-# The weights of Segoe UI that its file names don't tell. `system-ui` is a little heavier at 500 in Chrome.
-fn segoe_file(fonts: Fonts, weight: int, slanted: bool, of_system: bool) -> text
+# The weights of Segoe UI that its file names don't tell. Windows has none for 500, and Chrome takes the one for 600 then.
+fn segoe_file(fonts: Fonts, weight: int, slanted: bool) -> text
   let name = ""
-  if weight >= 600 and weight < 700 or weight == 500 and of_system
+  if weight >= 500 and weight < 700
     name = pick_name(slanted, "seguisbi", "seguisb")
   else if weight >= 900
     name = pick_name(slanted, "seguibli", "seguibl")
@@ -103,7 +103,7 @@ fn family_file(fonts: Fonts, said: text, weight: int, slanted: bool) -> text
   let family = plain_name(replace(replace(trim(said), "\"", ""), "'", ""))
   for name in stand_ins(family)
     if name == "segoeui"
-      let file = segoe_file(fonts, weight, slanted, family != name)
+      let file = segoe_file(fonts, weight, slanted)
       if file != ""
         return file
     for end in file_ends(weight, slanted)
@@ -120,6 +120,8 @@ fn read_sizes(fonts: Fonts, file: text, face: nonion.Face)
     let one = nonion.Face()
     let what = read_file(file) else ""
     find_sizes(what, one)
+    if platform() == "windows"
+      take_windows_sizes(what, one)
     fonts.sizes[file] = one
   let known = fonts.sizes[file]
   face.up = known.up
@@ -153,6 +155,21 @@ fn find_sizes(what: text, face: nonion.Face)
       face.gap = number(signed(what, wide + 72)) / units
     if pair(what, wide) >= 2
       face.low = number(signed(what, wide + 86)) / units
+
+# Windows takes other numbers for the fonts of the computer, and so does Chrome there. In Consolas, the letters stand 2 px lower with them.
+fn take_windows_sizes(what: text, face: nonion.Face)
+  let wide = table_at(what, "OS/2")
+  let head = table_at(what, "head")
+  if wide <= 0 or head <= 0 or pair(what, wide + 62) // 128 % 2 == 1
+    return
+  let units = number(pair(what, head + 18))
+  let up = number(pair(what, wide + 74)) / units
+  let down = number(pair(what, wide + 76)) / units
+  if up + down <= 0.0
+    return
+  face.gap = max(face.up + face.down + face.gap - up - down, 0.0)
+  face.up = up
+  face.down = down
 
 fn table_at(what: text, name: text) -> int
   for i in 0..pair(what, 4)

@@ -387,6 +387,7 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
     pane.bar = false
     p.bar = 0.0
     document.stale = 3
+    document.uproots = true
     if pane.page == 0
       script.resize_page(e)
   # A page that nobody saw yet is in a hurry.
@@ -406,6 +407,11 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         again = nonion.still_fits(document, p.looks[0])
         if again
           nonion.dress(document, p.looks[0])
+          if length(p.plans) > 0
+            if nonion.keep_places(document, p.looks[0], p.plans[0])
+              # Only what is drawn has changed, as in most steps of motion.
+              document.stale = 1
+              continue
       if not again
         let looks = nonion.new_looks(room_of(pane), pane.height)
         looks.dots = inside.scale
@@ -436,6 +442,7 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
         if pane.page > 0
           p.bar = bar_wide
         document.stale = 3
+        document.uproots = true
         continue
     nonion.paint(document, p.looks[0], p.plans[0])
     document.stale = 0

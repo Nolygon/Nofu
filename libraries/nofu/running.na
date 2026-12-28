@@ -110,6 +110,8 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
 fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
   if not inside.seen or not leaf.is_drawn
     return false
+  if script.moves(e)
+    return true
   for i, pane in leaf.panes
     if not script.has_page(e, i)
       continue

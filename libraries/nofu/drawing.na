@@ -175,10 +175,13 @@ fn draw_far(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, one: non
 
 # Whether the corners aren't all the same, or don't fit into it as they do when it's a thin strip of something larger.
 fn is_cornered(one: nonion.Drawing) -> bool
-  return length(one.corners) == 4 or one.radius > min(one.w, one.h) / 2.0 + 0.01
+  return length(one.corners) > 0 or one.radius > min(one.w, one.h) / 2.0 + 0.01
 
 # Draws a box, a frame or a picture in up to four parts, each with the size of its own corners.
 fn draw_cornered(ui: noice.Ui, picture: int, one: nonion.Drawing, left: number, top: number, color: int)
+  if length(one.corners) == 8
+    draw_oval(ui, picture, one, left, top, color)
+    return
   let sizes = filled(4, one.radius)
   if length(one.corners) == 4
     sizes = copy(one.corners)
@@ -201,6 +204,43 @@ fn draw_cornered(ui: noice.Ui, picture: int, one: nonion.Drawing, left: number, 
       draw_corner(ui, picture, one, left, top, 0.0, start, x, high, false, row == 1, first, color)
     if x < one.w
       draw_corner(ui, picture, one, left, top, x, start, one.w - x, high, true, row == 1, second, color)
+
+# The same where a corner goes further across than down, or the other way around. They have sizes of their own for both.
+fn draw_oval(ui: noice.Ui, picture: int, one: nonion.Drawing, left: number, top: number, color: int)
+  if one.kind == nonion.Draw.frame
+    # The line has its middle half its width inside of the edge.
+    let half = min(one.thick, min(one.w, one.h)) / 2.0
+    noice.lines_through(ui, oval_line(left + half, top + half, one.w - half * 2.0, one.h - half * 2.0, one.corners, half), true, one.thick, color)
+    return
+  let points = oval_line(left, top, one.w, one.h, one.corners, 0.0)
+  if picture > 0
+    let part = [0.0, 0.0, 1.0, 1.0]
+    if length(one.part) == 4
+      part = copy(one.part)
+    noice.picture_shape(ui, picture, part, points, left, top, one.w, one.h, color)
+  else
+    noice.polygon(ui, points, color)
+
+# The line around it, to the right from its left upper corner. The corners are smaller by `closer`.
+fn oval_line(left: number, top: number, w: number, h: number, corners: [number], closer: number) -> [number]
+  let out: [number] = []
+  for corner in 0..4
+    let across = clamp(corners[corner] - closer, 0.0, w)
+    let down = clamp(corners[corner + 4] - closer, 0.0, h)
+    let x = left + across
+    let y = top + down
+    if corner == 1 or corner == 2
+      x = left + w - across
+    if corner >= 2
+      y = top + h - down
+    if across < 0.5 or down < 0.5
+      push(out, x, y)
+      continue
+    let steps = int(clamp(sqrt(max(across, down)) * 1.5, 4.0, 48.0))
+    for step in 0..steps + 1
+      let turn = (number(corner) + number(step) / number(steps)) * 1.5707963 + 3.1415927
+      push(out, x + cos(turn) * across, y + sin(turn) * down)
+  return out
 
 # Where to cut between two corners, so that both have room. When only one is round, it can have all of it.
 fn cut_between(first: number, second: number, all: number) -> number

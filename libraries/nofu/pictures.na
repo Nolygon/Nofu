@@ -115,6 +115,7 @@ fn place_again(inside: Inside)
       for p in e.pages
         if p.in_use
           p.documents[0].stale = max(p.documents[0].stale, 2)
+          p.documents[0].uproots = true
       # It has to be asked again which fonts there are.
       for i, pane in leaf.panes
         pane.plans = []

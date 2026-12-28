@@ -1067,8 +1067,8 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
     one.turn = clamp(next_fine(t), -360.0, 360.0)
     if one.kind == nonion.Draw.box or one.kind == nonion.Draw.frame or one.kind == nonion.Draw.picture or one.kind == nonion.Draw.tinted
       let corners = next_whole(t)
-      if corners == 4
-        for k in 0..4
+      if corners == 4 or corners == 8
+        for k in 0..corners
           push(one.corners, clamp(next_far(t), 0.0, 10000.0))
       else if corners != 0
         t.bad = true
@@ -1235,7 +1235,8 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
     noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice.rgb(255, 255, 255))
     for i in 0..min(length(shown.drawings), 2)
       let one = shown.drawings[i]
-      if one.kind == nonion.Draw.box and one.left <= 0.0 and one.w >= w and one.radius == 0.0
+      let reaches_down = one.top <= 0.0 and one.h >= min(shown.height, place[3])
+      if one.kind == nonion.Draw.box and one.left <= 0.0 and one.w >= w and one.radius == 0.0 and reaches_down
         noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice_color(one.color))
   # The page of before stays until the new one can be drawn.
   let offset = noice.start_scroll(ui, max(own.shown_offset, 0.0), place[0], place[1], place[2], place[3], shown.height)
