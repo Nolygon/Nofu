@@ -75,6 +75,7 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
         push(asks, whole(which) + words(address))
     picture.w = inside.wide[which]
     picture.h = inside.high[which]
+    picture.fits = contains(inside.fits, which)
   if length(asks) > 0
     tell(inside, Tell.pictures, whole(length(asks)) + join(asks, ""))
 
@@ -103,6 +104,35 @@ fn place_again(inside: Inside)
       # It has to be asked again which fonts there are.
       leaf.plans = []
 
+# Small drawings get at least this many dots on their longer side.
+const sharp_side = 128
+
+# The first tag of an SVG file, or "" for other pictures, and for the drawings in the page itself, which have the right size already.
+fn drawing_tag(source: text) -> text
+  let head = trim(slice(source, 0, min(length(source), 4096)))
+  let at = find(head, "<svg")
+  if at < 0 or head[0] != 60 and head[0] != 239 or at == 0 and contains(slice(head, 0, min(length(head), 100)), " color=\"rgba(")
+    return ""
+  let rest = slice(head, at, length(head))
+  let end = find(rest, ">")
+  if end < 0
+    return rest
+  return slice(rest, 0, end)
+
+# Whether a drawing says how wide or high it is, in more than parts of what is around it.
+fn has_own_size(tag: text) -> bool
+  for name in ["width", "height"]
+    let at = max(max(find(tag, " " + name + "="), find(tag, "\n" + name + "=")), find(tag, "\t" + name + "="))
+    if at < 0
+      continue
+    let rest = slice(tag, at + length(name) + 3, length(tag))
+    let i = 0
+    while i < length(rest) and (rest[i] >= 48 and rest[i] <= 57 or rest[i] == 46)
+      i += 1
+    if i > 0 and (i >= length(rest) or rest[i] != 37)
+      return true
+  return not contains(tag, "viewBox")
+
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
   let source = data
@@ -111,8 +141,26 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
   let painting = noice.read_painting(source, most_read) else noice.Painting()
   if painting.w < 1 or painting.h < 1
     return false
-  inside.wide[which] = number(painting.w)
-  inside.high[which] = number(painting.h)
+  let w = painting.w
+  let h = painting.h
+  inside.wide[which] = number(w)
+  inside.high[which] = number(h)
+  let tag = drawing_tag(source)
+  if tag != ""
+    let least = sharp_side
+    if not has_own_size(tag)
+      # It takes the room that it gets. To scripts it is as large as fits into 300 x 150.
+      let by = min(300.0 / number(w), 150.0 / number(h))
+      inside.wide[which] = round(number(w) * by)
+      inside.high[which] = round(number(h) * by)
+      inside.fits[which] = true
+      least *= 2
+    # A small one is often shown larger than it says, and has to stay sharp then.
+    let times = 1
+    while max(w, h) * times < least
+      times *= 2
+    if times > 1
+      painting = noice.read_painting_for(source, most_read, w * times, h * times) else painting
   painting = smaller(painting)
   if contains(inside.shapes, which)
     # The window gives it a color.

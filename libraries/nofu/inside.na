@@ -71,6 +71,8 @@ record Inside
   pictures:{text: int}
   # Those of which only the shape counts.
   shapes:{int: bool}
+  # Those that have no size of their own and take the room that they get.
+  fits:{int: bool}
   # What some do to their colors, as `nonion.tone_dots` takes it.
   tones:{int: [number]}
   # The part of a file with many drawings that a picture is.
