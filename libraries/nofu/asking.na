@@ -1,0 +1,239 @@
+# What a script asks in the middle of a function: `alert`, `confirm`, `prompt`, and files that it waits for. The process of the page stands
+# still until the answer is there, so these go through a second way beside the one of `talk.na`, with one question at a time on it.
+#
+# A question is the number of the page, 0 for a file or 1 for the person, and then what `begin_trip` reads, or the kind, what to say and
+# what stands in the field at first. The answer to the first is like `loaded`, and to the other whether it's a yes, and what was written.
+use apart
+use fetch
+use internet
+use noice
+use nofu
+use objects
+use own
+use safe
+use script
+use talk
+use trips
+
+# A question to the person. `ready` is false until it was drawn once.
+record Asked which=0 kind="" words="" value="" quiet=false ready=false
+
+# The number that such a load has for the window. Those of other loads are larger than 0.
+const now_number = -1
+
+# How much of a question is shown, in bytes and in lines.
+const most_asked = 2000
+const most_asked_lines = 14
+
+# How many questions a page can ask after the person has left it.
+const most_refusals = 50
+
+# The side with the page.
+
+# What `answer_now` needs to know, as one number: the page, and on Windows also where the memory for the talk is, which begins at a multiple
+# of 65536.
+fn asks_with(view: int, which: int) -> int
+  return view + which % 65536
+
+# Nonion calls this while a script runs, so nothing of the page can be used here.
+callback fn answer_now(place: int, same: int) -> int32
+  let asks = script.question_at(place)
+  let link = page_side_of(asks.own - asks.own % 65536)
+  let said = whole(asks.own % 65536)
+  if asks.what == script.Wants.alert
+    said += whole(1) + words(without_zeros(asks.method)) + words(without_zeros(asks.words)) + words(without_zeros(asks.body))
+  else
+    said += whole(0) + whole(now_number) + words(asks.words) + words(asks.method) + words(asks.address) + list_words(asks.headers) + words(without_zeros(asks.body)) + whole(yes(asks.sends_cookies)) + words(asks.redirects)
+  if length(said) > longest
+    script.no_answer_at(place)
+    return 0
+  let answer = answer_to(link, said)
+  let t = Talk(what=answer)
+  if asks.what == script.Wants.alert
+    let good = next_whole(t)
+    script.answer_at(place, good, "", "", [], with_zeros(next_words(t)))
+    return 0
+  next_whole(t)
+  next_whole(t)
+  if link.broken or not next_yes(t)
+    script.no_answer_at(place)
+    return 0
+  let status = next_whole(t)
+  let about = next_words(t)
+  let address = next_words(t)
+  let headers = next_list(t)
+  script.answer_at(place, status, about, address, headers, with_zeros(next_words(t)))
+  return 0
+
+# The side with the window.
+
+# Takes the question that waits on the second way, if there is one. False when it makes no sense.
+fn hear_question(web: Web, page: Page, own: Own) -> bool
+  let link = own.link
+  if not link
+    return true
+  let side = link.asks
+  if not side
+    return true
+  push_out(side)
+  let all = messages_of(side, false)
+  if side.broken or length(all) > 1 or length(all) == 1 and own.waits
+    # Who asks has to wait for the answer.
+    return false
+  if length(all) == 0
+    return true
+  let t = Talk(what=all[0])
+  let which = next_whole(t)
+  let kind = next_whole(t)
+  own.waits = true
+  own.waits_for = which
+  let stop = stop_of_page(own, which)
+  if t.bad
+    return false
+  if kind == 0
+    if stop
+      begin_trip(web, own, stop, t, true)
+    else
+      answer_script(own, now_number, whole(0) + whole(now_number) + whole(0))
+    return not t.bad
+  let asked = Asked(which=which, kind=next_words(t), words=next_letters(t), value=next_letters(t))
+  if t.bad or not contains(["alert", "confirm", "prompt"], asked.kind)
+    return false
+  asked.words = slice(asked.words, 0, whole_part(asked.words, most_asked))
+  asked.value = slice(asked.value, 0, whole_part(asked.value, most_asked))
+  # As in other browsers, a frame of another website can't ask, and neither can a page that the person has silenced.
+  if not stop or own.depth > 0 or own.silent == which
+    answer_person(own, false, "")
+  else
+    own.asked = asked
+    own.news = true
+  return true
+
+# Hands the answer to a load for a script over, in the usual way or in the one for scripts that wait.
+fn answer_script(own: Own, number: int, what: text)
+  if number != now_number
+    say_to(own, Ask.loaded, what)
+    return
+  give_answer(own, what)
+
+fn answer_person(own: Own, good: bool, value: text)
+  give_answer(own, whole(yes(good)) + words(without_zeros(value)))
+
+fn give_answer(own: Own, what: text)
+  if not own.waits
+    return
+  own.waits = false
+  # From here on, the page has to do something again.
+  own.told_at = clock()
+  let link = own.link
+  if link
+    let side = link.asks
+    if side
+      send_to(side, what)
+      push_out(side)
+
+# When the person went on to another page, nobody answers the one of before any more, but its process has to go on. One that never stops
+# asking would keep the next page waiting, so that gets a new process.
+fn end_question(web: Web, page: Page, own: Own)
+  if not own.waits
+    return
+  own.told_at = clock()
+  if own.at >= 0 and own.stops[own.at].number == own.waits_for
+    own.refusals = 0
+    return
+  own.refusals += 1
+  if own.refusals > most_refusals
+    own.refusals = 0
+    lose(page, own, "")
+    reload_own(page)
+    return
+  if own.asked
+    own.asked = none
+    answer_person(own, false, "")
+  else
+    end_trip(web, own, own.waits_for, now_number)
+    answer_script(own, now_number, whole(own.waits_for) + whole(now_number) + whole(0))
+
+# Whose question it is. A page can write anything into its own words, but not here.
+fn who_asks(address: text) -> text
+  if is_web(address)
+    return fetch.host_in(address) + " says"
+  return "This page says"
+
+# Draws the question above the page. Only this page waits for it, so the rest of the program goes on. Gives 1 for a yes and
+# 2 for a no, and 0 as long as there is no answer.
+fn show_question(ui: noice.Ui, own: Own, asked: Asked, place: [number]) -> int
+  let font = ui.font
+  if not font
+    return 0
+  let wide = min(420.0, place[2] - 16.0)
+  let inside = wide - 32.0
+  if wide < 120.0
+    return 0
+  let good = false
+  let bad = ui.escape
+  let lines: [text] = []
+  for line in split(replace(asked.words, "\r", ""), "\n")
+    for part in noice.wrapped(font, line, inside)
+      push(lines, part)
+  if length(lines) > most_asked_lines
+    lines = slice(lines, 0, most_asked_lines)
+    push(lines, "...")
+  # The title, the lines, the field, the way to silence the page, and the buttons.
+  let parts: [number] = [22.0]
+  for line in lines
+    push(parts, 18.0)
+  if asked.kind == "prompt"
+    push(parts, 30.0)
+  if own.questions > 0
+    push(parts, 24.0)
+  push(parts, 30.0)
+  let high = 32.0 + ui.gap * number(length(parts) - 1)
+  for part in parts
+    high += part
+  let left = place[0] + round((place[2] - wide) / 2.0)
+  let top = place[1] + min(24.0, max(place[3] - high, 0.0))
+  noice.box(ui, place[0], place[1], place[2], place[3], noice.faded(noice.rgb(0, 0, 0), 0.25))
+  noice.shadow(ui, left, top + 4.0, wide, high, 8.0, 24.0, noice.faded(0, 0.4))
+  noice.round_box(ui, left, top, wide, high, 8.0, ui.panel)
+  noice.start_place(ui, left + 16.0, top + 16.0, inside, high - 32.0, parts)
+  # The end of a long name says whose website it is, so that stays.
+  let who = who_asks(own.stops[own.at].address)
+  while length(who) > 20 and noice.width_of(font, "..." + who) > inside
+    who = slice(who, 1, length(who))
+  if length(who) < length(who_asks(own.stops[own.at].address))
+    who = "..." + who
+  noice.label(ui, who, 1.0)
+  for line in lines
+    noice.label(ui, line, 1.0)
+  if asked.kind == "prompt"
+    if not asked.ready
+      noice.focus_next(ui)
+    asked.value = noice.edit(ui, asked.value, "")
+    good = noice.entered(ui)
+  if own.questions > 0
+    asked.quiet = noice.check(ui, "Don't let this page ask again", asked.quiet)
+  if asked.kind == "alert"
+    noice.start_row(ui, [0.0, 90.0])
+    noice.label(ui, "", 1.0)
+  else
+    noice.start_row(ui, [0.0, 90.0, 90.0])
+    noice.label(ui, "", 1.0)
+  if not asked.ready and asked.kind != "prompt"
+    noice.focus_next(ui)
+  if noice.main_button(ui, "OK")
+    good = true
+  if asked.kind != "alert"
+    if noice.button(ui, "Cancel")
+      bad = true
+  noice.end_row(ui)
+  noice.end_place(ui)
+  asked.ready = true
+  if not good and not bad
+    return 0
+  own.questions += 1
+  if asked.quiet
+    own.silent = asked.which
+  if bad
+    return 2
+  return 1

@@ -1,4 +1,5 @@
 # What scripts ask for, on the side with the window: loads, cookies, and what websites keep on this computer. `safe.na` has the rules.
+use asking
 use fetch
 use noice
 use nofu
@@ -35,10 +36,10 @@ const most_stores = 100
 const most_of_tab = 52428800
 
 fn lost(own: Own, page: int, number: int)
-  say_to(own, Ask.loaded, whole(page) + whole(number) + whole(0))
+  answer_script(own, number, whole(page) + whole(number) + whole(0))
 
-# Begins what a script asks for, or says that it can't be had.
-fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
+# Begins what a script asks for, or says that it can't be had. `now` says that the script stands still until then.
+fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
   let trip = Trip(page=stop.number, number=next_whole(t), since=clock())
   trip.kind = next_words(t)
   let method = next_words(t)
@@ -48,6 +49,9 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
   trip.cookies = next_yes(t)
   let redirects = next_words(t)
   if t.bad or not contains(["fetch", "ask", "script", "module", "nothing", "frame"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+    t.bad = true
+    return
+  if (trip.number == now_number) != now or now and trip.kind == "frame"
     t.bad = true
     return
   # Pages of other websites don't belong into the process of this one.
@@ -127,7 +131,7 @@ fn file_trip(own: Own, stop: Stop, trip: Trip, address: text)
   let what = read_file(local_file(address)) else problem
     lost(own, trip.page, trip.number)
     return
-  say_to(own, Ask.loaded, whole(trip.page) + whole(trip.number) + whole(1) + whole(200) + words("OK") + words(address) + list_words(["content-type", "text/javascript", "access-control-allow-origin", "null"]) + words(without_zeros(what)))
+  answer_script(own, trip.number, whole(trip.page) + whole(trip.number) + whole(1) + whole(200) + words("OK") + words(address) + list_words(["content-type", "text/javascript", "access-control-allow-origin", "null"]) + words(without_zeros(what)))
 
 fn end_trip(web: Web, own: Own, page: int, number: int)
   for i, trip in own.trips
@@ -140,7 +144,8 @@ fn end_trip(web: Web, own: Own, page: int, number: int)
 fn end_trips(web: Web, own: Own, tells: bool)
   for trip in own.trips
     end_load(web, trip.id)
-    if tells
+    if tells or trip.number == now_number
+      # A script that waits always hears of it, or its page would stand still.
       lost(own, trip.page, trip.number)
   own.trips = []
 
@@ -153,7 +158,7 @@ fn take_trips(web: Web, own: Own)
   let i = 0
   while i < length(own.trips)
     let trip = own.trips[i]
-    if trip.kind == "script" or trip.kind == "module" or trip.kind == "frame"
+    if trip.kind == "script" or trip.kind == "module" or trip.kind == "frame" or trip.number == now_number
       if not is_over(net, trip.id, trip.since)
         i += 1
         continue
@@ -169,7 +174,7 @@ fn take_trips(web: Web, own: Own)
         let number = trip.number
         take_frame_load(own, stop, number, load)
       else
-        say_to(own, Ask.loaded, answer_for(own, stop, trip, load))
+        answer_script(own, trip.number, answer_for(own, stop, trip, load))
     fetch.stop(net, trip.id)
     remove(own.trips, i)
   if any and own.at >= 0

@@ -1,5 +1,6 @@
 # A process of its own for each page. It is the same program once more, started with a word that `run_page` in nofu.na knows. On Linux
 # the two talk through a pair of sockets, and on Windows through memory that both see.
+use asking
 use decoders
 use noice
 use nofu
@@ -83,6 +84,11 @@ const way_size = 4194304
 const from_bytes_at = 4194560
 const shared_size = 8388864
 
+# The second way comes behind that, with counters and rooms like the first. Before its bytes are the two handles that the page needs for it.
+const both_ways = 16777728
+const asks_wakes = 200
+const asks_calls = 208
+
 # One side of the talk between a window and a page. The numbers are handles or files of the system.
 record Link
   # Whether the other side is gone or says things that make no sense.
@@ -109,6 +115,8 @@ record Link
   most=0
   wrote=0
   read=0
+  # The second way to the same process, for what a script waits for, see asking.na.
+  asks:Link
   # What didn't fit yet, from `left_at` on, and what came of a message so far.
   left=""
   left_at=0
@@ -142,7 +150,7 @@ fn new_link(signal: int) -> Link?
   if signal == 0
     return none
   if platform() == "windows"
-    return new_windows_link(signal, page_word, shared_size, 4294967296)
+    return new_windows_link(signal, page_word, both_ways, 4294967296)
   if platform() == "linux" or platform() == "linux-arm"
     return new_linux_link(signal)
   return none
@@ -160,11 +168,22 @@ fn new_linux_link(signal: int) -> Link?
     return none
   let mine = int(get_int32(both, 0))
   let its = int(get_int32(both, 4))
+  # The second way.
+  if u_pair(1, 524289, 0, both) != 0
+    u_close(mine)
+    u_close(its)
+    return none
+  let mine_asks = int(get_int32(both, 0))
+  let its_asks = int(get_int32(both, 4))
   let ends = bytes(256)
   u_new_ends(ends)
+  # Over a number that neither of them has, so that none takes the place of the other.
+  let aside = max(its, its_asks) + 10
+  u_put_end(ends, its_asks, aside)
   u_put_end(ends, its, 3)
+  u_put_end(ends, aside, 4)
   u_open_end(ends, 0, "/dev/null", 0, 0)
-  u_close_from(ends, 4)
+  u_close_from(ends, 5)
   let word = bytes(64)
   for i in 0..length(page_word)
     put_byte(word, i, page_word[i])
@@ -176,11 +195,16 @@ fn new_linux_link(signal: int) -> Link?
   let code = u_start(number, "/proc/self/exe", ends, 0, words, bytes(8))
   u_end_ends(ends)
   u_close(its)
+  u_close(its_asks)
   if code != 0
     u_close(mine)
+    u_close(mine_asks)
     return none
   let link = Link(socket=mine, many=signal, number=int(get_int32(number, 0)), room=bytes(one_go + 1))
   watch_socket(link, 1)
+  link.asks = Link(socket=mine_asks, many=signal, room=bytes(one_go + 1))
+  if link.asks
+    watch_socket(link.asks, 1)
   return link
 
 # 1 adds the socket to what the window waits for, 3 changes for what, and 2 takes it out.
@@ -383,6 +407,10 @@ fn wait_for_window(link: Link, most: int)
 # Whether the page said something that nobody read yet. On Linux, the window wakes for that by itself.
 fn has_more(link: Link) -> bool
   if platform() == "windows"
+    let asks = link.asks
+    if asks
+      if counter(asks, from_wrote) != asks.read
+        return true
     return counter(link, from_wrote) != link.read
   return false
 
@@ -413,12 +441,20 @@ fn end_link(link: Link)
     w_close(link.calls)
     if link.words != 0
       w_close(link.words)
+    if link.asks
+      w_close(link.asks.calls)
+    link.asks = none
     link.process = 0
   else if platform() == "linux" or platform() == "linux-arm"
     if link.number == 0
       return
     watch_socket(link, 2)
     u_close(link.socket)
+    let asks = link.asks
+    if asks
+      watch_socket(asks, 2)
+      u_close(asks.socket)
+    link.asks = none
     u_kill(link.number, 9)
     u_wait(link.number, bytes(4), 0)
   link.number = 0
@@ -439,7 +475,17 @@ fn new_windows_link(signal: int, word: text, size: int, most: int) -> Link?
     return none
   let view = w_view(map, 6, 0, 0, size)
   let link = Link(size=size, word=word, most=most, map=map, calls=calls, wakes=signal, view=view, room=bytes(one_go + 1))
+  if view != 0 and size == both_ways
+    let asks = w_event(safety, 0, 0, 0)
+    link.asks = Link(calls=asks, wakes=signal, view=view + shared_size, room=bytes(one_go + 1))
+    let handle = bytes(8)
+    put_whole(handle, 0, asks)
+    copy_to(view + shared_size + asks_wakes, handle, 8)
+    put_whole(handle, 0, signal)
+    copy_to(view + shared_size + asks_calls, handle, 8)
   if view == 0 or not start_windows_page(link)
+    if link.asks
+      w_close(link.asks.calls)
     if link.process != 0
       w_end(link.process, 1)
       w_close(link.process)
@@ -491,7 +537,7 @@ fn start_windows_page(link: Link) -> bool
   if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0
     return false
   # It only gets these handles, and none of the others that the app has.
-  let handles = bytes(32)
+  let handles = bytes(40)
   put_whole(handles, 0, link.map)
   put_whole(handles, 8, link.calls)
   put_whole(handles, 16, link.wakes)
@@ -502,10 +548,14 @@ fn start_windows_page(link: Link) -> bool
   link.words = whole_in(read, 0)
   let prints = whole_in(write, 0)
   put_whole(handles, 24, prints)
+  let handle_bytes = 32
+  if link.asks
+    put_whole(handles, 32, link.asks.calls)
+    handle_bytes = 40
   let size = bytes(8)
   w_new_list(0, 1, 0, size)
   let list = bytes(max(whole_in(size, 0), 64))
-  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, 32, 0, 0) == 0
+  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, handle_bytes, 0, 0) == 0
     w_close(prints)
     return false
   let start = bytes(112)
@@ -538,6 +588,35 @@ fn start_windows_page(link: Link) -> bool
   w_close(thread)
   return works
 
+# The page's side of the second way, made anew for each question, because who asks can't see anything of the page. `view` is where the shared
+# memory is. All of the last answer was read, so the counters say where this one begins.
+fn page_side_of(view: int) -> Link
+  let link = Link(page=true, room=bytes(one_go + 1))
+  if platform() == "windows"
+    link.view = view + shared_size
+    link.wakes = counter(link, asks_wakes)
+    link.calls = counter(link, asks_calls)
+    link.wrote = counter(link, from_wrote)
+    link.read = counter(link, to_read)
+  else
+    link.socket = 4
+  return link
+
+# Sends this and waits for one answer, which is "" when the other side is gone.
+fn answer_to(link: Link, what: text) -> text
+  send_to(link, what)
+  while link.left != "" and not link.broken
+    push_out(link)
+    if link.left != "" and platform() == "windows"
+      # The window says so when it has read something.
+      w_wait(link.wakes, 1000)
+  if link.broken
+    return ""
+  let all = messages_of(link, true)
+  if length(all) == 0
+    return ""
+  return all[0]
+
 # How long a page's process goes on, in millionths of a second, before it gives unused memory back when it has nothing to do.
 const tidy_after = 3000000
 
@@ -550,13 +629,13 @@ fn live(words_of: [text])
     link.map = int(words_of[1]) else 0
     link.wakes = int(words_of[2]) else 0
     link.calls = int(words_of[3]) else 0
-    link.view = w_view(link.map, 6, 0, 0, shared_size)
+    link.view = w_view(link.map, 6, 0, 0, both_ways)
     if link.view == 0
       return
   else if platform() == "linux" or platform() == "linux-arm"
     link.socket = 3
   lock_page()
-  let inside = Inside()
+  let inside = Inside(can_wait=true, waits_at=link.view)
   # Since when it has given no memory back, and whether it did anything after that.
   let tidied = clock()
   let worked = true

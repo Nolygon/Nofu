@@ -9,6 +9,7 @@ use nonion
 use script
 use fetch
 use apart
+use asking
 use drawing
 use far
 use films
@@ -87,6 +88,15 @@ record Own
   # of the rest went out, and whether it took too long.
   link:Link
   inside:Inside
+  # Whether a script in it waits for an answer, and in which page, the question when it's one for the person, how many of those this page had
+  # already, and the page that the person doesn't want to hear any more.
+  waits=false
+  waits_for=0
+  asked:Asked
+  questions=0
+  silent=0
+  # How many it asked after the person had left it.
+  refusals=0
   told=0
   done=0
   told_at=0
@@ -317,6 +327,9 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
     let_pictures_go(own)
   page.placed = false
   exchange(web, window, page, own)
+  if not hear_question(web, page, own)
+    lose(page, own, stopped_working)
+  end_question(web, page, own)
   watch(page, own)
   if own.ends
     own.ends = false
@@ -430,6 +443,9 @@ fn lose(page: Page, own: Own, why: text)
       push(own.gone, shot.painting.picture)
   own.pictures = {}
   own.dots = 0
+  own.waits = false
+  own.asked = none
+  own.silent = 0
   own.told = 0
   own.done = 0
   own.slow = false
@@ -453,7 +469,7 @@ fn lose(page: Page, own: Own, why: text)
 
 # Says so when the page takes too long, and when it is back.
 fn watch(page: Page, own: Own)
-  let slow = own.told > own.done and clock() - own.told_at > most_thinking
+  let slow = own.told > own.done and not own.waits and clock() - own.told_at > most_thinking
   if slow == own.slow
     return
   own.slow = slow
@@ -565,6 +581,7 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     else
       say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
+  own.questions = 0
   let aims = true
   if own.again and own.at >= 0
     let stop = own.stops[own.at]
@@ -857,7 +874,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         stop.offset = -1.0
         stop.back = 0.0
   else if kind == int(Tell.loads)
-    begin_trip(web, own, stop, t)
+    begin_trip(web, own, stop, t, false)
   else if kind == int(Tell.frame)
     note_frame(own, stop, t)
   else if kind == int(Tell.framed)
@@ -1175,7 +1192,7 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
       web.last_height = own.height
       web.last_scale = scale
       say_to(own, Ask.size, far(place[2]) + far(place[3]) + fine(scale))
-    if own.shown and own.shown.number == own.stops[own.at].number
+    if own.shown and own.shown.number == own.stops[own.at].number and not own.asked
       take_input(window, ui, own, own.shown, place, ui.over == me, has_keys)
     let asks = length(own.sends) > 0
     exchange(web, window, page, own)
@@ -1196,6 +1213,13 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     draw_page(window, ui, fonts, own, own.shown, stop, place)
   else
     noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
+  let asked = own.asked
+  if asked
+    let said = show_question(ui, own, asked, place)
+    if said > 0
+      let value = asked.value
+      own.asked = none
+      answer_person(own, said == 1, value)
   if own.news
     # The program reads what is new in the next frame.
     ui.soon = 1
@@ -1214,7 +1238,7 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
 # Most answers take less than a frame, and with a short wait for them the page doesn't run behind the hand.
 fn wait_a_little(web: Web, window: noice.Window, page: Page, own: Own)
   let begun = clock()
-  while own.told > own.done and clock() - begun < most_waiting
+  while own.told > own.done and not own.waits and clock() - begun < most_waiting
     let link = own.link
     if not link
       return

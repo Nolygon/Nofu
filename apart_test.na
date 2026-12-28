@@ -121,6 +121,24 @@ fn main()
   until_title(window, ui, web, 0, "Pressed #pressed")
   check(ends_with(web.pages[0].address, "#pressed") and web.pages[0].can_go_back, "scripts hear a click and change the address")
 
+  # Questions in the middle of a script. Nobody answers here, so the page waits, and the person can leave it all the same.
+  put(folder + "/ask.html", "<title>Before</title><script>onload = () => setTimeout(() => { let first = true; while (first || location.hash == '') { document.title = 'Asks'; confirm('Really?'); first = false } }, 50)</script>")
+  nofu.go(web.pages[0], at("ask.html"))
+  until_title(window, ui, web, 0, "Before")
+  for i in 0..6000
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  check(not web.pages[0].busy and web.pages[0].problem == "", "a page that asks isn't busy")
+  nofu.go(web.pages[0], at("one.html"))
+  until_title(window, ui, web, 0, "One")
+  check(web.pages[0].problem == "", "the person can leave a page that never stops asking")
+
+  # A page from the disk gets no files this way, and hears so at once, 200 times in a row.
+  put(folder + "/wait.html", "<title>Waits</title><script>let no = 0; for (let i = 0; i < 200; i++) { const x = new XMLHttpRequest(); x.open('POST', 'one.html', false); try { x.send('a'.repeat(i * 500)) } catch (e) { no++ } } document.title = 'Refused ' + no</script>")
+  nofu.go(web.pages[0], at("wait.html"))
+  until_title(window, ui, web, 0, "Refused 200")
+  check(web.pages[0].problem == "", "a script waits for its answers")
+
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
   until_title(window, ui, web, 0, "Much")
@@ -259,7 +277,7 @@ fn look_at_rights(process: int)
     let status = read_file(f"/proc/{process}/status") else ""
     check(contains(status, "NoNewPrivs:\t1") and contains(status, "Seccomp:\t2"), "the kernel only lets the page do a few things")
     let files = list_folder(f"/proc/{process}/fd") else []
-    check(length(files) == 4, "it has no other files open")
+    check(length(files) == 5, "it has no other files open")
   else if platform() == "windows"
     let handle = w_open(1024, 0, process)
     let token = bytes(8)

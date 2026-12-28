@@ -97,6 +97,9 @@ record FrameLoad frame=0 turn=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  # Whether scripts can wait for the window, and on Windows where the memory for that is, see asking.na.
+  can_wait=false
+  waits_at=0
   leaves:{int: Leaf}
   at=0
   width=0.0
@@ -313,7 +316,7 @@ fn come_to(inside: Inside, which: int)
 
 fn open_leaf(inside: Inside, t: Talk)
   come_to(inside, next_whole(t))
-  let leaf = new_page(inside, t)
+  let leaf = new_page(inside, inside.at, t)
   let e = leaf.engine
   if e
     nonion.aim(e.pages[0].documents[0], after_sign(e.pages[0].documents[0].address))
