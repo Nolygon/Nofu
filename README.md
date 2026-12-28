@@ -98,7 +98,7 @@ After a click with the right mouse button, `page.menu` says what was there: `lin
 
 People can mark words on a page with the mouse, with two clicks for a word and three for a paragraph, and with Ctrl+A. Ctrl+C copies them.
 
-When your app starts with `NOFU_WEIGH=1` in its environment, each page's process tells what it keeps in memory, in `page.said`, each time it has given back what it no longer needs.
+When your app starts with `NOFU_WEIGH=1` in its environment, each page's process tells what it keeps in memory, in `page.said`, each time it has given back what it no longer needs. The app's own process adds what it keeps for that page, such as pictures and fonts, and how much memory each of the processes takes.
 
 `freeze_page(page)` puts the page as one HTML file into `page.frozen` a little later: as scripts have made it by then, with its style sheets and without its scripts. Such a file opens in any browser, so it helps to find out what is drawn wrong. The example writes one with `--freeze page.html address`.
 - The process of a page can't open files, reach the internet or start programs, and the scripts of the page run in there. Your app gets the files that a page needs, and hands on only what is a picture, a font or a style sheet. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.

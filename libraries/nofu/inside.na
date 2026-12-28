@@ -367,9 +367,15 @@ fn hear_one(inside: Inside, message: text)
           else
             use_input(inside, leaf, e, kind, t)
 
+# How many words a page that rests may keep the widths of.
+const most_widths = 20000
+
 # A page that `rests` has time for moving what its scripts still use closer together, which can take half a second. Otherwise somebody could
 # see that it stands still, so that only happens for a lot of memory.
 fn tidy_pages(inside: Inside, rests: bool)
+  if rests and length(inside.widths) > most_widths
+    # A page that brings new words all day would fill the memory with them. The window measures the ones that are still there again.
+    inside.widths = {}
   for number, leaf in inside.leaves
     let e = leaf.engine
     if e
