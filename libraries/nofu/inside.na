@@ -134,6 +134,8 @@ record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  # Drawings of which there were several with the same `<svg>`, the newest last.
+  redrawn:[Redrawn]
   # The drawing that the window has, of the page `at`.
   told_drawn=""
   # Only one, for `NOFU_SLOW`.

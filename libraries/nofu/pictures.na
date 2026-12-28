@@ -200,9 +200,74 @@ fn read_or_say(inside: Inside, which: int, source: text) -> noice.Painting
     return noice.Painting()
   return out
 
+# A drawing that scripts or styles change comes as a new picture each time. When its `<svg>` came before, the dots of the last one stay here,
+# and only what is different gets drawn again. `w` and `h` are how large that was asked for, and the rest is what `Inside` knows of the picture.
+record Redrawn key="" scale=0.0 sketch:noice.Sketch w=0 h=0 wide=0.0 high=0.0 fits=false
+
+# How many of them stay, and how many dots one can have.
+const most_redrawn = 3
+const most_redrawn_dots = 2000000
+
+fn key_of_drawing(source: text) -> text
+  let head = slice(source, 0, min(length(source), 4096))
+  let at = find(head, "<svg")
+  if at < 0
+    return ""
+  let rest = slice(head, at, length(head))
+  let end = find(rest, ">")
+  if end < 0
+    return ""
+  return slice(rest, 0, end)
+
+# Draws one again that is almost like the last one. False when there is no such one.
+fn draw_again(inside: Inside, which: int, key: text, source: text) -> bool
+  for i, one in inside.redrawn
+    let sketch = one.sketch
+    if one.key != key or not sketch
+      continue
+    if one.scale != inside.scale
+      remove(inside.redrawn, i)
+      return false
+    noice.redraw(sketch, source, most_read, one.w, one.h) else problem
+      remove(inside.redrawn, i)
+      return false
+    let painting = sketch.painting
+    if not painting
+      return false
+    inside.wide[which] = one.wide
+    inside.high[which] = one.high
+    if one.fits
+      inside.fits[which] = true
+    hand_over(inside, which, noice.Painting(w=painting.w, h=painting.h, dots=copy(painting.dots)))
+    return true
+  return false
+
+# Notes a drawing that was drawn whole. From the second one with the same `<svg>` on, its dots stay.
+fn note_drawing(inside: Inside, which: int, key: text, source: text, w: int, h: int, dots: int)
+  let one = Redrawn(key=key, scale=inside.scale, w=w, h=h, wide=inside.wide[which], high=inside.high[which], fits=contains(inside.fits, which))
+  let i = 0
+  while i < length(inside.redrawn)
+    if inside.redrawn[i].key == key
+      if dots <= most_redrawn_dots
+        let sketch = noice.Sketch()
+        noice.redraw(sketch, source, most_read, w, h) else problem
+          return
+        one.sketch = sketch
+      remove(inside.redrawn, i)
+    else
+      i += 1
+  push(inside.redrawn, one)
+  if length(inside.redrawn) > most_redrawn
+    remove(inside.redrawn, 0)
+
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
   let source = data
+  let key = ""
+  if not contains(inside.drawn_parts, which)
+    key = key_of_drawing(source)
+  if key != "" and draw_again(inside, which, key, source)
+    return true
   if contains(inside.drawn_parts, which)
     source = part_of_drawing(data, inside.drawn_parts[which])
   let painting = noice.Painting()
@@ -217,6 +282,8 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
   inside.wide[which] = number(w)
   inside.high[which] = number(h)
   let tag = drawing_tag(source)
+  let ask_w = 0
+  let ask_h = 0
   if tag != ""
     let least = sharp_side
     if not has_own_size(tag)
@@ -231,7 +298,11 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
     while max(w, h) * times < least or number(times) < inside.scale and max(w, h) * times < 2048
       times *= 2
     if times > 1
+      ask_w = w * times
+      ask_h = h * times
       painting = noice.read_painting_for(source, most_read, w * times, h * times) else painting
+  if key != ""
+    note_drawing(inside, which, key, source, ask_w, ask_h, painting.w * painting.h)
   hand_over(inside, which, painting)
   return true
 
