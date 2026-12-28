@@ -34,6 +34,8 @@ library "ws2_32.dll"
 
 library "user32.dll"
   fn w_open_board(window: int) -> int32 = "OpenClipboard"
+  fn w_from_board(kind: int32) -> int = "GetClipboardData"
+  fn w_empty_board() -> int32 = "EmptyClipboard"
   fn w_screen(window: int) -> int = "GetDC"
   fn w_desktop(name: bytes, how: int32, inherits: int32, rights: int32) -> int = "OpenDesktopA"
   fn w_leave(which: int) -> int32 = "CloseDesktop"
@@ -81,12 +83,15 @@ fn main()
 
   if platform() == "windows"
     # Tries the locks from inside. In Wine, most doors are open.
+    noice.copy_text("a secret")
+    check(noice.copied_text() == "a secret", "there is something on the clipboard")
     nofu.finish_page(web.pages[1])
     while web.pages[1].process != 0
       turn(window, ui, web, noice.Input())
       sleep(1000)
     let said = join(web.pages[1].said, " ")
     print("  " + said)
+    check(noice.copied_text() == "a secret" or environment("NOFU_IN_WINE") != "", "it's still there")
     check(contains(said, "a page gets at: .") or environment("NOFU_IN_WINE") != "", "a page's process gets at nothing")
     nofu.reload(web.pages[1])
     until_title(window, ui, web, 1, "Two")
@@ -357,8 +362,12 @@ fn name_of(what: text) -> bytes
 # What a page's process could do if somebody took it over, tried from inside of it on Windows, once `run_page` has locked it in.
 fn try_from_inside()
   let works: [text] = []
+  # Windows lets it open the clipboard, but it mustn't get what is there or take that away.
   if w_open_board(0) != 0
-    push(works, "the clipboard")
+    if w_from_board(13) != 0
+      push(works, "what is on the clipboard")
+    if w_empty_board() != 0
+      push(works, "emptying the clipboard")
   let dot = w_dot(w_screen(0), 5, 5)
   if dot > 0
     push(works, f"the screen ({dot})")
