@@ -5,7 +5,7 @@ use apart
 
 # From the window to the page.
 #   open      a number for the page, its address, whether to go to what the end of the address names, and the source. Then for scripts:
-#             random numbers from the system, the time zone, what the browser calls itself, the languages of the person, the address of
+#             random numbers from the system, the time zone, the kinds of films that it can unpack, what the browser calls itself, the languages of the person, the address of
 #             the page before, how many steps came before this one, and the cookies, what the website keeps, and what it keeps for this
 #             tab only, as names and values. Before all these is how many pages are around it. When there are any, the name of its window, their
 #             origins, whether it has `sandbox` and with which words, where its addresses begin, and whether it can't be scrolled
@@ -322,6 +322,9 @@ const film_close = 8
 # How samples are packed, with the numbers of `Pack` in Nonion.
 const pack_usual = 0
 const pack_mp3 = 1
+const pack_vp8 = 2
+const pack_vp9 = 3
+const pack_opus = 4
 
 const film_plays = 0
 const film_waits = 1
@@ -338,7 +341,7 @@ fn next_order(t: Talk) -> Order
   let one = Order(film=next_whole(t), picture=next_whole(t), turn=next_whole(t), what=next_whole(t), is_sound=next_yes(t), pack=next_whole(t), at=next_whole(t), long=next_whole(t), by=next_fine(t), w=next_whole(t), h=next_whole(t), channels=next_whole(t), hertz=next_whole(t))
   let count = next_whole(t)
   let data = next_words(t)
-  if count < 0 or count > 16777216 or one.what < 0 or one.what > film_close or one.pack < 0 or one.pack > pack_mp3 or one.turn < 0 or abs(one.at) > longest_film or one.long < 0 or one.long > longest_film
+  if count < 0 or count > 16777216 or one.what < 0 or one.what > film_close or one.pack < 0 or one.pack > pack_opus or one.turn < 0 or abs(one.at) > longest_film or one.long < 0 or one.long > longest_film
     t.bad = true
   if one.w < 0 or one.w > 8192 or one.h < 0 or one.h > 8192 or one.channels < 0 or one.channels > 8 or one.hertz < 0 or one.hertz > 200000
     t.bad = true

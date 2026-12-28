@@ -13,12 +13,21 @@ fn samples_of(file: text) -> media.Reader
   for i in 0..length(all)
     put_byte(data, i, all[i])
   media.feed(r, data, 0, length(data))
-  expect(r.problem == "" and length(r.tracks) == 1)
+  expect(r.problem == "" and length(r.tracks) > 0)
   return r
+
+fn track_with(r: media.Reader, id: int) -> media.Track
+  for track in r.tracks
+    if track.id == id
+      return copy(track)
+  return media.Track()
 
 fn unpack_all(d: Decoder, r: media.Reader) -> [Unpacked]
   let out: [Unpacked] = []
   for one in r.samples
+    # A file can have both.
+    if track_with(r, one.track).kind != d.kind
+      continue
     while not give_packed(d, one.data, one.at, one.long)
       let more = next_unpacked(d)
       if not more
@@ -44,11 +53,11 @@ fn test_pictures()
   if platform() != "windows"
     return
   let r = samples_of("build/Nonion/tests/media/picture.mp4")
-  let d = open_decoder(begin_decoders(), media.Kind.picture) else problem
+  let d = open_decoder(begin_decoders(), media.Kind.picture, pack_usual) else problem
     print(problem.message)
     expect(false)
     return
-  expect(set_up(d, r.tracks[0]))
+  expect(set_up(d, r.tracks[0], pack_usual))
   let start = clock()
   let all = unpack_all(d, r)
   print(f"{length(all)} pictures of {d.w} x {d.h} in rows of {d.row}, {d.lines} lines, matrix {d.matrix}, in {(clock() - start) // 1000} ms")
@@ -75,12 +84,12 @@ fn test_whole_file()
   let w = media.Whole(size=length(data))
   media.take_bytes(w, data, 0)
   expect(w.ready and w.problem == "")
-  let d = open_decoder(begin_decoders(), media.Kind.picture) else problem
+  let d = open_decoder(begin_decoders(), media.Kind.picture, pack_usual) else problem
     print(problem.message)
     expect(false)
     return
   let row = w.rows[0]
-  expect(set_up(d, row.about[0]))
+  expect(set_up(d, row.about[0], pack_usual))
   let r = media.Reader(samples=copy(row.samples))
   let all = unpack_all(d, r)
   print(f"{length(all)} pictures of {d.w} x {d.h}")
@@ -89,15 +98,49 @@ fn test_whole_file()
     expect(abs(one.at - i * 400000) < 10)
   close_decoder(d)
 
+# VP9 comes from an extension of the Store, which not every Windows has.
+fn test_webm()
+  if platform() != "windows"
+    return
+  let r = samples_of("build/Nonion/tests/media/both.webm")
+  for track in r.tracks
+    let pack = pack_opus
+    if track.kind == media.Kind.picture
+      pack = pack_vp9
+    let begun = clock()
+    let there = can_unpack(track.kind, pack)
+    print(f"{track.codec}: {there}, found out in {(clock() - begun) // 1000} ms")
+    if not there
+      continue
+    let d = open_decoder(begin_decoders(), track.kind, pack) else problem
+      print(problem.message)
+      expect(false)
+      return
+    if not set_up(d, track, pack)
+      print(d.problem)
+      expect(false)
+      return
+    begun = clock()
+    let all = unpack_all(d, r)
+    let long = 0
+    for one in all
+      long += length(one.data)
+    print(f"{length(all)} pieces with {long} bytes in {(clock() - begun) // 1000} ms, the first at {all[0].at} for {all[0].long}, the last at {all[length(all) - 1].at}, {d.w} x {d.h}, {d.hertz} with {d.channels} channels")
+    if track.kind == media.Kind.picture
+      expect(length(all) == 60 and d.w == 160 and d.h == 90)
+    else
+      expect(d.hertz == 48000 and abs(long // d.channels // 2 - 96000) < 4096)
+    close_decoder(d)
+
 fn test_sound()
   if platform() != "windows"
     return
   let r = samples_of("build/Nonion/tests/media/sound.mp4")
-  let d = open_decoder(begin_decoders(), media.Kind.sound) else problem
+  let d = open_decoder(begin_decoders(), media.Kind.sound, pack_usual) else problem
     print(problem.message)
     expect(false)
     return
-  expect(set_up(d, r.tracks[0]))
+  expect(set_up(d, r.tracks[0], pack_usual))
   let all = unpack_all(d, r)
   let frames = 0
   let turns = 0

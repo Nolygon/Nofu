@@ -60,6 +60,7 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
   for i in 0..next_count(t)
     push(chance, clamp(next_whole(t), 0, 255))
   engine.zone_name = next_words(t)
+  engine.film_kinds = next_list(t)
   let looks = nonion.new_looks(max(inside.width, 1.0), max(inside.height, 1.0))
   looks.dots = inside.scale
   if leaf.is_framed

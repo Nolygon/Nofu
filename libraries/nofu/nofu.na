@@ -61,6 +61,9 @@ record Web
   keeper:fetch.Keeper
   last_base_user=0
   zone=""
+  # Which kinds of films this Windows unpacks next to H.264 and AAC, once `knows_films`.
+  film_kinds:[text]
+  knows_films=false
   last_width=1024.0
   last_height=700.0
   last_scale=1.0

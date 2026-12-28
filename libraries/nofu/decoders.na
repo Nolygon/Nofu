@@ -1,4 +1,4 @@
-# Unpacks H.264 and AAC with the decoders that belong to Windows (Media Foundation), one packed picture or stretch of sound after the other.
+# Unpacks H.264, AAC, VP9, VP8 and Opus with the decoders that belong to Windows (Media Foundation), one packed picture or stretch of sound after the other.
 # https://learn.microsoft.com/en-us/windows/win32/medfound/basic-mft-processing-model
 #
 # Times are whole numbers of 100 nanoseconds. Editions of Windows without these decoders exist, and `open_decoder` says so there.
@@ -20,6 +20,10 @@ const all_sounds = "73647561-0000-0010-8000-00aa00389b71"
 const data_h264 = "34363248-0000-0010-8000-00aa00389b71"
 const data_nv12 = "3231564e-0000-0010-8000-00aa00389b71"
 const data_aac = "00001610-0000-0010-8000-00aa00389b71"
+const data_vp8 = "30385056-0000-0010-8000-00aa00389b71"
+const data_vp9 = "30395056-0000-0010-8000-00aa00389b71"
+const data_opus = "0000704f-0000-0010-8000-00aa00389b71"
+const data_fine = "00000003-0000-0010-8000-00aa00389b71"
 const data_pcm = "00000001-0000-0010-8000-00aa00389b71"
 const size_of_frame = "1652c33d-d6b2-4012-b834-72030849a37d"
 const kind_of_lines = "e2724bb8-e676-4806-b4b2-a8d6efb44ccd"
@@ -45,7 +49,9 @@ const needs_more = -1072861838
 const has_changed = -1072861855
 const not_now = -1072875851
 
-# One of the two decoders at work.
+# A decoder at work.
+#   pack          what it unpacks, `pack_usual` for H.264 or AAC. The one for VP9 has VP8 too
+#   fine          whether its sound comes as numbers with a fraction, 32 bits each
 #   w, h          what is to be seen of a picture, from `left` and `top` on. `row` is how many bytes one line takes, and `lines` how many there are
 #   matrix        1 for the colors of HD, 2 for those of older films
 #   full          whether black is 0 and white 255, in place of 16 and 235
@@ -57,6 +63,7 @@ const not_now = -1072875851
 record Decoder
   object=0
   kind=media.Kind.other
+  pack=pack_usual
   functions=0
   w=0
   h=0
@@ -68,6 +75,7 @@ record Decoder
   full=false
   hertz=0
   channels=0
+  fine=false
   own_room=false
   room=0
   spare=0
@@ -142,7 +150,7 @@ fn begin_decoders() -> int
   return functions
 
 # The library of each decoder is asked directly, because `CoCreateInstance` wants more rights than the process of a film has.
-fn open_decoder(functions: int, kind: media.Kind) -> Decoder or mistake
+fn open_decoder(functions: int, kind: media.Kind, pack: int) -> Decoder or mistake
   if functions == 0
     fail "Media Foundation isn't there"
   let which = "62ce7e72-4c71-4d20-b15d-452831a87d9d"
@@ -150,6 +158,13 @@ fn open_decoder(functions: int, kind: media.Kind) -> Decoder or mistake
   if kind == media.Kind.sound
     which = "32d186a7-218f-4c75-8876-dd77273a8999"
     file = "MSAudDecMFT.dll"
+  if pack == pack_vp9
+    # It asks the VP9 extension of the Store, which most PCs have.
+    which = "e3aaf548-c9a4-4c6e-234d-5ada374b0000"
+    file = "MSVP9DEC.dll"
+  else if pack == pack_opus
+    which = "63e17c10-2d43-4c42-8fe3-8d8b63e46a6a"
+    file = "MSOpusDecoder.dll"
   let place = m_load(file, 0, 2048)
   if place == 0
     fail file + " isn't there"
@@ -169,7 +184,7 @@ fn open_decoder(functions: int, kind: media.Kind) -> Decoder or mistake
     let_go(factory)
     if went < 0
       fail file + " makes no decoder: " + code_of(went)
-  return Decoder(object=whole_in(out, 0), kind=kind, functions=functions)
+  return Decoder(object=whole_in(out, 0), kind=kind, pack=pack, functions=functions)
 
 fn close_decoder(d: Decoder)
   drop_spare(d)
@@ -210,18 +225,38 @@ fn use_card(d: Decoder) -> bool
   let_go(device)
   return works
 
-# Says what comes. After that, `give_packed` takes samples of this track.
-fn set_up(d: Decoder, track: media.Track) -> bool
+# Whether this Windows has a decoder for that. It opens it to find out.
+fn can_unpack(kind: media.Kind, pack: int) -> bool
+  let d = open_decoder(m_load("mfplat.dll", 0, 2048), kind, pack) else problem
+    return false
+  close_decoder(d)
+  return true
+
+# Says what comes. After that, `give_packed` takes samples of this track, which are packed as `pack` says.
+fn set_up(d: Decoder, track: media.Track, pack: int) -> bool
   let kind = new_with(d.functions, "MFCreateMediaType", [])
   if kind == 0
     d.problem = "Media Foundation doesn't answer"
     return false
   if d.kind == media.Kind.picture
     set_name(kind, kind_of_all, all_pictures)
-    set_name(kind, kind_of_data, data_h264)
+    let packed_as = data_h264
+    if pack == pack_vp9
+      packed_as = data_vp9
+    else if pack == pack_vp8
+      packed_as = data_vp8
+    set_name(kind, kind_of_data, packed_as)
     set_pair(kind, size_of_frame, track.w, track.h)
     # 7 is for lines that can come in any way.
     set_whole(kind, kind_of_lines, 7)
+  else if pack == pack_opus
+    set_name(kind, kind_of_all, all_sounds)
+    set_name(kind, kind_of_data, data_opus)
+    set_whole(kind, count_of_channels, track.channels)
+    # Opus always comes out with this many.
+    set_whole(kind, count_in_second, 48000)
+    if length(track.setup) > 0
+      set_block(kind, setup_of_sound, track.setup)
   else
     set_name(kind, kind_of_all, all_sounds)
     set_name(kind, kind_of_data, data_aac)
@@ -250,6 +285,8 @@ fn choose_output(d: Decoder) -> bool
   let wanted = data_nv12
   if d.kind == media.Kind.sound
     wanted = data_pcm
+  if d.pack == pack_opus
+    wanted = data_fine
   let which = 0
   while which < 100
     let out = bytes(8)
@@ -272,6 +309,7 @@ fn note_output(d: Decoder, kind: int)
   if d.kind == media.Kind.sound
     d.channels = whole_of(kind, count_of_channels, 0)
     d.hertz = whole_of(kind, count_in_second, 0)
+    d.fine = is_named(kind, kind_of_data, data_fine)
     if d.channels < 1 or d.channels > 2 or d.hertz < 1000 or d.hertz > 200000
       d.problem = "the decoder gives sound of a strange kind"
   else
@@ -443,7 +481,27 @@ fn unpacked_from(d: Decoder, sample: int) -> Unpacked
       copy_from(data, whole_in(place, 0), length(data))
     call(block, 4, [])
     out.data = data
+    if d.fine
+      out.data = in_16_bits(data)
   let_go(block)
+  return out
+
+# Sound from numbers between -1 and 1.
+fn in_16_bits(data: bytes) -> bytes
+  let count = length(data) // 4
+  let out = bytes(count * 2)
+  for i in 0..count
+    let one = get_number(data, i * 4) * 32768.0
+    let whole = 0
+    # What isn't a number stays silence.
+    if one >= -32768.0 and one <= 32767.0
+      whole = int(round(one))
+    else if one > 0.0
+      whole = 32767
+    else if one < 0.0
+      whole = -32768
+    put_byte(out, i * 2, bit_and(whole, 255))
+    put_byte(out, i * 2 + 1, bit_and(shift_right(whole, 8), 255))
   return out
 
 fn is_on_card(sample: int) -> bool

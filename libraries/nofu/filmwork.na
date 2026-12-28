@@ -33,10 +33,12 @@ record Job what=FilmJob.sample pack=0 at=0 long=0 w=0 h=0 channels=0 hertz=0 dat
 enum FilmJob setup sample over
 
 # One of the two tracks. `drains` is set while the decoder gives the rest of what it has.
+# `decoders` has those for each way of packing next to each other, the best one first, and `on` is the place of the one at work.
 record Half
   is_sound=false
   jobs:[Job]
   decoders:[Decoder]
+  on=0
   setup:[Job]
   # For MP3, which Noice unpacks.
   frames:noice.Frames
@@ -91,13 +93,25 @@ fn live_film(words_of: [text])
   let why = ""
   let wishes = environment("NOFU_FILM")
   work.tells = contains(wishes, "tell")
+  let begun = clock()
+  let usual = file_of(embed("warm.mp4"))
+  let newer = file_of(embed("warm.webm"))
   if not contains(wishes, "soft")
     # The card's decoder comes first, and the other one takes over when it fails.
-    warm_up(functions, work.ways[0], true) else problem
+    warm_up(functions, work.ways[0], usual, pack_usual, true) else problem
       note(work, "the graphics card isn't used: " + problem.message)
   for way in work.ways
-    warm_up(functions, way, false) else problem
+    warm_up(functions, way, usual, pack_usual, false) else problem
       why = problem.message
+  note(work, f"H.264 and AAC were ready after {(clock() - begun) // 1000} ms")
+  if not contains(wishes, "soft")
+    warm_up(functions, work.ways[0], newer, pack_vp9, true) else problem
+      note(work, "the graphics card isn't used for VP9: " + problem.message)
+  warm_up(functions, work.ways[0], newer, pack_vp9, false) else problem
+    note(work, "there is no VP9: " + problem.message)
+  warm_up(functions, work.ways[1], newer, pack_opus, false) else problem
+    note(work, "there is no Opus: " + problem.message)
+  note(work, f"all were ready after {(clock() - begun) // 1000} ms")
   if not lock_page()
     return
   if why != ""
@@ -116,26 +130,28 @@ fn live_film(words_of: [text])
       w_wait(link.wakes, 1000)
       push_out(link)
 
+fn file_of(what: text) -> media.Reader
+  let r = media.Reader()
+  let data = bytes(length(what))
+  for i in 0..length(what)
+    put_byte(data, i, what[i])
+  media.feed(r, data, 0, length(data))
+  return r
+
 # Makes the decoder and lets it unpack something small. Windows looks into its registry and reads libraries for that, which is only allowed
 # before `lock_page`. So this one stays for all that comes.
-fn warm_up(functions: int, way: Half, card: bool) or mistake
+fn warm_up(functions: int, way: Half, r: media.Reader, pack: int, card: bool) or mistake
   let kind = media.Kind.picture
   if way.is_sound
     kind = media.Kind.sound
-  let r = media.Reader()
-  let file = embed("warm.mp4")
-  let data = bytes(length(file))
-  for i in 0..length(file)
-    put_byte(data, i, file[i])
-  media.feed(r, data, 0, length(data))
   for track in r.tracks
     if track.kind != kind
       continue
-    let d = try open_decoder(functions, kind)
+    let d = try open_decoder(functions, kind, pack)
     if card and not use_card(d)
       close_decoder(d)
       fail "there is none for films"
-    let works = set_up(d, track)
+    let works = set_up(d, track, pack)
     let count = 0
     for one in r.samples
       if works and one.track == track.id
@@ -163,7 +179,7 @@ fn note(work: Work, what: text)
 fn note_times(work: Work)
   if not work.tells or clock() - work.told_at < 5000000
     return
-  let d = work.ways[0].decoders[0]
+  let d = work.ways[0].decoders[work.ways[0].on]
   let who = "the processor"
   if d.on_card
     who = "the graphics card"
@@ -174,17 +190,38 @@ fn note_times(work: Work)
   work.unpacking = 0
   work.coloring = 0
 
+# Which decoder a way of packing needs. The one for VP9 has VP8 too.
+fn decoder_for(pack: int) -> int
+  if pack == pack_vp8
+    return pack_vp9
+  return pack
+
+# Takes the best decoder for that and sets it up.
+fn choose_decoder(work: Work, way: Half, job: Job) -> bool
+  for i, one in way.decoders
+    if one.pack == decoder_for(job.pack)
+      way.on = i
+      return set_up(way.decoders[i], track_of(way, job), job.pack) or take_next(work, way)
+  way.on = -1
+  return false
+
 # Goes on with the next decoder of this track after a problem, if there is one. It's right again from the next key on.
 fn take_next(work: Work, way: Half) -> bool
-  if length(way.decoders) < 2 or length(way.setup) == 0
+  let i = way.on
+  if i < 0 or i + 1 >= length(way.decoders) or way.decoders[i + 1].pack != way.decoders[i].pack or length(way.setup) == 0
     return false
-  note(work, "the processor takes over: " + way.decoders[0].problem)
-  close_decoder(way.decoders[0])
-  remove(way.decoders, 0)
-  let is_ready = set_up(way.decoders[0], track_of(way, way.setup[0]))
+  note(work, "the processor takes over: " + way.decoders[i].problem)
+  close_decoder(way.decoders[i])
+  remove(way.decoders, i)
+  let is_ready = set_up(way.decoders[i], track_of(way, way.setup[0]), way.setup[0].pack)
   if is_ready and way.drains
-    drain(way.decoders[0])
+    drain(way.decoders[i])
   return is_ready
+
+fn why_not(way: Half) -> text
+  if way.on < 0
+    return "Windows can't unpack this kind"
+  return way.decoders[way.on].problem
 
 fn track_of(way: Half, job: Job) -> media.Track
   let kind = media.Kind.picture
@@ -254,7 +291,7 @@ fn step_work(work: Work) -> bool
 fn step_way(work: Work, way: Half) -> bool
   let is_mp3 = length(way.setup) > 0 and way.setup[0].pack == pack_mp3
   if length(way.setup) > 0 and not is_mp3
-    let d = way.decoders[0]
+    let d = way.decoders[way.on]
     d.blind = work.unseen and not way.is_sound
     let begun = clock()
     let out = next_unpacked(d)
@@ -265,7 +302,7 @@ fn step_way(work: Work, way: Half) -> bool
     if d.problem != ""
       if take_next(work, way)
         return true
-      fail_work(work, way.decoders[0].problem)
+      fail_work(work, why_not(way))
       return false
     if out
       if way.is_sound
@@ -282,7 +319,7 @@ fn step_way(work: Work, way: Half) -> bool
       say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
     else
       if not is_mp3
-        flush_decoder(way.decoders[0])
+        flush_decoder(way.decoders[way.on])
       clear(way.setup)
     return true
   if length(way.jobs) == 0
@@ -297,7 +334,7 @@ fn step_way(work: Work, way: Half) -> bool
         # The rest of the old one comes out first, and then this job is there again.
         way.drains = true
         if not is_mp3
-          drain(way.decoders[0])
+          drain(way.decoders[way.on])
         return true
       if job.pack == pack_mp3
         if not way.is_sound
@@ -307,8 +344,8 @@ fn step_way(work: Work, way: Half) -> bool
         remove(way.jobs, 0)
         return true
       way.setup = [copy(job)]
-      if not set_up(way.decoders[0], track_of(way, job)) and not take_next(work, way)
-        fail_work(work, way.decoders[0].problem)
+      if not choose_decoder(work, way, job)
+        fail_work(work, why_not(way))
         return false
     FilmJob.sample
       if length(way.setup) == 0
@@ -317,7 +354,7 @@ fn step_way(work: Work, way: Half) -> bool
       if is_mp3
         unpack_mp3_job(work, way, job)
       else if not give_timed(work, way, job)
-        way.decoders[0].problem = "it is stuck"
+        way.decoders[way.on].problem = "it is stuck"
         if take_next(work, way)
           return true
         # It gave nothing and takes nothing.
@@ -328,7 +365,7 @@ fn step_way(work: Work, way: Half) -> bool
         way.drains = true
         way.ends = true
         if not is_mp3
-          drain(way.decoders[0])
+          drain(way.decoders[way.on])
       else
         say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
   remove(way.jobs, 0)
@@ -336,7 +373,7 @@ fn step_way(work: Work, way: Half) -> bool
 
 fn give_timed(work: Work, way: Half, job: Job) -> bool
   let begun = clock()
-  let out = give_packed(way.decoders[0], job.data, job.at, job.long)
+  let out = give_packed(way.decoders[way.on], job.data, job.at, job.long)
   if not way.is_sound
     work.unpacking += clock() - begun
   return out

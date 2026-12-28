@@ -45,7 +45,7 @@ fn main()
   nofu.go(web.pages[0], at("bad.html"))
   until_title(window, ui, web, "Done")
   check(web.pages[0].problem == "", "a damaged film doesn't hurt the page")
-  for name in ["front.mp4", "vbr.mp3"]
+  for name in ["front.mp4", "vbr.mp3", "both.webm"]
     let what = read_file("build/Nonion/tests/media/" + name) else ""
     put("build/film/" + name, what)
   copy_page("named.html")

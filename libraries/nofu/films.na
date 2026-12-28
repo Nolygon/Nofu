@@ -4,9 +4,11 @@
 # Times are whole numbers of 100 nanoseconds.
 use apart
 use canvases
+use decoders
 use filmwork
 use frames
 use inside
+use media
 use nofu
 use noice
 use objects
@@ -76,6 +78,18 @@ record Show
   before=-1
   told_at=0
   gone=false
+
+# What pages may offer next to H.264 and AAC, with the names of `film_kinds` in Nonion. The decoders for VP9 and VP8 come from the Store.
+fn film_kinds() -> [text]
+  let out: [text] = []
+  if platform() != "windows"
+    return out
+  if can_unpack(media.Kind.picture, pack_vp9)
+    push(out, "vp9")
+    push(out, "vp8")
+  if can_unpack(media.Kind.sound, pack_opus)
+    push(out, "opus")
+  return out
 
 # An order for a film, from the page.
 fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)

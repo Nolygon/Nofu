@@ -120,7 +120,7 @@ With WebView2:
 - WebView2 shows each download in a small window of its own. With `web.own_downloads = true`, your app shows them instead, from the list `web.downloads`. The files go to the folder for downloads of the person either way.
 - Two apps that run at the same time need a folder each.
 
-On Windows, `<video>` and `<audio>` play films that a website's script hands over in pieces, as YouTube does it, with the H.264 and AAC decoders of Windows. Each film is unpacked in a locked process of its own, so the program has to begin with `run_page`. The sound goes to Noice's speaker, and the pictures follow it. Films don't play on Linux yet, and neither do WebM, protected films, and files that a page names directly.
+On Windows, `<video>` and `<audio>` play films that a website's script hands over in pieces, as YouTube does it, with the H.264 and AAC decoders of Windows. WebM plays when Windows has the VP9 extension of its Store, which also unpacks VP8, and its own decoder for Opus. Each film is unpacked in a locked process of its own, so the program has to begin with `run_page`. The sound goes to Noice's speaker, and the pictures follow it. Films don't play on Linux yet, and neither do AV1 and protected films.
 
 ## Build
 

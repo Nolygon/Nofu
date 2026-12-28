@@ -12,6 +12,14 @@
     await once(v, 'seeked'); await once(v, 'ended');
     console.log(name + ' ends at ' + v.currentTime.toFixed(1) + ' of ' + v.duration.toFixed(1));
   }
+  console.log('WebM: ' + ['vp9', 'vp8', 'opus'].map(k => k + ' ' + v.canPlayType('video/webm; codecs="' + k + '"')).join(', '));
+  if (v.canPlayType('video/webm; codecs="vp9, opus"')) {
+    v.src = 'both.webm';
+    v.muted = false;
+    await v.play();
+    await once(v, 'ended');
+    console.log('both.webm ends at ' + v.currentTime.toFixed(2) + ' of ' + v.duration.toFixed(2));
+  }
   say('Named');
 })().catch(e => say('wrong: ' + e));
 </script>

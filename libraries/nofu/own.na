@@ -732,12 +732,15 @@ fn about_browser(web: Web, own: Own, address: text) -> text
     web.zone = script.system_time_zone()
     if web.zone == ""
       web.zone = "UTC"
+  if not web.knows_films
+    web.knows_films = true
+    web.film_kinds = film_kinds()
   # The process of a page gets no random numbers from Windows.
   let chance = fetch.chance(32)
   let numbers = whole(length(chance))
   for i in 0..length(chance)
     numbers += whole(get_byte(chance, i))
-  return numbers + words(web.zone) + words(fetch.agent()) + list_words(speaks) + words(from) + whole(own.at) + own.cookies + store_words(web, own, true) + store_words(web, own, false)
+  return numbers + words(web.zone) + list_words(web.film_kinds) + words(fetch.agent()) + list_words(speaks) + words(from) + whole(own.at) + own.cookies + store_words(web, own, true) + store_words(web, own, false)
 
 # The website in the address bar.
 fn home_of(own: Own, address: text) -> text
