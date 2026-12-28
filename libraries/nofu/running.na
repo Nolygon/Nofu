@@ -226,6 +226,10 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
     script.Wants.done
       if is_first
         tell(inside, Tell.done, "")
+    script.Wants.message
+      return
+    script.Wants.frame_gone
+      return
     script.Wants.print
       return
 

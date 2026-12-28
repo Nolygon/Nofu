@@ -115,6 +115,8 @@ record Inside
   tried:[noice.Shapes]
   # The fonts for canvases, which kinds were asked for, and which state of each canvas the window has.
   letters:[Letters]
+  # Drawings with text, and how many fonts there were when they were read.
+  lettered:{int: int}
   asked_letters:{text: bool}
   handed:{int: int}
   # How many panes there were.

@@ -52,6 +52,8 @@ fn take_letters(inside: Inside, t: Talk)
             canvas.add_font(shelf, one.family, one.weight, one.slanted, one.data)
   inside.asked_letters[f"{one.weight} {one.slanted} {one.family}"] = true
   push(inside.letters, one)
+  if length(inside.lettered) > 0
+    place_again(inside)
 
 # Looks for the fonts that canvases of this page want.
 fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
@@ -79,6 +81,8 @@ fn find_letters(inside: Inside, document: nonion.Document, looks: nonion.Looks)
           let data = nonion.font_from(file.data, choice.weight, choice.slanted) else ""
           if data != ""
             canvas.add_font(shelf, family, choice.weight, choice.slanted, data)
+            if length(inside.lettered) > 0
+              place_again(inside)
     if length(waits) > 0
       push(shelf.wanted, canvas.Wanted(weight=one.weight, slanted=one.slanted, families=waits))
   if length(asks) > 0

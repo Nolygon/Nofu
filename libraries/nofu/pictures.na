@@ -1,5 +1,6 @@
 # The pictures of pages. The window gets their files and the page's process reads them, because a picture from a stranger can be made to
 # break whoever reads it. Then the window gets the dots, which are nothing but colors.
+use canvas
 use fetch
 use noice
 use nofu
@@ -63,6 +64,13 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
       continue
     let address = nonion.resolve(nonion.base(document), picture.address)
     let which = number_of(inside, address, picture)
+    # A drawing is read again when there are more fonts for its text.
+    let shelf = document.shelf
+    if shelf and contains(inside.lettered, which) and inside.lettered[which] < length(shelf.fonts)
+      if starts_with(address, "data:")
+        read_picture(inside, which, with_letters(inside, document, which, nonion.data_of(address)))
+      else if contains(inside.files, which)
+        read_picture(inside, which, with_letters(inside, document, which, inside.files[which].data))
     if not contains(inside.wide, which)
       inside.wide[which] = -1.0
       inside.high[which] = -1.0
@@ -70,7 +78,7 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
       if picture.shape and sign > 0 and not starts_with(address, "data:")
         inside.drawn_parts[which] = slice(address, sign + 1, length(address))
       if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
-        if not read_picture(inside, which, nonion.data_of(address))
+        if not read_picture(inside, which, with_letters(inside, document, which, nonion.data_of(address)))
           inside.wide[which] = -2.0
           inside.high[which] = -2.0
       else
@@ -88,6 +96,9 @@ fn take_picture(inside: Inside, which: int, data: text, foreign: bool)
     return
   if read_picture(inside, which, data)
     keep_file(inside, which, data, foreign)
+    if drawing_tag(data) != "" and contains(data, "<text")
+      # It gets its text when the page is laid out again.
+      inside.lettered[which] = -1
   else
     # It won't come.
     inside.wide[which] = -2.0
@@ -107,6 +118,9 @@ fn place_again(inside: Inside)
       # It has to be asked again which fonts there are.
       for i, pane in leaf.panes
         pane.plans = []
+
+# How large a drawing with text can be.
+const most_lettered = 4194304
 
 # Small drawings get at least this many dots on their longer side.
 const sharp_side = 128
@@ -137,12 +151,29 @@ fn has_own_size(tag: text) -> bool
       return true
   return not contains(tag, "viewBox")
 
+# The same picture, with lines in place of its text if it's a drawing.
+fn with_letters(inside: Inside, document: nonion.Document, which: int, data: text) -> text
+  let shelf = document.shelf
+  if not shelf or length(data) > most_lettered
+    return data
+  let source = data
+  if not contains(source, "<letters ")
+    if drawing_tag(source) == "" or not contains(source, "<text")
+      return data
+    source = nonion.drawing_with_letters(source)
+    if source == ""
+      return data
+  inside.lettered[which] = length(shelf.fonts)
+  return canvas.letters_drawn(shelf, source)
+
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
   let source = data
   if contains(inside.drawn_parts, which)
     source = part_of_drawing(data, inside.drawn_parts[which])
   let painting = noice.read_painting(source, most_read) else noice.Painting()
+  if length(source) >= 22 and low(source, 0, 4) == 65536
+    painting = icon_in(source, 256)
   if painting.w < 1 or painting.h < 1
     return false
   let w = painting.w
@@ -412,7 +443,7 @@ fn take_icon(page: Page, t: Talk)
   page.pictures += 1
 
 fn read_icon(inside: Inside, data: text)
-  let painting = icon_in(data)
+  let painting = icon_in(data, 64)
   if painting.w < 1 or painting.h < 1
     return
   let less = min(1.0, 64.0 / number(max(painting.w, painting.h)))
@@ -420,8 +451,8 @@ fn read_icon(inside: Inside, data: text)
     painting = noice.painting_sized(painting, max(int(number(painting.w) * less), 1), max(int(number(painting.h) * less), 1))
   tell(inside, Tell.small, whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))
 
-# An .ico file has several pictures. This takes the largest one up to 64 dots, or else the smallest.
-fn icon_in(data: text) -> noice.Painting
+# An .ico file has several pictures. This takes the largest one up to `side` dots, or else the smallest.
+fn icon_in(data: text, side: int) -> noice.Painting
   if length(data) < 22 or low(data, 0, 4) != 65536
     let whole_one = noice.read_painting(data, most_handed) else noice.Painting()
     return whole_one
@@ -434,7 +465,7 @@ fn icon_in(data: text) -> noice.Painting
     let size = data[at]
     if size == 0
       size = 256
-    if best < 0 or size <= 64 and (size > best_size or best_size > 64) or size > 64 and size < best_size
+    if best < 0 or size <= side and (size > best_size or best_size > side) or size > side and size < best_size
       best = at
       best_size = size
   if best < 0
