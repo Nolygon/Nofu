@@ -50,6 +50,7 @@ library "kernel32.dll"
   fn w_into_job(job: int, process: int) -> int32 = "AssignProcessToJobObject"
   fn w_start(program: bytes, line: bytes, one: int, two: int, inherits: int32, how: int32, around: int, folder: int, start: bytes, out: bytes) -> int32 = "CreateProcessW"
   fn w_go_on(thread: int) -> int32 = "ResumeThread"
+  fn w_tell_process(process: int, kind: int32, what: bytes, size: int32) -> int32 = "SetProcessInformation"
   fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
   fn w_new_list(list: int, count: int32, how: int32, size: bytes) -> int32 = "InitializeProcThreadAttributeList"
   fn w_list_in(list: bytes, count: int32, how: int32, size: bytes) -> int32 = "InitializeProcThreadAttributeList"
@@ -660,7 +661,19 @@ fn start_windows_page(link: Link) -> bool
   # Until `lock_page`, it may read the libraries that it needs.
   works = w_into_job(link.job, link.process) != 0 and lend_start_token(thread) and w_go_on(thread) >= 0
   w_close(thread)
+  want_speed(link, true)
   return works
+
+# Windows gives a process without a window its slow cores, or fast ones at a low speed, unless it's told that somebody waits for it. With
+# `seen` off, Windows chooses again.
+fn want_speed(link: Link, seen: bool)
+  if platform() != "windows" or link.process == 0
+    return
+  # 1 is the version, then which settings count, where 1 is for the speed, and then which of them are to save energy.
+  let what = bytes(12)
+  put_int32(what, 0, 1)
+  put_int32(what, 4, yes(seen))
+  w_tell_process(link.process, 4, what, 12)
 
 # The page's side of the second way, made anew for each question, because who asks can't see anything of the page. `view` is where the shared
 # memory is. All of the last answer was read, so the counters say where this one begins.

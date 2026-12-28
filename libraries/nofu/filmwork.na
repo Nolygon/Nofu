@@ -374,18 +374,29 @@ fn give_picture(work: Work, d: Decoder, out: Unpacked)
   let slot = find(work.taken, false)
   if slot < 0
     return
-  if length(work.dots) != w * h * 4
-    work.dots = bytes(w * h * 4)
   let begun = clock()
-  make_dots(out.data, d.row, d.lines, d.left, d.top, w, h, d.matrix, d.full, work.dots)
-  if work.view != 0
-    copy_to(work.view + slots_at + slot * slot_size, work.dots, w * h * 4)
+  # Row by row, because one row stays in the fastest memory of the processor, and a whole picture doesn't.
+  if length(work.dots) != w * 4
+    work.dots = bytes(w * 4)
+  let colors = colors_of(d.matrix, d.full)
+  let tints = bytes(w * 4)
+  for y in 0..h
+    make_row(out.data, d.row, d.lines, d.left, d.top, w, y, colors, tints, work.dots, 0)
+    if work.view != 0
+      copy_to(work.view + slots_at + slot * slot_size + y * w * 4, work.dots, w * 4)
   work.coloring += clock() - begun
   work.taken[slot] = true
   say_window(work, FilmTell.ready, whole(work.turn) + whole(slot) + whole(out.at) + whole(out.long) + whole(w) + whole(h))
 
 # Turns NV12 into red, green, blue and alpha. All numbers are 65536 times as large as in https://www.itu.int/rec/R-REC-BT.709
 fn make_dots(data: bytes, row: int, lines: int, left: int, top: int, w: int, h: int, matrix: int, full: bool, out: bytes)
+  let colors = colors_of(matrix, full)
+  let tints = bytes(w * 4)
+  for y in 0..h
+    make_row(data, row, lines, left, top, w, y, colors, tints, out, y * w * 4)
+
+# What black is, and how much light and each of the two colors count for red, green and blue.
+fn colors_of(matrix: int, full: bool) -> [int]
   let black = 16
   let light = 76309
   let red = 117489
@@ -405,34 +416,37 @@ fn make_dots(data: bytes, row: int, lines: int, left: int, top: int, w: int, h: 
     green_u = green_u * 224 // 255
     green_v = green_v * 224 // 255
     blue = blue * 224 // 255
-  # The two colors of each dot in a row, one byte each. Two rows share them.
-  let tints = bytes(w * 4)
-  for y in 0..h
-    if y % 2 == 0
-      let colors = lines * row + (top // 2 + y // 2) * row + left // 2 * 2
-      for i in 0..w // 2
-        let both = get_byte(data, colors + i * 2) + get_byte(data, colors + i * 2 + 1) * 256
-        put_int32(tints, i * 8, both)
-        put_int32(tints, i * 8 + 4, both)
-    color_row(data, (top + y) * row + left, tints, out, y * w * 4, w, black, light, [red, green_u, green_v, blue])
+  return [black, light, red, green_u, green_v, blue]
+
+# One row, from top to bottom in turn. `tints` has the two colors of each dot, one byte each, and two rows share them.
+fn make_row(data: bytes, row: int, lines: int, left: int, top: int, w: int, y: int, parts: [int], tints: bytes, out: bytes, to: int)
+  if y % 2 == 0
+    let colors = lines * row + (top // 2 + y // 2) * row + left // 2 * 2
+    for i in 0..w // 2
+      let both = get_byte(data, colors + i * 2) + get_byte(data, colors + i * 2 + 1) * 256
+      put_int32(tints, i * 8, both)
+      put_int32(tints, i * 8 + 4, both)
+  color_row(data, (top + y) * row + left, tints, out, to, w, parts)
 
 # Eight dots at once, as `noira check --speed` says. That's why there are no `clamp` and no `if` here: the bits of a number below 0 are all
-# taken away with `0 - shift_right(x, 31) - 1`, and one above 255 gets all of them.
-fn color_row(data: bytes, from: int, tints: bytes, out: bytes, to: int, w: int, black: int, light: int, parts: [int])
-  let red = parts[0]
-  let green_u = parts[1]
-  let green_v = parts[2]
-  let blue = parts[3]
+# taken away with `0 - shift_right(x, 31) - 1`, and one above 255 gets all of them. `bit_and` with the parts only says how large they can be.
+fn color_row(data: bytes, from: int, tints: bytes, out: bytes, to: int, w: int, parts: [int])
+  let black = parts[0]
+  let light = parts[1]
+  let red = parts[2]
+  let green_u = parts[3]
+  let green_v = parts[4]
+  let blue = parts[5]
   for i in 0..w
-    let a = (get_byte(data, from + i) - black) * light + 32768
+    let a = (get_byte(data, from + i) - bit_and(black, 255)) * bit_and(light, 262143) + 32768
     let both = get_int32(tints, i * 4)
     let u = bit_and(both, 255) - 128
     let v = bit_and(shift_right(both, 8), 255) - 128
-    let r = shift_right(a + v * red, 16)
+    let r = shift_right(a + v * bit_and(red, 262143), 16)
     let r_up = bit_and(bit_and(r, 0 - shift_right(r, 31) - 1), 1023)
-    let g = shift_right(a - u * green_u - v * green_v, 16)
+    let g = shift_right(a - u * bit_and(green_u, 262143) - v * bit_and(green_v, 262143), 16)
     let g_up = bit_and(bit_and(g, 0 - shift_right(g, 31) - 1), 1023)
-    let b = shift_right(a + u * blue, 16)
+    let b = shift_right(a + u * bit_and(blue, 262143), 16)
     let b_up = bit_and(bit_and(b, 0 - shift_right(b, 31) - 1), 1023)
     let r_in = bit_and(bit_or(r_up, shift_right(255 - r_up, 31)), 255)
     let g_in = bit_and(bit_or(g_up, shift_right(255 - g_up, 31)), 255)

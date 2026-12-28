@@ -68,6 +68,9 @@ record Show
   has_shown=false
   # Whether the film process knows that nobody sees the page.
   unseen=false
+  noted_at=0
+  noted=0
+  noted_time=0
   shown_in=-1
   # How many frames the speaker had played when the film went on, or -1 once it plays more. It takes a moment to start.
   before=-1
@@ -241,6 +244,7 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
   if show.unseen or not own.seen
     # Its pictures aren't made then, and the process has to know where the film is to go on from there.
     show.unseen = not own.seen
+    want_speed(link, own.seen)
     send_to(link, whole(-2) + whole(yes(show.unseen)) + whole(show.at))
   let state = -1
   let starts = false
@@ -452,10 +456,26 @@ fn show_picture(window: noice.Window, own: Own, show: Show)
   let one = show.ready[0]
   let link = show.link
   if link
+    let begun = clock()
     put_picture(window, own, show, link, one)
+    note_shown(show, clock() - begun)
   show.has_shown = true
   free_slot(show, one.slot)
   remove(show.ready, 0)
+
+# How long the window takes for them, for who asked with NOFU_FILM, see `FilmTell.notes`.
+fn note_shown(show: Show, took: int)
+  if show.noted_at == 0
+    show.noted_at = clock()
+  show.noted += 1
+  show.noted_time += took
+  if clock() - show.noted_at < 5000000
+    return
+  if contains(environment("NOFU_FILM"), "tell")
+    print(f"Nofu, film: {show.noted} pictures shown, {show.noted_time // show.noted} us each to hand to the window")
+  show.noted_at = clock()
+  show.noted = 0
+  show.noted_time = 0
 
 fn put_picture(window: noice.Window, own: Own, show: Show, link: Link, one: Ready)
   if platform() != "windows"

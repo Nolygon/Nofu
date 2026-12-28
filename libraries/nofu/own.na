@@ -355,6 +355,9 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   if own.seen != page.shown and (own.link or own.inside)
     own.seen = page.shown
     say_to(own, Ask.seen, whole(yes(own.seen)))
+    let link = own.link
+    if link
+      want_speed(link, own.seen)
     own.hidden_at = clock()
     if own.seen and length(own.away) > 0
       let out = whole(length(own.away))
