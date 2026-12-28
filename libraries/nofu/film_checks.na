@@ -1,0 +1,99 @@
+# What Windows makes of a small film and its sound: how many pictures come out, when, and with which colors. The two files are Nonion's.
+use decoders
+use media
+use objects
+
+fn samples_of(file: text) -> media.Reader
+  let r = media.Reader()
+  let all = read_file(file) else problem
+    print(problem.message)
+    exit(1)
+  let data = bytes(length(all))
+  for i in 0..length(all)
+    put_byte(data, i, all[i])
+  media.feed(r, data, 0, length(data))
+  expect(r.problem == "" and length(r.tracks) == 1)
+  return r
+
+fn unpack_all(d: Decoder, r: media.Reader) -> [Unpacked]
+  let out: [Unpacked] = []
+  for one in r.samples
+    while not give_packed(d, one.data, one.at, one.long)
+      let more = next_unpacked(d)
+      if not more
+        break
+      push(out, copy(more))
+    while true
+      let more = next_unpacked(d)
+      if not more
+        break
+      push(out, copy(more))
+  drain(d)
+  while true
+    let more = next_unpacked(d)
+    if not more
+      break
+    push(out, copy(more))
+  if d.problem != ""
+    print(d.problem)
+  expect(d.problem == "")
+  return out
+
+fn test_pictures()
+  if platform() != "windows"
+    return
+  let r = samples_of("build/Nonion/tests/media/picture.mp4")
+  let d = open_decoder(begin_decoders(), media.Kind.picture)
+  if not d
+    print("there is no decoder for H.264 here")
+    expect(false)
+    return
+  expect(set_up(d, r.tracks[0]))
+  let start = clock()
+  let all = unpack_all(d, r)
+  print(f"{length(all)} pictures of {d.w} x {d.h} in rows of {d.row}, {d.lines} lines, matrix {d.matrix}, in {(clock() - start) // 1000} ms")
+  expect(length(all) == 90)
+  expect(d.w == 320 and d.h == 180)
+  for i, one in all
+    expect(length(one.data) == d.row * d.lines * 3 // 2)
+    if i > 0
+      expect(one.at > all[i - 1].at)
+  expect(abs(all[89].at - all[0].at - 89 * 333333) < 100000)
+  # Again from the start, as after a jump.
+  flush_decoder(d)
+  expect(length(unpack_all(d, r)) == 90)
+  close_decoder(d)
+
+fn test_sound()
+  if platform() != "windows"
+    return
+  let r = samples_of("build/Nonion/tests/media/sound.mp4")
+  let d = open_decoder(begin_decoders(), media.Kind.sound)
+  if not d
+    print("there is no decoder for AAC here")
+    expect(false)
+    return
+  expect(set_up(d, r.tracks[0]))
+  let all = unpack_all(d, r)
+  let frames = 0
+  let turns = 0
+  let last = 0
+  for one in all
+    for i in 0..length(one.data) // 4
+      # The left channel, with its sign.
+      let value = get_byte(one.data, i * 4) + get_byte(one.data, i * 4 + 1) * 256
+      if value >= 32768
+        value -= 65536
+      if value != 0
+        if last < 0 and value > 0
+          turns += 1
+        last = value
+    frames += length(one.data) // 4
+  let first = 0
+  if length(all) > 0
+    first = all[0].at
+  print(f"{frames} frames at {d.hertz} with {d.channels} channels, {turns} waves, the first at {first}")
+  expect(d.hertz == 44100 and d.channels == 2)
+  # Three seconds of a tone with 440 waves in each.
+  expect(abs(frames - 3 * 44100) < 4096 and abs(turns - 1360) < 60)
+  close_decoder(d)
