@@ -166,14 +166,32 @@ fn with_letters(inside: Inside, document: nonion.Document, which: int, data: tex
   inside.lettered[which] = length(shelf.fonts)
   return canvas.letters_drawn(shelf, source)
 
+# Tells the console why a picture can't be drawn.
+fn say_why(inside: Inside, which: int, why: text, size: int)
+  let from = ""
+  for address, number in inside.pictures
+    if number == which
+      from = address
+  if length(from) > 200
+    from = slice(from, 0, whole_part(from, 200)) + "..."
+  tell(inside, Tell.says, whole(1) + words("warning") + words(f"This picture couldn't be drawn: {why} ({size} bytes, {from})"))
+
+fn read_or_say(inside: Inside, which: int, source: text) -> noice.Painting
+  let out = noice.read_painting(source, most_read) else problem
+    say_why(inside, which, problem.message, length(source))
+    return noice.Painting()
+  return out
+
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
   let source = data
   if contains(inside.drawn_parts, which)
     source = part_of_drawing(data, inside.drawn_parts[which])
-  let painting = noice.read_painting(source, most_read) else noice.Painting()
+  let painting = noice.Painting()
   if length(source) >= 22 and low(source, 0, 4) == 65536
     painting = icon_in(source, 256)
+  else
+    painting = read_or_say(inside, which, source)
   if painting.w < 1 or painting.h < 1
     return false
   let w = painting.w

@@ -37,30 +37,76 @@ fn plain_name(name: text) -> text
 
 # The font files that stand for a family, in the order in which they are tried. The same names as in Chrome come first.
 fn stand_ins(family: text) -> [text]
-  if family == "serif" or family == "times" or family == "timesnewroman" or family == "uiserif" or family == "georgia"
+  if family == "serif" or family == "times" or family == "timesnewroman" or family == "uiserif"
     return ["times", "timesnewroman", "liberationserif", "dejavuserif"]
   if family == "sansserif" or family == "arial" or family == "helvetica"
     return ["arial", "liberationsans", "helvetica", "dejavusans"]
+  if family == "georgia"
+    return ["georgia", "gelasio", "times", "timesnewroman", "liberationserif", "dejavuserif"]
   if family == "monospace"
-    return ["cour", "dejavusansmono", "liberationmono"]
+    return ["consola", "cour", "dejavusansmono", "liberationmono"]
   if family == "couriernew" or family == "courier" or family == "uimonospace"
     return ["cour", "couriernew", "liberationmono", "dejavusansmono"]
   if family == "systemui" or family == "uisansserif" or family == "applesystem" or family == "blinkmacsystemfont" or family == "segoeui"
     return ["segoeui", "sfns", "helvetica", "inter", "liberationsans", "dejavusans"]
+  # Names of Windows, whose files are called otherwise.
+  let at = find(windows_files, " " + family + "=")
+  if at >= 0
+    let rest = slice(windows_files, at + length(family) + 2, length(windows_files))
+    return [slice(rest, 0, find(rest, " ")), family]
   return [family]
+
+const windows_files = " consolas=consola trebuchetms=trebuc comicsansms=comic arialblack=ariblk lucidaconsole=lucon lucidasansunicode=l_10646 segoeuisemibold=seguisb segoeuilight=segoeuil segoeuisemilight=segoeuisl segoeuiblack=seguibl segoeuisymbol=seguisym segoeuiemoji=seguiemj palatinolinotype=pala microsoftyahei=msyh microsoftjhenghei=msjh malgungothic=malgun yugothic=yugothr franklingothicmedium=framd "
+
+# What the names of a family's files end with, for a weight, in the order in which they are tried.
+fn file_ends(weight: int, slanted: bool) -> [text]
+  if weight >= 600
+    if slanted
+      return ["bolditalic", "bi", "z", "boldoblique", "bold", "bd"]
+    let bold = ["bold", "bd", "b", "semibold"]
+    if weight < 700
+      return joined(["semibold", "demibold"], bold)
+    if weight >= 900
+      return joined(["black", "heavy", "extrabold"], bold)
+    return bold
+  if slanted
+    return ["italic", "i", "oblique"]
+  if weight == 500
+    return ["medium", "", "regular", "roman", "book"]
+  if weight < 350
+    return ["light", "l", "", "regular", "roman", "book"]
+  return ["", "regular", "roman", "book"]
+
+fn joined(one: [text], other: [text]) -> [text]
+  let out = copy(one)
+  push_all(out, other)
+  return out
+
+# The weights of Segoe UI that its file names don't tell. `system-ui` is a little heavier at 500 in Chrome.
+fn segoe_file(fonts: Fonts, weight: int, slanted: bool, of_system: bool) -> text
+  let name = ""
+  if weight >= 600 and weight < 700 or weight == 500 and of_system
+    name = pick_name(slanted, "seguisbi", "seguisb")
+  else if weight >= 900
+    name = pick_name(slanted, "seguibli", "seguibl")
+  else if weight < 350
+    name = pick_name(slanted, "seguili", "segoeuil")
+  return get(fonts.files, name, "")
+
+fn pick_name(first: bool, one: text, other: text) -> text
+  if first
+    return one
+  return other
 
 # The file of a font of the computer that stands for a family, or "" when it has none.
 fn family_file(fonts: Fonts, said: text, weight: int, slanted: bool) -> text
   let family = plain_name(replace(replace(trim(said), "\"", ""), "'", ""))
-  let ends = ["", "regular", "roman", "book"]
-  if weight >= 600 and slanted
-    ends = ["bolditalic", "bi", "z", "boldoblique", "bold", "bd"]
-  else if weight >= 600
-    ends = ["bold", "bd", "b", "semibold"]
-  else if slanted
-    ends = ["italic", "i", "oblique"]
   for name in stand_ins(family)
-    for end in ends
+    if name == "segoeui"
+      let file = segoe_file(fonts, weight, slanted, family != name)
+      if file != ""
+        return file
+    for end in file_ends(weight, slanted)
       if contains(fonts.files, name + end)
         return fonts.files[name + end]
     for end in ["", "regular"]
