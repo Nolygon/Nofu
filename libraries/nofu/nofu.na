@@ -1,12 +1,14 @@
-# Needs Noira 0.3.157 or newer, and Noice 0.1.140 or newer, and Nonion 0.0.10 or newer.
+# Needs Noira 0.3.158 or newer, and Noice 0.1.141 or newer, and Nonion 0.0.11 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
 # What a program calls here doesn't say who draws the pages. That is Nonion, our own engine, in own.na. On Windows a program can also ask
 # for WebView2, in webview2.na. Another engine gets a file like these, and the functions here choose between them.
+use fetch
 use noice
 use nonion
 use apart
+use internet
 use own
 use webview2
 
@@ -36,6 +38,9 @@ record Web
   # Whether pages of Nonion get a process of their own.
   apart=false
   signal=0
+  # What comes from the internet, once a page needs it.
+  folder=""
+  internet:fetch.Web
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -114,6 +119,12 @@ fn run_page() -> bool
 fn open_web(window: noice.Window, folder: text) -> Web
   return open_web_with(window, folder, "Nonion")
 
+# The same for private pages. What they keep is gone once the program closes them.
+fn open_private_web(window: noice.Window) -> Web
+  let web = open_web_with(window, "private", "Nonion")
+  web.folder = ""
+  return web
+
 # The same with an engine by its name, "Nonion" or "WebView2". WebView2 is the engine of Microsoft Edge and only works on Windows.
 fn open_web_with(window: noice.Window, folder: text, engine: text) -> Web
   let web = Web()
@@ -123,6 +134,7 @@ fn open_web_with(window: noice.Window, folder: text, engine: text) -> Web
     return web
   if engine == "Nonion"
     web.engine = engine
+    web.folder = folder
     web.fonts = Fonts()
     web.apart = can_be_apart()
     return web
@@ -313,9 +325,16 @@ fn close_page(web: Web, number: int)
     if page.number == number
       if platform() == "windows"
         close_view(page)
+      if page.own
+        end_loads(web, page.own)
       close_own(page)
       remove(web.pages, i)
       return
+
+# Forgets all cookies, and with them the sign-ins. With WebView2 it does nothing.
+fn clear_cookies(web: Web)
+  if web.engine == "Nonion"
+    forget_cookies(web)
 
 # Closes all pages. Call it before `noice.close_window` in a program that goes on after that.
 fn close_web(web: Web)
@@ -326,6 +345,10 @@ fn close_web(web: Web)
       end_engine(web)
   for page in web.pages
     close_own(page)
+  if web.internet
+    # That also keeps the cookies for the next time.
+    fetch.close(web.internet)
+  web.internet = none
   web.pages = []
   web.engine = ""
 

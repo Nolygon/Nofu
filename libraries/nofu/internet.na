@@ -1,0 +1,135 @@
+# Pages, style sheets and forms through the internet. `fetch` does that, a folder of Nonion, and this decides what is asked for and what
+# becomes of the answers. It all happens on the side with the window, because the process of a page can't reach the internet.
+use fetch
+use noice
+use nofu
+use nonion
+use own
+use talk
+
+fn is_web(address: text) -> bool
+  let start = lower(slice(address, 0, min(length(address), 8)))
+  return starts_with(start, "http://") or starts_with(start, "https://")
+
+# What the person reads, in the way that websites are told.
+fn language() -> text
+  let out = replace(noice.language_of_person(), "_", "-")
+  if out == ""
+    return "en"
+  let short = split(out, "-")[0]
+  if short == "en"
+    return "en"
+  return short + ",en;q=0.5"
+
+fn work_on_loads(web: Web, window: noice.Window)
+  let net = web.internet
+  if not net
+    return
+  fetch.work(net, 4)
+  for load in net.loads
+    if not load.done
+      # Nothing wakes the window for it.
+      if window.soon == 0 or window.soon > 10
+        window.soon = 10
+      return
+
+fn begin_page(web: Web, own: Own, address: text) -> int
+  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8")
+  if own.type != ""
+    asks.method = "POST"
+    asks.type = copy(own.type)
+    asks.body = copy(own.body)
+  return begin_load(web, asks)
+
+# A part of a page, such as a style sheet. A page that came safely gets nothing that somebody on the way could have changed.
+fn begin_part(web: Web, from: text, address: text, accepts: text) -> int
+  if starts_with(lower(from), "https:") and not starts_with(lower(address), "https:")
+    return 0
+  return begin_load(web, fetch.Request(address=address, from=from, opens=false, accepts=accepts))
+
+fn begin_load(web: Web, asks: fetch.Request) -> int
+  let net = web.internet
+  if not net
+    web.internet = fetch.new_web(web.folder, language())
+  if web.internet
+    return fetch.begin(web.internet, asks)
+  return 0
+
+fn end_load(web: Web, id: int)
+  if id > 0 and web.internet
+    fetch.stop(web.internet, id)
+
+fn end_sheets(web: Web, own: Own)
+  if own.sheets
+    for id in own.sheets.ids
+      end_load(web, id)
+  own.sheets = none
+
+fn end_loads(web: Web, own: Own)
+  end_load(web, own.load)
+  own.load = 0
+  end_sheets(web, own)
+
+# Uses what has come.
+fn take_loads(web: Web, page: Page, own: Own)
+  take_sheets(web, own)
+  let net = web.internet
+  if own.load == 0 or not net or not fetch.is_done(net, own.load)
+    return
+  let load = fetch.look(net, own.load)
+  if load
+    let address = copy(load.address)
+    let answer = page_from(load)
+    end_load(web, own.load)
+    own.load = 0
+    come_in(page, own, address, answer)
+
+fn page_from(load: fetch.Load) -> Answer
+  if load.problem != ""
+    return Answer(problem=copy(load.problem))
+  let type = lower(trim(split(load.type + ";", ";")[0]))
+  if load.saves or not (starts_with(type, "text/") or contains(["", "application/xhtml+xml", "application/xml", "application/json", "application/javascript"], type))
+    return Answer(problem="This is a file and no page, and Nofu can't save files yet.")
+  let source = fetch.page_text(load)
+  if not contains(["", "text/html", "application/xhtml+xml"], type)
+    # Such as a text file or a program.
+    source = "<!doctype html><pre style='white-space:pre-wrap'>" + replace(replace(source, "&", "&amp;"), "<", "&lt;") + "</pre>"
+  let problem = ""
+  if length(load.body) == 0 and load.status >= 400
+    problem = f"The website answers with the number {load.status} and no page."
+  return Answer(source=source, problem=problem)
+
+# Hands the style sheets on once all of them are there.
+fn take_sheets(web: Web, own: Own)
+  let sheets = own.sheets
+  if not sheets
+    return
+  let net = web.internet
+  for i, id in sheets.ids
+    if id == 0
+      continue
+    if net
+      if not fetch.is_done(net, id)
+        continue
+      let load = fetch.look(net, id)
+      if load
+        if load.problem == "" and load.status < 400
+          sheets.texts[i] = fetch.page_text(load)
+      fetch.stop(net, id)
+    sheets.ids[i] = 0
+  for id in sheets.ids
+    if id != 0
+      return
+  if own.at >= 0 and own.stops[own.at].number == sheets.number
+    let out = whole(sheets.ticket)
+    for one in sheets.texts
+      out += words(one)
+    say_to(own, Ask.files, out)
+  own.sheets = none
+
+# Cookies can be in the folder although nothing was loaded since the program began.
+fn forget_cookies(web: Web)
+  if not web.internet
+    web.internet = fetch.new_web(web.folder, language())
+  if web.internet
+    fetch.clear_cookies(web.internet)

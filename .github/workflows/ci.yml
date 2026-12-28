@@ -13,8 +13,8 @@ permissions:
 env:
   # Otherwise a mistake waits for somebody to click it away.
   NOICE_QUIET: 1
-  # Noira 0.3.157, which has no release yet, so it is built first.
-  NOIRA_COMMIT: 2737fe41c72f0a88b2aa73203258aae16f6ed3360d496b1b295ad9e8b36ef364
+  # Noira 0.3.158, which has no release yet, so it is built first.
+  NOIRA_COMMIT: e2f3a5ccbeb5c494a5286dac7392a9cab1f9ea3a643854470b85ef4bd59887e0
 
 defaults:
   run:
@@ -43,10 +43,10 @@ jobs:
       - run: build/noira.exe run get.na
       - run: build/noira.exe test tests.na
       - run: build/noira.exe build main.na --window --out build/nofu.exe
-      - run: build/noira.exe build lock_try.na --out build/lock_try.exe
-      - run: build/lock_try.exe
       - run: build/noira.exe build apart_test.na --out build/apart_test.exe
       - run: build/apart_test.exe
+      - run: build/noira.exe build internet_test.na --out build/internet_test.exe
+      - run: build/internet_test.exe
       - run: build/noira.exe build web_test.na --out build/web_test.exe
       - run: build/web_test.exe
 
@@ -70,3 +70,5 @@ jobs:
       - run: build/noira build main.na --window --out build/nofu
       - run: build/noira build apart_test.na --out build/apart_test
       - run: build/apart_test
+      - run: build/noira build internet_test.na --out build/internet_test
+      - run: build/internet_test

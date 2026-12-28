@@ -9,6 +9,7 @@ use apart
 use drawing
 use fonts
 use inside
+use internet
 use talk
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
@@ -19,6 +20,10 @@ record Stop number=0 offset=0.0 address="" title="" problem=""
 # the font for each in `files`.
 record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Drawing] texts:[text] faces:[int] files:[text]
 
+# The style sheets that a page waits for: the number of its question, the number of the page, what `fetch` calls each of them, or 0 for
+# one that is there, and what is in them.
+record Sheets ticket=0 number=0 ids:[int] texts:[text]
+
 record Own
   stops:[Stop]
   at=-1
@@ -27,6 +32,14 @@ record Own
   # Whether `hear` has to open `page.wanted`, and whether that takes the place of the page that is there.
   going=false
   again=false
+  # The page that asked for that, or "" when it was the person, and the form that goes there.
+  from=""
+  type=""
+  body=""
+  # What is on its way from the internet: the page, by the number that `fetch` has for it, and style sheets. `ends` stops all that.
+  load=0
+  ends=false
+  sheets:Sheets
   # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
   # of the rest went out, and whether it took too long.
   link:Link
@@ -69,6 +82,9 @@ record Own
   # Whether something came that the program hasn't seen.
   news=false
 
+# The most style sheets that a page gets at once.
+const most_sheets = 200
+
 # The most pages that are kept for going back.
 const most_kept = 20
 
@@ -87,6 +103,9 @@ fn go_own(page: Page)
   if own
     own.going = true
     own.again = false
+    own.from = ""
+    own.type = ""
+    own.body = ""
 
 fn reload_own(page: Page)
   let own = page.own
@@ -94,6 +113,10 @@ fn reload_own(page: Page)
     return
   own.going = true
   own.again = true
+  # What a form sent isn't sent twice.
+  own.from = ""
+  own.type = ""
+  own.body = ""
   page.wanted = copy(own.stops[own.at].address)
   page.loading = true
 
@@ -101,6 +124,7 @@ fn stop_own(page: Page)
   let own = page.own
   if own
     own.going = false
+    own.ends = true
     page.loading = false
 
 fn step_own(page: Page, by: int)
@@ -108,6 +132,10 @@ fn step_own(page: Page, by: int)
   if not own or own.at + by < 0 or own.at + by >= length(own.stops)
     return
   own.going = false
+  own.ends = true
+  own.from = ""
+  own.type = ""
+  own.body = ""
   own.at += by
   let stop = own.stops[own.at]
   if stop.number == 0
@@ -147,6 +175,7 @@ fn hear_own(web: Web, window: noice.Window)
   web.heard = []
   web.asks_before = take web.asks
   web.asks = []
+  work_on_loads(web, window)
   for page in web.pages
     let own = page.own
     if not own
@@ -156,12 +185,16 @@ fn hear_own(web: Web, window: noice.Window)
     page.placed = false
     exchange(web, window, page, own)
     watch(page, own)
+    if own.ends
+      own.ends = false
+      end_loads(web, own)
+    take_loads(web, page, own)
     if own.going
       own.going = false
       let address = page.wanted
       page.wanted = ""
       open_own(web, window, page, own, address)
-      exchange(web, window, page, own)
+    exchange(web, window, page, own)
     own.news = false
 
 # Sends what there is, and does what the other side says, until there is nothing more from it right now.
@@ -190,7 +223,7 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
         lose(page, own, stopped_working)
         return
     for one in answers
-      if not hear_page(window, fonts, page, own, one)
+      if not hear_page(web, window, fonts, page, own, one)
         lose(page, own, stopped_working)
         return
     if length(answers) == 0 and length(own.sends) == 0
@@ -269,7 +302,7 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   if own.slow
     # It would never hear of the new page.
     lose(page, own, "")
-  if not own.again and own.at >= 0 and own.stops[own.at].number > 0 and find(address, "#") >= 0 and before_sign(address) == before_sign(page.address) and page.problem == ""
+  if own.type == "" and not own.again and own.at >= 0 and own.stops[own.at].number > 0 and find(address, "#") >= 0 and before_sign(address) == before_sign(page.address) and page.problem == ""
     say_to(own, Ask.show, whole(own.stops[own.at].number) + words(address) + whole(1))
     step_inside(page, own, address, own.stops[own.at].offset)
     return
@@ -284,13 +317,22 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
         page.process = own.link.number
     if not own.link
       own.inside = Inside()
-  let answer = answer_from(address)
+  end_loads(web, own)
+  if is_web(address)
+    own.load = begin_page(web, own, address)
+    page.loading = true
+    return
+  come_in(page, own, address, answer_from(address))
+
+# Shows a page that is there now.
+fn come_in(page: Page, own: Own, address: text, answer: Answer)
   own.last += 1
   let aims = true
   if own.again and own.at >= 0
     let stop = own.stops[own.at]
     let before = stop.number
     stop.number = own.last
+    stop.address = copy(address)
     stop.problem = answer.problem
     aims = stop.offset < 0.0
     say_to(own, Ask.open, whole(own.last) + words(address) + whole(yes(aims)) + words(answer.source))
@@ -335,7 +377,7 @@ fn got(address: text) -> text or mistake
     return ""
   let file = local_file(address)
   if file == ""
-    fail "Nofu can only open pages from this computer so far."
+    fail "Nofu doesn't know this kind of address: " + address
   let what = read_file(file) else problem
     fail "This file can't be opened: " + file
   return what
@@ -375,7 +417,7 @@ fn plain_letters(what: text) -> text
   return out
 
 # Does what the other side says. False when it makes no sense.
-fn hear_page(window: noice.Window, fonts: Fonts, page: Page, own: Own, message: text) -> bool
+fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own, message: text) -> bool
   let t = Talk(what=message)
   let kind = next_whole(t)
   let which = next_whole(t)
@@ -399,15 +441,22 @@ fn hear_page(window: noice.Window, fonts: Fonts, page: Page, own: Own, message: 
       page.loading = false
       own.news = true
   else if kind == int(Tell.needs)
-    let out = whole(next_whole(t))
+    let sheets = Sheets(ticket=next_whole(t), number=which)
     for i in 0..next_count(t)
-      let address = next_words(t)
+      let address = next_letters(t)
       let what = ""
-      if may_open(stop.address, address)
+      let id = 0
+      if t.bad or length(sheets.ids) >= most_sheets
+        break
+      if is_web(address)
+        id = begin_part(web, stop.address, address, "text/css,*/*;q=0.1")
+      else if may_open(stop.address, address)
         what = got(address) else ""
-      out += words(what)
-    if not t.bad
-      say_to(own, Ask.files, out)
+      push(sheets.ids, id)
+      push(sheets.texts, what)
+    end_sheets(web, own)
+    own.sheets = sheets
+    take_sheets(web, own)
   else if kind == int(Tell.measure)
     measure(window, fonts, own, stop, t)
   else if kind == int(Tell.drawn)
@@ -434,7 +483,23 @@ fn hear_page(window: noice.Window, fonts: Fonts, page: Page, own: Own, message: 
       noice.copy_text(what)
     own.copies = false
   else if kind == int(Tell.sends)
-    warn(own, "Nofu can't send forms yet.", -1.0, -1.0)
+    let address = next_letters(t)
+    let type = next_letters(t)
+    let body = next_words(t)
+    if t.bad
+      return false
+    if is_web(address)
+      page.wanted = address
+      page.problem = ""
+      page.loading = true
+      own.going = true
+      own.again = false
+      own.from = copy(stop.address)
+      own.type = type
+      own.body = body
+    else
+      warn(own, "A form can only be sent to a website.", -1.0, -1.0)
+    own.news = true
   else if kind == int(Tell.warns)
     let what = next_letters(t)
     let left = next_far(t)
@@ -485,6 +550,9 @@ fn wants(page: Page, own: Own, stop: Stop, address: text, name: text)
     page.loading = true
     own.going = true
     own.again = false
+    own.from = copy(stop.address)
+    own.type = ""
+    own.body = ""
   else if length(page.wants) < 20
     push(page.wants, copy(address))
 

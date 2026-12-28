@@ -4,9 +4,9 @@
 
 An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/Noiraverse/Noice), for [Noira](https://github.com/Noiraverse/Noira).
 
-**Status:** early. Nofu shows pages that are saved on the computer, on Windows and on Linux with Wayland. It can't open websites from the internet yet, and names can still change.
+**Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs no scripts and doesn't show pictures from the internet yet, so many websites look plain or stay empty. Names can still change.
 
-[Nonion](https://github.com/Noiraverse/Nonion), our own web engine, reads the pages and gives everything its place. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
+[Nonion](https://github.com/Noiraverse/Nonion), our own web engine, reads the pages and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
 
 On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens nearly every website. The functions stay the same. We don't add to that part any more.
 
@@ -44,6 +44,8 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `run_page() -> bool`: the first thing in `main`. When it gives back true, this was the process of a page and has to end
 - `open_web(window, folder: text) -> Web`: gets a window ready. Cookies and sign-ins stay in `folder`. `web.problem` says why no page can be shown, or is ""
 - `open_web_with(window, folder: text, engine: text) -> Web`: the same with an engine by its name, `"Nonion"` or `"WebView2"`
+- `open_private_web(window) -> Web`: for private pages. Their cookies are never written into a file
+- `clear_cookies(web)`: forgets all cookies, and with them the sign-ins
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
 - `hear(web, window)`: once in every frame, before the pages. It brings what is in each `Page` up to date
 - `show_page(web, window, ui, page)`: shows a page in the next part of the layout
@@ -70,7 +72,8 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
 - The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
-- `downloads`, `full` and `picture` only work with WebView2 so far, and forms can only be sent to other saved pages.
+- **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
+- `downloads`, `full` and `picture` only work with WebView2 so far. `reload` gets a page again without sending the form that led to it.
 
 With WebView2:
 
@@ -82,16 +85,16 @@ With WebView2:
 
 ## Build
 
-Nofu needs Noira 0.3.157 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/Noiraverse/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.158 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/Noiraverse/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na
 noira build main.na --window --out build/nofu.exe
 ```
 
-`get.na` puts [Noice](https://github.com/Noiraverse/Noice) and [Nonion](https://github.com/Noiraverse/Nonion) into `libraries`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
+`get.na` puts [Noice](https://github.com/Noiraverse/Noice) and [Nonion](https://github.com/Noiraverse/Nonion) into `libraries`, with `fetch`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion`, `fetch` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
+`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 

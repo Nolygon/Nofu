@@ -1,0 +1,52 @@
+# Opens real websites through the internet, without a window that anybody sees, on Windows and Linux.
+use noice
+use nofu
+
+fn main()
+  if nofu.run_page()
+    return
+  let window = noice.Window()
+  let ui = noice.Ui()
+  create_folder("build/internet") else problem
+    give_up(problem.message)
+  let web = nofu.open_web(window, "build/internet")
+  nofu.open_page(web, "https://example.com/")
+  until_there(window, ui, web, "Example Domain", "https://example.com/")
+  # It sends everybody on to https.
+  nofu.go(web.pages[0], "http://github.com/Noiraverse/Nofu")
+  until_there(window, ui, web, "Nofu", "https://github.com/Noiraverse/Nofu")
+  nofu.go_back(web.pages[0])
+  until_there(window, ui, web, "Example Domain", "https://example.com/")
+  # Nobody has these.
+  nofu.go(web.pages[0], "https://nobody.invalid/")
+  until_there(window, ui, web, "", "https://nobody.invalid/")
+  if web.pages[0].problem == ""
+    give_up("a website that isn't there makes no problem")
+  print("ok: " + web.pages[0].problem)
+  nofu.go(web.pages[0], "https://expired.badssl.com/")
+  until_there(window, ui, web, "", "https://expired.badssl.com/")
+  if web.pages[0].problem == ""
+    give_up("a certificate that is over makes no problem")
+  print("ok: " + web.pages[0].problem)
+  nofu.close_web(web)
+  print("all is well")
+
+fn give_up(what: text)
+  print_error(what)
+  exit(1)
+
+fn until_there(window: noice.Window, ui: noice.Ui, web: nofu.Web, title: text, address: text)
+  let begun = clock()
+  while web.pages[0].address != address or web.pages[0].loading or not contains(web.pages[0].title, title)
+    if clock() - begun > 40000000
+      let page = web.pages[0]
+      give_up(f"not at {address} but at {page.address} with the title \"{page.title}\" and the problem \"{page.problem}\"")
+    let input = noice.Input()
+    input.w = 800
+    input.h = 600
+    nofu.hear(web, window)
+    noice.begin(ui, input)
+    nofu.show_page_at(web, window, ui, web.pages[0], [0.0, 0.0, 800.0, 600.0])
+    noice.finish(ui)
+    sleep(1000)
+  print(f"ok: {address} after {(clock() - begun) // 1000} ms")

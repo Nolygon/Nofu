@@ -441,14 +441,14 @@ fn start_windows_page(link: Link) -> bool
   let out = bytes(24)
   let path = own_path()
   let line = f"\"{path}\" {page_word} {link.map} {link.calls} {link.wakes}"
-  # 4 lets it wait, 524288 says that the list is there, and 134217728 that it gets no window for text.
+  # 4 lets it wait, 524288 says that the list is there, and 8 that it gets no console, which it would not be allowed to use.
   let weak = weak_token()
   let works = false
   if weak != 0
-    works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 134742020, 0, 0, start, out) != 0
+    works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
     w_close(weak)
   if not works
-    works = w_start(wide(path), wide(line), 0, 0, 1, 134742020, 0, 0, start, out) != 0
+    works = w_start(wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
     weak = 0
   w_end_list(list)
   if not works
