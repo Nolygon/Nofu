@@ -31,6 +31,31 @@ fn may_open(from: text, to: text) -> bool
     return true
   return is_file_address(to) and is_file_address(from)
 
+# Whether a page may lead to this one. A page from the disk only gets to other pages there, since its scripts could read whatever comes.
+fn may_lead(from: text, to: text) -> bool
+  if not may_open(from, to)
+    return false
+  if not is_file_address(to)
+    return true
+  let file = lower(local_file(to))
+  for one in [".html", ".htm", ".xhtml", ".xht", ".shtml", ".svg"]
+    if ends_with(file, one)
+      return true
+  return false
+
+# The kinds that a form can have. With any other one, a page could send what another website only takes from its own scripts.
+fn is_form_type(type: text) -> bool
+  if contains(["", "application/x-www-form-urlencoded", "text/plain"], type)
+    return true
+  let start = "multipart/form-data; boundary="
+  if not starts_with(type, start) or length(type) > length(start) + 200
+    return false
+  for i in length(start)..length(type)
+    let one = type[i]
+    if not (one >= 48 and one <= 57 or one >= 65 and one <= 90 or one >= 97 and one <= 122 or one == 45)
+      return false
+  return length(type) > length(start)
+
 # Pages with the same of these can share a process. `near` says that the page came from the network at home, because a name can lead there
 # today and somewhere else tomorrow.
 fn site_of(address: text, near: bool) -> text

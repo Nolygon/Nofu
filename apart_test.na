@@ -10,6 +10,7 @@ library "kernel32.dll"
   fn w_open(how: int32, inherits: int32, number: int32) -> int = "OpenProcess"
   fn w_end(process: int, code: int32) -> int32 = "TerminateProcess"
   fn w_close(which: int) -> int32 = "CloseHandle"
+  fn w_own() -> int32 = "GetCurrentProcessId"
 
 library "ntdll.dll"
   fn w_hold(process: int) -> int32 = "NtSuspendProcess"
@@ -18,6 +19,11 @@ library "advapi32.dll"
   fn w_open_token(process: int, how: int32, out: bytes) -> int32 = "OpenProcessToken"
   fn w_become(token: int) -> int32 = "ImpersonateLoggedOnUser"
   fn w_go_back() -> int32 = "RevertToSelf"
+  fn w_about(token: int, what: int32, out: bytes, size: int32, needs: bytes) -> int32 = "GetTokenInformation"
+
+library "user32.dll"
+  fn w_desktop(name: bytes, how: int32, inherits: int32, rights: int32) -> int = "OpenDesktopA"
+  fn w_leave(which: int) -> int32 = "CloseDesktop"
 
 fn main()
   if nofu.run_page()
@@ -272,6 +278,12 @@ fn is_gone(process: int) -> bool
     return c_kill(process, 0) != 0
   return true
 
+fn name_of(what: text) -> bytes
+  let out = bytes(length(what) + 1)
+  for i in 0..length(what)
+    put_byte(out, i, what[i])
+  return out
+
 fn look_at_rights(process: int)
   if platform() == "linux"
     let status = read_file(f"/proc/{process}/status") else ""
@@ -283,6 +295,14 @@ fn look_at_rights(process: int)
     let token = bytes(8)
     let got = w_open_token(handle, 14, token)
     check(got != 0 and w_become(get_int32(token, 0)) != 0, "its rights can be borrowed")
+    # The level of trust: 16 bytes with its place, which is right behind them, and then S-1-16 and the level.
+    let level = bytes(64)
+    let known = w_about(get_int32(token, 0), 25, level, 64, bytes(4)) != 0
+    check(known and get_int32(level, 24) == 0 or environment("NOFU_IN_WINE") != "", f"Windows doesn't trust it with anything ({get_int32(level, 24)})")
+    let desk = f"nofu-{w_own()}"
+    let there = w_desktop(name_of(desk), 0, 0, 1)
+    check(there != 0, "it is on a desktop that nobody sees")
+    w_leave(there)
     let reads = true
     read_file("build/apart/one.html") else problem
       reads = false

@@ -338,7 +338,8 @@ fn sent_cookies(trip: Trip) -> bool
 # What a script gets to see of an answer.
 fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
   let head = whole(trip.page) + whole(trip.number)
-  if load.problem != "" or length(load.body) > most_answer
+  if load.problem != "" or length(load.body) > most_answer or load.cut and contains(["script", "module"], trip.kind)
+    # Half of a script can do something else than all of it.
     return head + whole(0)
   let other = trip.other or load.crossed or is_other(whose(stop), load.address)
   let about = head + whole(1) + whole(load.status) + words(clean_letters(load.words)) + words(load.address)
@@ -504,7 +505,7 @@ fn read_store(web: Web, site: text) -> Store
     let files = list_folder(store_folder(web)) else []
     others = max(others, count_starts(files, start))
     out.file = store_folder(web) + "/" + name
-    what = read_file(out.file) else ""
+    what = fetch.read_sealed_file(out.file)
   if others < most_large
     out.most = most_store
   else if others < most_stores
@@ -556,7 +557,7 @@ fn save_stores(web: Web, now: bool)
     store.saved = clock()
     create_folder(store_folder(web)) else problem
       continue
-    fetch.save_privately(store.file, words(site) + whole(store.most) + pair_words(store.words)) else problem
+    fetch.save_sealed_file(store.file, words(site) + whole(store.most) + pair_words(store.words)) else problem
       # It stays as it was, and is written after the next change.
       continue
   # What no page uses any more is only in its file.

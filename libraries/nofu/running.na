@@ -272,7 +272,8 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
       tell(inside, Tell.line_says, whole(want.number) + whole(yes(want.has_words)) + words(without_zeros(want.body)))
     script.Wants.socket_end
       tell(inside, Tell.line_ends, whole(want.number) + whole(want.by) + words(want.words))
-    script.Wants.print
+    else
+      # Printing, and what only comes once `keeps_bases` is true.
       return
 
 fn forget_number(all: [int], one: int)

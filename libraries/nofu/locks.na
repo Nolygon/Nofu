@@ -15,25 +15,35 @@ library "advapi32.dll"
   fn t_copy(token: int, how: int32, safety: int, level: int32, kind: int32, out: bytes) -> int32 = "DuplicateTokenEx"
   fn t_lend(thread: bytes, token: int) -> int32 = "SetThreadToken"
   fn t_give_back() -> int32 = "RevertToSelf"
+  fn t_set(token: int, what: int32, value: bytes, size: int32) -> int32 = "SetTokenInformation"
+  fn t_safety(words: bytes, version: int32, out: bytes, size: int) -> int32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW"
+
+library "user32.dll"
+  fn t_desktop(name: bytes, one: int, two: int, how: int32, rights: int32, safety: bytes) -> int = "CreateDesktopW"
+  fn t_close_desktop(which: int) -> int32 = "CloseDesktop"
 
 library "kernel32.dll"
   fn t_close(which: int) -> int32 = "CloseHandle"
+  fn t_free(at: int) -> int = "LocalFree"
 
 # The calls of the Linux kernel that a page may make. `mmap` and `mprotect` come first, since those must not make memory that runs.
 fn calls_on_x86() -> [int]
-  return [9, 10, 0, 1, 3, 5, 7, 11, 12, 13, 14, 15, 20, 24, 25, 28, 35, 39, 44, 45, 60, 97, 131, 186, 202, 204, 219, 228, 230, 231, 234, 271, 318, 334]
+  return [9, 10, 0, 1, 3, 5, 7, 11, 12, 13, 14, 15, 20, 24, 25, 28, 35, 39, 44, 45, 60, 97, 131, 186, 202, 204, 219, 228, 230, 231, 271, 318, 334]
 
 fn calls_on_arm() -> [int]
-  return [222, 226, 63, 64, 57, 80, 73, 215, 214, 134, 135, 139, 66, 124, 216, 233, 101, 172, 206, 207, 93, 132, 178, 98, 123, 128, 113, 115, 94, 131, 163, 278, 293]
+  return [222, 226, 63, 64, 57, 80, 73, 215, 214, 134, 135, 139, 66, 124, 216, 233, 101, 172, 206, 207, 93, 132, 178, 98, 123, 128, 113, 115, 94, 163, 278, 293]
 
-# The page's process calls this once, before it reads anything.
-fn lock_page()
+# The page's process calls this once, before it reads anything. When it gives false, the process has to end, because it isn't locked in.
+fn lock_page() -> bool
   if platform() == "linux"
-    lock_on_linux(calls_on_x86(), 3221225534)
-  else if platform() == "linux-arm"
-    lock_on_linux(calls_on_arm(), 3221225655)
-  else if platform() == "windows"
-    t_give_back()
+    return lock_on_linux(calls_on_x86(), 3221225534)
+  if platform() == "linux-arm"
+    return lock_on_linux(calls_on_arm(), 3221225655)
+  if platform() == "windows"
+    # The order counts: with the token that it has after that, it couldn't change anything about itself.
+    let trusts = distrust_itself()
+    return t_give_back() != 0 and trusts
+  return false
 
 # How many bytes of addresses this process has.
 fn addresses_now() -> int
@@ -44,21 +54,21 @@ fn addresses_now() -> int
       return count * 1024
   return 0
 
-fn lock_on_linux(calls: [int], machine: int)
+fn lock_on_linux(calls: [int], machine: int) -> bool
   # It ends with the window (1 and 9), and gets 8 GB of addresses at most on top of those that it has. Before that, Noira
   # sets aside more of them than it uses. Once it can read that there is a limit (`getrlimit`), it doesn't do that any more.
-  l_control_plain(1, 9, 0, 0, 0)
+  let works = l_control_plain(1, 9, 0, 0, 0) == 0
   let room = 8589934592 + addresses_now()
   let most = bytes(16)
   put_whole(most, 0, room)
   put_whole(most, 8, room)
-  l_limit(9, most)
+  works = l_limit(9, most) == 0 and works
   # Nobody writes down what was in the memory when it crashes, which can take seconds. (0 would not count for all ways to do that.)
   put_whole(most, 0, 1)
   put_whole(most, 8, 1)
-  l_limit(4, most)
+  works = l_limit(4, most) == 0 and works
   # Nothing can give it more rights than it has now.
-  l_control_plain(38, 1, 0, 0, 0)
+  works = l_control_plain(38, 1, 0, 0, 0) == 0 and works
   # A small program that the kernel asks at each call: 32 reads a number, 21 compares, 69 looks for a bit, and 6 answers.
   let steps: [int] = []
   let count = length(calls)
@@ -88,7 +98,7 @@ fn lock_on_linux(calls: [int], machine: int)
   let what = bytes(16)
   put_int32(what, 0, length(steps) // 4)
   put_whole(what, 8, l_place(all, all, 0))
-  l_control(22, 2, what, 0, 0)
+  return l_control(22, 2, what, 0, 0) == 0 and works
 
 # One step takes 8 bytes: what it does, how many steps to jump over when it is so and when it isn't, and a number.
 fn step(steps: [int], what: int, yes: int, no: int, value: int)
@@ -118,7 +128,52 @@ fn weak_token() -> int
   t_close(token)
   if works == 0
     return 0
-  return whole_in(out, 0)
+  let made = whole_in(out, 0)
+  if not set_trust(made, low_trust)
+    t_close(made)
+    return 0
+  return made
+
+# Windows doesn't let a program change what belongs to one with more trust, or send keys and clicks to it. Most programs have 8192. A
+# library can be loaded with 4096, and with 0 a program can change nearly nothing any more.
+const low_trust = 4096
+const no_trust = 0
+
+fn set_trust(token: int, level: int) -> bool
+  # S-1-16 and the level.
+  let who = bytes(12)
+  put_byte(who, 0, 1)
+  put_byte(who, 1, 1)
+  put_byte(who, 7, 16)
+  put_int32(who, 8, level)
+  let what = bytes(16)
+  put_whole(what, 0, place_of(who, who, 0))
+  put_int32(what, 8, 32)
+  return t_set(token, 25, what, 16) != 0
+
+fn distrust_itself() -> bool
+  let own = bytes(8)
+  # To look at it and to change what it has from the start.
+  if t_open(-1, 136, own) == 0
+    return false
+  let works = set_trust(whole_in(own, 0), no_trust)
+  t_close(whole_in(own, 0))
+  return works
+
+# A desktop for the processes of pages, which nobody ever sees. From there, nothing can read the screen or the keys of the real one. It is
+# there as long as somebody has it open. 0 when Windows doesn't make one.
+fn hidden_desktop(name: text) -> int
+  let place = bytes(8)
+  # Everybody with little trust may use it.
+  if t_safety(wide("D:(A;;GA;;;WD)(A;;GA;;;RC)S:(ML;;NW;;;LW)"), 1, place, 0) == 0
+    return 0
+  let safety = bytes(24)
+  put_int32(safety, 0, 24)
+  put_whole(safety, 8, whole_in(place, 0))
+  # All rights to it, GENERIC_ALL.
+  let out = t_desktop(wide(name), 0, 0, 0, 268435456, safety)
+  t_free(whole_in(place, 0))
+  return out
 
 # A program needs a little more to start, such as reading its libraries, so its thread gets a stronger token until `lock_page`.
 fn lend_start_token(thread: int) -> bool
@@ -141,6 +196,9 @@ fn lend_start_token(thread: int) -> bool
   works = t_copy(whole_in(made, 0), 983551, 0, 2, 2, copied)
   t_close(whole_in(made, 0))
   if works == 0
+    return false
+  if not set_trust(whole_in(copied, 0), low_trust)
+    t_close(whole_in(copied, 0))
     return false
   let which = bytes(8)
   put_whole(which, 0, thread)

@@ -203,6 +203,8 @@ fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
   for one in child.wants
     if may_in_frame(its, "allow-popups")
       push(page.wants, copy(one))
+      own.asked_from = copy(its.asked_from)
+      own.asked_public = its.asked_public
       own.news = true
   child.wants = []
   if its.menu

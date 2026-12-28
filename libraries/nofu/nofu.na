@@ -206,6 +206,20 @@ fn open_page(web: Web, address: text) -> Page
       make_view(web, page)
   return page
 
+# The same for an address in `page.wants`. The website there may know then who opened it, gets no cookies that are only for its own pages, and
+# gets no further into the network at home than the page that asked.
+fn open_wanted(web: Web, page: Page, address: text) -> Page
+  let from = ""
+  let public = true
+  if page.own
+    from = copy(page.own.asked_from)
+    public = page.own.asked_public
+  let out = open_page(web, address)
+  if out.own and from != ""
+    out.own.from = from
+    out.own.public = public
+  return out
+
 # The page with this number, or `none` once it is closed. A program with several pages keeps their numbers, because Noira doesn't let it
 # use a page of before after `close_page`.
 fn page_with(web: Web, number: int) -> Page?

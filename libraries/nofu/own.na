@@ -73,6 +73,11 @@ record Own
   seen=true
   # Since when nobody sees it, and the pictures that the window has let go of because of that.
   hidden_at=0
+  # When it was last looked at how much memory the process takes.
+  weighed_at=0
+  # The page that asked for what is in `Page.wants`, and whether it came from the internet.
+  asked_from=""
+  asked_public=true
   away:[int]
   focus=true
   # The icon that is on its way, and the address of the one that is there.
@@ -217,6 +222,12 @@ const most_faces = 5000
 # How long the window keeps the pictures of a page that nobody sees, in millionths of a second.
 const keeps_hidden = 30000000
 
+# How much memory the process of a page may take before it has to forget earlier pages, while somebody sees it and while nobody does. It is
+# looked at after this many millionths of a second, which is long enough for the process to give back what the last one took.
+const most_seen = 209715200
+const most_unseen = 83886080
+const weighs_after = 8000000
+
 # How long a page may think before the program says so, in millionths of a second.
 const most_thinking = 5000000
 
@@ -342,6 +353,9 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
       say_to(own, Ask.again, out)
   if not own.seen and length(own.pictures) > 0 and clock() - own.hidden_at > keeps_hidden
     let_pictures_go(own)
+  if own.link and clock() - own.weighed_at > weighs_after
+    own.weighed_at = clock()
+    lose_weight(own)
   page.placed = false
   exchange(web, window, page, own)
   if not hear_question(web, page, own)
@@ -537,7 +551,7 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   let address = nonion.resolve("about:blank", wanted)
   if address == ""
     address = wanted
-  if own.from != "" and not may_open(own.from, address)
+  if own.from != "" and not may_lead(own.from, address)
     page.loading = false
     warn(own, "A website can't open this address.", -1.0, -1.0)
     return
@@ -572,9 +586,10 @@ fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
     if own.link
       page.process = own.link.number
   if not own.link
-    if own.depth > 0 and web.apart
-      # A frame of another website never runs in the program itself.
-      page.problem = "There is no process for this part of the page."
+    if web.apart
+      # No page ever runs in the program itself then. It could do all that the person can.
+      page.problem = "This page can't open, because the system gives it no process of its own."
+      page.loading = false
       return
     own.inside = Inside()
   if own.depth > 0
@@ -592,6 +607,8 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     own.site = site
   end_parts(web, own, false)
   begin_side(web, window, page, own)
+  if web.apart and not own.link
+    return
   if own.width == 0.0
     # Scripts want to know how large the page is, also when nobody has seen it yet.
     if own.depth > 0
@@ -672,11 +689,33 @@ fn keep_few(own: Own)
     if length(seen) < most_kept
       push(seen, stop.number)
       continue
-    let gone = stop.number
-    say_to(own, Ask.drop, whole(gone))
-    for one in own.stops
-      if one.number == gone
-        one.number = 0
+    forget_stop(own, stop.number)
+
+# A heavy process forgets one of its earlier pages at a time, first the one that is the most steps away.
+fn lose_weight(own: Own)
+  let link = own.link
+  if not link or own.at < 0 or own.at >= length(own.stops)
+    return
+  let now = own.stops[own.at].number
+  let gone = 0
+  let far = 0
+  for k, stop in own.stops
+    if stop.number != 0 and stop.number != now and abs(k - own.at) > far
+      far = abs(k - own.at)
+      gone = stop.number
+  if gone == 0
+    return
+  let most = most_unseen
+  if own.seen or clock() - own.hidden_at < keeps_hidden
+    most = most_seen
+  if memory_of(link) > most
+    forget_stop(own, gone)
+
+fn forget_stop(own: Own, gone: int)
+  say_to(own, Ask.drop, whole(gone))
+  for one in own.stops
+    if one.number == gone
+      one.number = 0
 
 # `near` says that it came from the network at home.
 record Answer source="" problem="" near=false
@@ -864,7 +903,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       return false
     if own.asks_menu
       own.asks_menu = false
-      if menu.link == "about:blank" or not may_open(stop.address, menu.link)
+      if menu.link == "about:blank" or not may_lead(stop.address, menu.link)
         menu.link = ""
       if not is_web(menu.picture)
         menu.picture = ""
@@ -882,7 +921,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     let address = real_address(next_letters(t))
     let type = next_letters(t)
     let body = next_words(t)
-    if t.bad
+    if t.bad or not is_form_type(type)
       return false
     if is_web(address)
       page.wanted = address
@@ -1044,9 +1083,9 @@ fn wants(page: Page, own: Own, stop: Stop, said: text, name: text)
   if starts_with(lower(address), "mailto:")
     if takes_wish(own)
       noice.open_link(address)
-  else if not may_open(stop.address, address)
+  else if not may_lead(stop.address, address)
     if is_file_address(address)
-      warn(own, "A website can't open files of this computer.", -1.0, -1.0)
+      warn(own, "A page can't open this file of the computer.", -1.0, -1.0)
     else
       warn(own, "Nofu can't open this kind of address.", -1.0, -1.0)
   else if contains(["", "_self", "_top", "_parent"], lower(name))
@@ -1061,6 +1100,8 @@ fn wants(page: Page, own: Own, stop: Stop, said: text, name: text)
     own.body = ""
   else if takes_wish(own)
     push(page.wants, copy(address))
+    own.asked_from = copy(stop.address)
+    own.asked_public = not stop.near
   else
     warn(own, "The website tried to open a new page by itself.", -1.0, -1.0)
 

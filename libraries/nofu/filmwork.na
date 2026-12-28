@@ -85,7 +85,8 @@ fn live_film(words_of: [text])
   for way in work.ways
     warm_up(functions, way) else problem
       why = problem.message
-  lock_page()
+  if not lock_page()
+    return
   if why != ""
     send_to(link, whole(int(FilmTell.failed)) + words(why))
     push_out(link)

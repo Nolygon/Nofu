@@ -713,3 +713,52 @@ fn test_motion_of_sheets()
   open_page(web, folder + "moves.html")
   pictures_within(web, window, web.pages[0], true, -1)
   expect(web.pages[0].title == "there")
+
+fn test_numbers_that_end_nothing()
+  # Too many digits before a message, with and without something behind them.
+  for said in ["1234567890", "12345678901", "1234567890 a", "x", "-1 "]
+    let link = Link(room=bytes(16))
+    expect(cut_messages(link, said, []) == false and link.broken)
+  let link = Link(room=bytes(16))
+  let out: [text] = []
+  expect(cut_messages(link, "3 abc2 d", out) and cut_messages(link, "e999", out) and not link.broken)
+  expect(out == ["abc", "de"] and link.got == "999")
+
+fn test_where_pages_may_lead()
+  let here = "file:///home/a/one.html"
+  expect(may_lead(here, "file:///home/a/two.htm") and may_lead(here, "file:///b/PAGE.HTML?x#y") and may_lead(here, "https://one.example/"))
+  for one in ["file:///home/a/cookies.txt", "file:///etc/passwd", "file:///a/b.html/c", "file:///a/b.txt?c.html", "file:///a/b.txt#.html", "file:///a/"]
+    expect(not may_lead(here, one))
+  expect(not may_lead("https://one.example/", "file:///home/a/two.html"))
+
+fn test_kinds_of_forms()
+  for one in ["", "text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=----a1B"]
+    expect(is_form_type(one))
+  for one in ["application/json", "text/xml", "multipart/form-data", "multipart/form-data; boundary=", "multipart/form-data; boundary=a\r\nx: y", "text/plain; charset=utf-8, application/json"]
+    expect(not is_form_type(one))
+
+fn test_pages_that_open_others()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/a")
+  let page = web.pages[0]
+  if page.own
+    page.own.asked_from = "https://one.example/a"
+  let next = open_wanted(web, page, "https://two.example/")
+  let own = next.own
+  expect(own)
+  if own
+    expect(own.from == "https://one.example/a" and own.public)
+
+# Nothing may run in the program itself once pages have processes of their own.
+fn test_no_process_no_page()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/a")
+  web.apart = true
+  let page = web.pages[0]
+  let own = Own(site="x", link=none)
+  begin_side(web, window, page, own)
+  expect(not own.inside)
+  if own.link
+    end_link(own.link)
+  else
+    expect(page.problem != "")

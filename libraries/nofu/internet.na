@@ -246,7 +246,7 @@ fn are_there(web: Web, sheets: Sheets, from: text) -> bool
         continue
       let load = fetch.look(net, id)
       if load
-        if load.problem == "" and load.status < 400 and is_sheet(load, from)
+        if load.problem == "" and not load.cut and load.status < 400 and is_sheet(load, from)
           sheets.texts[i] = fetch.page_text(load)
           sheets.good[i] = true
           sheets.places[i] = copy(load.address)

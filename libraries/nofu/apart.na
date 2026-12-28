@@ -60,6 +60,7 @@ library "kernel32.dll"
   fn w_read(pipe: int, to: bytes, size: int32, got: bytes, later: int) -> int32 = "ReadFile"
   fn w_own_number() -> int32 = "GetCurrentProcessId"
   fn w_code(process: int, code: bytes) -> int32 = "GetExitCodeProcess"
+  fn w_memory(process: int, out: bytes, size: int32) -> int32 = "K32GetProcessMemoryInfo"
   fn w_variable(name: bytes, value: bytes) -> int32 = "SetEnvironmentVariableW"
 
 library "advapi32.dll"
@@ -97,6 +98,8 @@ record Link
   number=0
   process=0
   job=0
+  # Windows: where its windows would be, if it had any.
+  desktop=0
   # Linux: the socket, and what the window waits for, which has the sockets of all pages in it.
   socket=-1
   many=-1
@@ -261,8 +264,9 @@ fn write_some(link: Link, what: text) -> int
       from = to_wrote
       theirs = to_read
       place = to_bytes
-    let waits = link.wrote - counter(link, theirs)
-    if waits < 0 or waits > way_size
+    let seen = counter(link, theirs)
+    let waits = link.wrote - max(seen, 0)
+    if seen < 0 or waits < 0 or waits > way_size
       link.broken = true
       return 0
     let at = link.wrote % way_size
@@ -301,8 +305,10 @@ fn read_some(link: Link, waits: bool) -> int
       mine = from_read
       place = from_bytes_at
     while true
-      let there = counter(link, theirs) - link.read
-      if there < 0 or there > way_size
+      # The other side can write anything there, also a number that is too small to take something from it.
+      let all = max(counter(link, theirs), -1)
+      let there = all - link.read
+      if all < 0 or there < 0 or there > way_size
         link.broken = true
         return 0
       if there > 0
@@ -354,33 +360,42 @@ fn messages_of(link: Link, waits: bool) -> [text]
       # A zero doesn't belong there.
       link.broken = true
       break
-    link.got += part
     all += count
-    let at = 0
-    while true
-      let end = at
-      while end < length(link.got) and link.got[end] >= 48 and link.got[end] <= 57 and end - at < 10
-        end += 1
-      if end == length(link.got) and end - at < 10
-        break
-      if end == at or link.got[end] != 32
-        link.broken = true
-        break
-      let size = int(slice(link.got, at, end)) else longest + 1
-      if size > longest and not link.page
-        link.broken = true
-        break
-      if end + 1 + size > length(link.got)
-        break
-      push(out, slice(link.got, end + 1, end + 1 + size))
-      at = end + 1 + size
-    if at > 0
-      let rest = slice(link.got, at, length(link.got))
-      link.got = rest
+    cut_messages(link, part, out)
     if all > longest and length(out) > 0
       # A page that never stops talking doesn't keep the window from drawing.
       break
   return out
+
+# Adds what came to what was there, and takes out the messages that are whole. False when it makes no sense.
+fn cut_messages(link: Link, part: text, out: [text]) -> bool
+  link.got += part
+  let at = 0
+  while true
+    let end = at
+    while end < length(link.got) and link.got[end] >= 48 and link.got[end] <= 57 and end - at < 10
+      end += 1
+    if end - at >= 10
+      # Nothing is this long.
+      link.broken = true
+      break
+    if end == length(link.got)
+      break
+    if end == at or link.got[end] != 32
+      link.broken = true
+      break
+    let size = int(slice(link.got, at, end)) else longest + 1
+    if size > longest and not link.page
+      link.broken = true
+      break
+    if end + 1 + size > length(link.got)
+      break
+    push(out, slice(link.got, end + 1, end + 1 + size))
+    at = end + 1 + size
+  if at > 0
+    let rest = slice(link.got, at, length(link.got))
+    link.got = rest
+  return not link.broken
 
 # What is in a block up to the first zero.
 fn text_in(block: bytes) -> text
@@ -442,6 +457,7 @@ fn end_link(link: Link)
       return
     # It ends the process, too.
     w_close(link.job)
+    t_close_desktop(link.desktop)
     w_end(link.process, 1)
     w_close(link.process)
     w_end_view(link.view)
@@ -499,6 +515,8 @@ fn new_windows_link(signal: int, word: text, size: int, most: int) -> Link?
       w_close(link.process)
     if link.job != 0
       w_close(link.job)
+    if link.desktop != 0
+      t_close_desktop(link.desktop)
     if view != 0
       w_end_view(view)
     w_close(map)
@@ -535,6 +553,24 @@ fn end_code(link: Link) -> text
     return "?"
   return code_of(int(get_int32(code, 0)))
 
+# How many bytes of memory belong to the process of a page alone, or 0 when nobody knows. On Linux it's what lies in memory now, with what
+# it shares with others.
+fn memory_of(link: Link) -> int
+  if platform() == "windows"
+    let out = bytes(72)
+    put_int32(out, 0, 72)
+    if link.process == 0 or w_memory(link.process, out, 72) == 0
+      return 0
+    return whole_in(out, 56)
+  if link.number == 0
+    return 0
+  let about = read_file(f"/proc/{link.number}/status") else ""
+  for line in lines(about)
+    if starts_with(line, "VmRSS:")
+      let count = int(trim(replace(slice(line, 6, length(line)), "kB", ""))) else 0
+      return count * 1024
+  return 0
+
 fn start_windows_page(link: Link) -> bool
   # Everything in this job ends with the program, nothing in it can start another program, and it gets only so much memory.
   link.job = w_job(0, 0)
@@ -542,8 +578,16 @@ fn start_windows_page(link: Link) -> bool
   put_int32(limits, 16, 9480)
   put_int32(limits, 40, 1)
   put_whole(limits, 112, link.most)
-  if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0
+  # Nothing in it gets at the clipboard, at windows of other programs or at the settings of the system.
+  let screen = bytes(4)
+  put_int32(screen, 0, 255)
+  if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0 or w_set_job(link.job, 4, screen, 4) == 0
     return false
+  let desk = f"nofu-{w_own_number()}"
+  link.desktop = hidden_desktop(desk)
+  if link.desktop == 0
+    return false
+  let desk_name = wide(desk)
   # It only gets these handles, and none of the others that the app has.
   let handles = bytes(40)
   put_whole(handles, 0, link.map)
@@ -569,6 +613,7 @@ fn start_windows_page(link: Link) -> bool
   let start = bytes(112)
   put_int32(start, 0, 112)
   put_whole(start, 104, place_of(list, list, 0))
+  put_whole(start, 16, place_of(desk_name, desk_name, 0))
   # 256 says that the three places for reading and printing count.
   put_int32(start, 60, 256)
   put_whole(start, 96, prints)
@@ -576,14 +621,12 @@ fn start_windows_page(link: Link) -> bool
   let path = own_path()
   let line = f"\"{path}\" {link.word} {link.map} {link.calls} {link.wakes}"
   # 4 lets it wait, 524288 says that the list is there, and 8 that it gets no console, which it would not be allowed to use.
+  # Without a weak token there is no page, because its process could do all that the person can.
   let weak = weak_token()
   let works = false
   if weak != 0
     works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
     w_close(weak)
-  if not works
-    works = w_start(wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
-    weak = 0
   w_end_list(list)
   w_close(prints)
   if not works
@@ -592,7 +635,7 @@ fn start_windows_page(link: Link) -> bool
   link.number = int(get_int32(out, 16))
   let thread = whole_in(out, 8)
   # Until `lock_page`, it may read the libraries that it needs.
-  works = w_into_job(link.job, link.process) != 0 and (weak == 0 or lend_start_token(thread)) and w_go_on(thread) >= 0
+  works = w_into_job(link.job, link.process) != 0 and lend_start_token(thread) and w_go_on(thread) >= 0
   w_close(thread)
   return works
 
@@ -642,7 +685,9 @@ fn live(words_of: [text])
       return
   else if platform() == "linux" or platform() == "linux-arm"
     link.socket = 3
-  lock_page()
+  if not lock_page()
+    print("The process of the page couldn't be locked in.")
+    return
   let inside = Inside(can_wait=true, waits_at=link.view)
   # Since when it has given no memory back, and whether it did anything after that.
   let tidied = clock()
