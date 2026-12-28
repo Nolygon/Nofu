@@ -164,7 +164,7 @@ fn draw_far(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, one: non
       continue
     let shown = its.shown
     its.fades = own.fades * number(one.color // 16777216) / 255.0
-    let offset = round(clamp(its.stops[its.at].offset, 0.0, max(shown.height - one.h, 0.0)))
+    let offset = on_dots(its, clamp(its.stops[its.at].offset, 0.0, max(shown.height - one.h, 0.0)))
     noice.start_clip(ui, left, top, one.w, one.h)
     draw_shown(window, ui, fonts, its, shown, left, top - offset + shown.from, top, max(up, top), min(low, top + one.h))
     if shown.height > one.h and shown.width < one.w

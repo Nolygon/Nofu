@@ -22,7 +22,7 @@ use apart
 #   left      the mouse isn't on it any more
 #   pressed   where, which click in a row, and whether Shift and Ctrl are held
 #   released  where, and whether Ctrl is held
-#   turned    the wheel: where, and how far across and down
+#   turned    the wheel: where, how far across and down, and whether Ctrl is down, which zooms
 #   typed     letters without a key, and whether they were pasted
 #   key       its name, whether Ctrl, Shift and Alt are held, and the letters that it writes
 #   scrolled  how far down the page is

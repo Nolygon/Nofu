@@ -156,6 +156,12 @@ fn main()
       nofu.go_back(page)
     if nofu.shortcut(web, ui, "Alt+Right")
       nofu.go_forward(page)
+    if nofu.shortcut(web, ui, "Ctrl+=") or nofu.shortcut(web, ui, "Ctrl+Shift+=") or nofu.shortcut(web, ui, "Ctrl+Keypad +")
+      nofu.step_zoom(page, 1)
+    if nofu.shortcut(web, ui, "Ctrl+-") or nofu.shortcut(web, ui, "Ctrl+Keypad -")
+      nofu.step_zoom(page, -1)
+    if nofu.shortcut(web, ui, "Ctrl+0")
+      nofu.set_zoom(page, 1.0)
     rows = [-1.0, 0.0, -1.0]
     if seeks
       rows = [-1.0, -1.0, 0.0, -1.0]

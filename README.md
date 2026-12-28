@@ -75,6 +75,8 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 
 `find_in(page, "words")` marks all places with these words, without a difference between large and small letters or those with accents, and scrolls to the first one. `page.hits` says how many there are and `page.hit` which one is the current one. `find_next(page, 1)` goes on to the next, and `-1` back. It doesn't look into frames yet.
 
+`set_zoom(page, 1.25)` shows a page larger or smaller, from 0.25 to 5, and `step_zoom(page, 1)` or `-1` goes to the next step. The page is laid out again, as in other browsers, and the words at the top of the window stay there. Ctrl with the wheel does the same without the program, unless the website wants the wheel for itself. `page.zoom` always says how large the page is.
+
 People can mark words on a page with the mouse, with two clicks for a word and three for a paragraph, and with Ctrl+A. Ctrl+C copies them.
 
 `freeze_page(page)` puts the page as one HTML file into `page.frozen` a little later: as scripts have made it by then, with its style sheets and without its scripts. Such a file opens in any browser, so it helps to find out what is drawn wrong. The example writes one with `--freeze page.html address`.

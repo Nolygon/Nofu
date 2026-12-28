@@ -74,6 +74,8 @@ record Web
 #   pictures         how often `picture` changed, so that a program knows when to load it again
 #   said             the newest lines that scripts wrote to the console, such as "error: ...". The program can empty it
 #   hits, hit        how often the words of `find_in` are on the page, and which of them is the current one, from 1 on
+#   zoom             how large the page is shown, from 0.25 to 5. See `set_zoom` and `step_zoom`. It stays
+#                    when the page goes to another address
 #   number           for `close_page` and `page_with`
 #   process          the number that the system gives the process of this page, or 0 while it has none of its own
 record Page
@@ -93,6 +95,7 @@ record Page
   said:[text]
   hits=0
   hit=0
+  zoom=1.0
   number=0
   process=0
   # The rest is for Nofu itself.
@@ -312,6 +315,15 @@ fn find_in(page: Page, what: text)
 fn find_next(page: Page, by: int)
   if page.own
     say_to(page.own, Ask.seek_next, whole(by))
+
+# Shows the page smaller or larger, from 0.25 to 5.0, and gives everything in it a new place. `page.zoom` says how large it is now, also after
+# the person turned the wheel with Ctrl. The words at the top stay there.
+fn set_zoom(page: Page, zoom: number)
+  page.zoom = clamp(zoom, least_zoom, most_zoom)
+
+# The next step up with 1 and down with -1, as in other browsers: 0.9, 1.0, 1.1, 1.25 and so on.
+fn step_zoom(page: Page, by: int)
+  page.zoom = zoom_after(page.zoom, by)
 
 fn stop(page: Page)
   if page.own

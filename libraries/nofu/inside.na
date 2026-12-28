@@ -87,6 +87,9 @@ record Pane
   bar=false
   # Whether a frame still has to go to what its address names.
   aims=false
+  # The node with the words that stay at the top of the window while everything gets a new place, or 0, and which part of it is there.
+  holds=0
+  holds_at=0.0
 
 # The style sheets of one question, and the pane that they are for.
 record AskedFiles pane=0 names:[text]
@@ -410,6 +413,8 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
     w = p.looks[0].width + p.bar
     h = p.looks[0].height
   if pane.width != w or pane.height != h or p.looks[0].dots != inside.scale
+    if pane.width != w and pane.page == 0 and pane.is_placed and pane.holds == 0 and document.top > 0.0 and length(p.plans) > 0
+      hold_place(pane, document, p.plans[0])
     pane.width = w
     pane.height = h
     pane.bar = false
@@ -481,10 +486,48 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
     document.stale = 0
     leaf.changed = true
     pane.looked = false
+  if pane.holds > 0
+    let words_at = heights_of(p.plans[0], pane.holds)
+    pane.holds = 0
+    if words_at[1] > words_at[0]
+      let top = clamp(words_at[0] + pane.holds_at * (words_at[1] - words_at[0]), 0.0, max(p.plans[0].height - h, 0.0))
+      if top != document.top
+        document.top = top
+        tell(inside, Tell.scroll, far(top))
   leaf.hurries = false
   pane.is_placed = true
   pane.settled = clock()
   pane.cost = pane.settled - begun
+
+# Everything gets another place in a window of another width or zoom. The words at the top of the window should still be there afterwards.
+fn hold_place(pane: Pane, document: nonion.Document, plan: nonion.Plan)
+  let best = 0
+  let top = 0.0
+  for one in plan.targets
+    # What stays in sight says nothing about how far the page is scrolled.
+    if one.words and one.pin == 0 and one.bottom > document.top and (best == 0 or one.top < top)
+      best = one.node
+      top = one.top
+  if best == 0
+    return
+  let at = heights_of(plan, best)
+  if at[1] > at[0]
+    pane.holds = best
+    pane.holds_at = (document.top - at[0]) / (at[1] - at[0])
+
+# Where the words of a node begin and end from top to bottom.
+fn heights_of(plan: nonion.Plan, node: int) -> [number]
+  let top = 0.0
+  let bottom = 0.0
+  for one in plan.targets
+    if one.words and one.node == node
+      if bottom <= top
+        top = one.top
+        bottom = one.bottom
+      else
+        top = min(top, one.top)
+        bottom = max(bottom, one.bottom)
+  return [top, bottom]
 
 fn room_of(pane: Pane) -> number
   if pane.bar
@@ -696,6 +739,7 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     let y = next_far(t) - offset
     let across = next_far(t)
     let down = next_far(t)
+    let keys = script.Keys(ctrl=next_yes(t))
     # A frame that is at its end leaves the rest to the page around it.
     let page = page_at(leaf, e, x, y)
     if leaf.hit > 0
@@ -704,12 +748,12 @@ fn use_input(inside: Inside, leaf: Leaf, e: script.Engine, kind: int, t: Talk)
     while true
       let corner = corner_of(e, page)
       script.enter_page(e, page)
-      if script.turn_wheel(e, x - corner[0], y - corner[1], across, down, script.Keys())
+      if script.turn_wheel(e, x - corner[0], y - corner[1], across, down, keys)
         break
       if page == 0
         tell(inside, Tell.back, far(down))
         break
-      if scroll_frame(leaf, e, page, down)
+      if not keys.ctrl and scroll_frame(leaf, e, page, down)
         break
       page = e.pages[page].parent
   else if kind == int(Ask.typed)

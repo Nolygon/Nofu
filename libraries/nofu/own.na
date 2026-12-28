@@ -137,6 +137,10 @@ record Own
   # What is left for the next frame: the way for the Tab key, and how far to scroll.
   tab=0
   turned=0.0
+  # Whether that was with Ctrl and zooms, what is left of it from the last step, and the zoom of the page as it is now.
+  zooms=false
+  zoom_turned=0.0
+  zoom=1.0
   # Whether the person copies, so that the page may put something on the clipboard.
   copies=false
   # When the person clicked or typed on the page, and how many files it saved since then.
@@ -1185,8 +1189,47 @@ fn kind_of(kind: int) -> nonion.Draw
 # Shows the page at a left, top, width and height, with a bar at the right when it is higher than that.
 fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [number])
   let own = page.own
+  if not own or not web.fonts or place[2] < 20.0 or place[3] < 1.0
+    return
+  let zoom = clamp(page.zoom, least_zoom, most_zoom)
+  own.zoom = zoom
+  # The page only knows a smaller or larger window, and the board of Noice does the rest. It is there at 1.0 too, because it counts
+  # as a widget, and the focus would jump to a neighbor when the zoom changes.
+  let board = noice.Board(zoom=zoom, least=zoom, most=zoom, moves=false)
+  noice.start_board(ui, board, place[0], place[1], place[2], place[3])
+  if ui.focus == board.me
+    # The board is no stop of its own for Tab, on the way there or back.
+    if own.focus
+      ui.next = -1
+    else
+      noice.focus_next(ui)
+  show_flat(web, window, ui, page, [0.0, 0.0, place[2] / zoom, place[3] / zoom])
+  noice.end_board(ui, board)
+  let asked = own.asked
+  if asked and own.at >= 0
+    let said = show_question(ui, own, asked, place)
+    if said > 0
+      let value = asked.value
+      own.asked = none
+      answer_person(own, said == 1, value)
+
+const least_zoom = 0.25
+const most_zoom = 5.0
+
+fn zoom_after(zoom: number, by: int) -> number
+  let steps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0]
+  let out = zoom
+  for one in steps
+    if by > 0 and one > zoom + 0.001
+      return one
+    if by < 0 and one < zoom - 0.001
+      out = one
+  return out
+
+fn show_flat(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [number])
+  let own = page.own
   let fonts = web.fonts
-  if not own or not fonts or place[2] < 20.0 or place[3] < 1.0
+  if not own or not fonts
     return
   page.placed = true
   page.shown = true
@@ -1232,6 +1275,18 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
   if own.tab != 0
     ui.next = own.tab
     own.tab = 0
+  if own.zooms and own.turned != 0.0
+    own.zoom_turned += own.turned
+    own.turned = 0.0
+    # One notch of a mouse is one step, and a touchpad sends many small ones.
+    if abs(own.zoom_turned) >= 40.0
+      let by = 1
+      if own.zoom_turned > 0.0
+        by = -1
+      page.zoom = zoom_after(page.zoom, by)
+      own.zoom_turned = 0.0
+      ui.soon = 1
+      own.news = true
   if own.turned != 0.0
     stop.back = 0.0
     stop.offset = max(stop.offset, 0.0) + own.turned
@@ -1240,13 +1295,6 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     draw_page(window, ui, fonts, own, own.shown, stop, place)
   else
     noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
-  let asked = own.asked
-  if asked
-    let said = show_question(ui, own, asked, place)
-    if said > 0
-      let value = asked.value
-      own.asked = none
-      answer_person(own, said == 1, value)
   if own.news
     # The program reads what is new in the next frame.
     ui.soon = 1
@@ -1280,6 +1328,10 @@ fn wait_a_little(web: Web, window: noice.Window, page: Page, own: Own)
       if wake_others(other.own)
         return
 
+# A page only moves by whole dots of the screen, or its thin lines would get lost between them.
+fn on_dots(own: Own, offset: number) -> number
+  return round(offset * own.scale) / own.scale
+
 fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, place: [number])
   let w = min(shown.width, place[2])
   if shown.number == stop.number
@@ -1304,7 +1356,7 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
       stop.offset = offset
   noice.start_clip(ui, place[0], place[1], w, place[3])
   noice.box(ui, place[0], place[1], w, place[3], noice.rgb(255, 255, 255))
-  draw_shown(window, ui, fonts, own, shown, place[0], place[1] - round(offset) + shown.from, place[1], place[1], place[1] + place[3])
+  draw_shown(window, ui, fonts, own, shown, place[0], place[1] - on_dots(own, offset) + shown.from, place[1], place[1], place[1] + place[3])
   if own.said != ""
     say(ui, own, place, w, offset)
   noice.end_clip(ui)
@@ -1317,7 +1369,7 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
   if own.down != offset
     say_to(own, Ask.scrolled, far(offset))
   let x = ui.mouse_x - place[0]
-  let y = ui.mouse_y - place[1] + round(offset)
+  let y = ui.mouse_y - place[1] + on_dots(own, offset)
   # The bar at the right scrolls the page and isn't a part of it.
   let on_page = over and x < shown.width
   if ui.click or has_keys and (ui.typed != "" or ui.key != "")
@@ -1344,8 +1396,11 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
       ui.soon = 1
   if on_page
     if ui.wheel != 0.0 or ui.wheel_x != 0.0
-      # The page says so when it has no use for it.
-      say_event(own, int(Ask.turned), x, y - offset, offset, far(ui.wheel_x * 48.0) + far(-ui.wheel * 48.0))
+      # The page says so when it has no use for it. On the screen it is as far at any zoom.
+      let step = 48.0
+      if not ui.ctrl
+        step = step / own.zoom
+      say_event(own, int(Ask.turned), x, y - offset, offset, far(ui.wheel_x * step) + far(-ui.wheel * step) + whole(yes(ui.ctrl)))
       ui.wheel = 0.0
   set_focus(own, has_keys)
   if has_keys
