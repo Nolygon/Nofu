@@ -53,6 +53,10 @@ record Work
   taken:[bool]
   dots:bytes
   failed=false
+  # Whether nobody sees the film, where it is then, and how far its pictures are unpacked.
+  unseen=false
+  now=0
+  made_to=0
 
 fn say_window(work: Work, kind: FilmTell, what: text)
   push(work.says, whole(int(kind)) + what)
@@ -139,6 +143,12 @@ fn hear_window(work: Work, message: text)
     if slot >= 0 and slot < slots
       work.taken[slot] = false
     return
+  if kind == -2
+    work.unseen = next_yes(t)
+    work.now = next_whole(t)
+    if t.bad
+      fail_work(work, "a message makes no sense")
+    return
   # The number of the page.
   next_whole(t)
   let one = next_order(t)
@@ -151,6 +161,7 @@ fn hear_window(work: Work, message: text)
   if one.what == film_jump
     work.turn = one.turn
     work.from = one.at
+    work.made_to = one.at
     for way in work.ways
       clear(way.jobs)
       way.drains = false
@@ -175,8 +186,11 @@ fn step_work(work: Work) -> bool
     return false
   if step_way(work, work.ways[1])
     return true
-  let free = find(work.taken, false)
-  if free < 0
+  if work.unseen
+    # Pictures are unpacked because the next ones need them, but no faster than the film goes on.
+    if work.made_to > work.now + 2000000
+      return false
+  else if find(work.taken, false) < 0
     return false
   return step_way(work, work.ways[0])
 
@@ -275,7 +289,8 @@ fn give_sound(work: Work, hertz: int, channels: int, at: int, data: bytes)
   say_window(work, FilmTell.sound, whole(work.turn) + whole(at) + whole(hertz) + whole(channels) + whole(count) + words(packed(data, count * each)))
 
 fn give_picture(work: Work, d: Decoder, out: Unpacked)
-  if out.at + max(out.long, 1) <= work.from
+  work.made_to = out.at
+  if work.unseen or out.at + max(out.long, 1) <= work.from
     return
   let w = d.w - d.w % 2
   let h = d.h - d.h % 2

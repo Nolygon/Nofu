@@ -120,7 +120,7 @@ fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
     if not script.has_page(e, i)
       continue
     let p = e.pages[i]
-    if length(p.frames) > 0 or length(p.scrolled) > 0 or length(p.watching) > 0 and not pane.looked
+    if length(p.frames) > 0 or length(p.scrolled) > 0 or p.documents[0].top != p.last_top or length(p.watching) > 0 and not pane.looked
       return true
   return false
 

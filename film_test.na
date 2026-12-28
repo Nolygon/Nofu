@@ -51,6 +51,15 @@ fn main()
   copy_page("named.html")
   nofu.go(web.pages[0], at("named.html"))
   until_title(window, ui, web, "Named")
+  copy_page("hidden.html")
+  nofu.go(web.pages[0], at("hidden.html"))
+  until_title(window, ui, web, "Hide")
+  # Another page is in front for two seconds.
+  let begun = clock()
+  while clock() - begun < 2000000
+    nofu.hear(web, window)
+    sleep(1000)
+  until_title(window, ui, web, "Went on")
   nofu.close_web(web)
   print("all of it works")
 

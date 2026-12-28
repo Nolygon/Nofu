@@ -66,6 +66,8 @@ record Show
   heard_to=0
   seen_to=0
   has_shown=false
+  # Whether the film process knows that nobody sees the page.
+  unseen=false
   shown_in=-1
   # How many frames the speaker had played when the film went on, or -1 once it plays more. It takes a moment to start.
   before=-1
@@ -236,6 +238,10 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
     fail_show(web, own, show)
     return
   note_time(show)
+  if show.unseen or not own.seen
+    # Its pictures aren't made then, and the process has to know where the film is to go on from there.
+    show.unseen = not own.seen
+    send_to(link, whole(-2) + whole(yes(show.unseen)) + whole(show.at))
   let state = -1
   let starts = false
   if show.goes
@@ -285,14 +291,14 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
 fn is_starved(show: Show) -> bool
   if show.has[1] and not show.over[1] and show.heard_to <= show.at + 100000
     return true
-  return show.has[0] and not show.over[0] and length(show.ready) == 0 and show.seen_to + most_still < show.at
+  return show.has[0] and not show.unseen and not show.over[0] and length(show.ready) == 0 and show.seen_to + most_still < show.at
 
 fn has_enough(show: Show) -> bool
   if not show.has[0] and not show.has[1]
     return false
   if show.has[1] and not show.over[1] and show.heard_to < show.at + sound_enough
     return false
-  return not show.has[0] or show.over[0] or show.has_shown or length(show.ready) > 0
+  return not show.has[0] or show.unseen or show.over[0] or show.has_shown or length(show.ready) > 0
 
 fn is_at_end(show: Show) -> bool
   for k in 0..2

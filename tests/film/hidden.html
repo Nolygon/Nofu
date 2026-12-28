@@ -1,0 +1,16 @@
+<!DOCTYPE html><title>Starts</title><body style='margin:0'><video id=v muted src=front.mp4 style='display:block;width:320px;height:180px'></video>
+<script src="media.js"></script>
+<script src="common.js"></script>
+<script>
+(async () => {
+  await v.play();
+  await once(v, 'timeupdate'); await once(v, 'timeupdate');
+  const from = v.currentTime;
+  say('Hide');
+  await once(document, 'visibilitychange'); await once(document, 'visibilitychange');
+  const there = v.currentTime;
+  if (there < from + 1.5 || v.paused) throw 'it stood still behind another page: ' + from + ' ' + there;
+  await once(v, 'ended');
+  say('Went on');
+})().catch(e => say('wrong: ' + e));
+</script>

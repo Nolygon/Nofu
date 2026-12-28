@@ -43,6 +43,11 @@ fn lost(own: Own, page: int, number: int)
 fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
   let trip = Trip(page=stop.number, number=next_whole(t), since=clock())
   trip.kind = next_words(t)
+  if trip.kind == "imported"
+    # What a worker takes in with `importScripts`.
+    trip.kind = "script"
+  else if trip.kind == "worker"
+    trip.kind = "module"
   let method = next_words(t)
   let address = real_address(next_letters(t))
   let headers = next_list(t)

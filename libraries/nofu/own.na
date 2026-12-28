@@ -412,6 +412,7 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
         return
     for one in answers
       if not hear_page(web, window, fonts, page, own, one)
+        push(page.said, "error: Nofu ended the page's process, because a message from it makes no sense: " + message_name(one))
         lose(page, own, stopped_working)
         return
     if length(answers) == 0 and length(own.sends) == 0
@@ -732,6 +733,12 @@ fn plain_letters(what: text) -> text
     else
       out += "%" + part
   return out
+
+# What kind of message a page sent, and how long it is, for whoever looks for a mistake.
+fn message_name(message: text) -> text
+  let t = Talk(what=message)
+  let kind = next_whole(t)
+  return f"kind {kind} with {length(message)} bytes"
 
 # Does what the other side says. False when it makes no sense.
 fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own, message: text) -> bool
