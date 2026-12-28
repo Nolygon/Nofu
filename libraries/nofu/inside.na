@@ -230,6 +230,9 @@ fn hear_one(inside: Inside, message: text)
     take_picture(inside, which, data, next_yes(t))
   else if kind == int(Ask.icon)
     read_icon(inside, with_zeros(next_words(t)))
+  else if kind == int(Ask.picked) or kind == int(Ask.dropped) or kind == int(Ask.leave_full) or kind == int(Ask.frame_full)
+    # Nonion has no functions for these yet.
+    return
   else if kind == int(Ask.weigh)
     inside.weighs = true
   else if kind == int(Ask.freeze)
@@ -1141,7 +1144,11 @@ fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: She
   # In a frame, what stays in sight is moved here, because the window doesn't know how far frames are scrolled.
   let moves: [number] = []
   let rounded = not is_empty_box(sheet)
-  for one in plan.drawings
+  let clear = is_see_through(leaf, e, page)
+  for which_one, one in plan.drawings
+    if clear and which_one == 0
+      # The paper.
+      continue
     let kind = one.kind
     if kind == nonion.Draw.pin or kind == nonion.Draw.unpin
       if page > 0
@@ -1249,6 +1256,15 @@ fn draw_part(inside: Inside, leaf: Leaf, e: script.Engine, page: int, sheet: She
       parts += whole(int(one.which))
   sheet.parts = parts
   sheet.count += count
+
+# What is behind a frame shows through its page, unless one of the two is dark and the other isn't.
+fn is_see_through(leaf: Leaf, e: script.Engine, page: int) -> bool
+  let own = e.pages[page].plans[0]
+  if page == 0
+    # Which colors the page around has is only known in its own process, and most are light.
+    return leaf.is_framed and length(own.drawings) > 0 and own.drawings[0].color == 4294967295
+  let around = e.pages[e.pages[page].parent]
+  return length(own.drawings) > 0 and length(around.plans) > 0 and length(around.plans[0].drawings) > 0 and own.drawings[0].color == around.plans[0].drawings[0].color
 
 fn plain_part(kind: nonion.Draw, color: int, left: number, top: number, w: number, h: number, radius: number) -> text
   return whole(int(kind)) + whole(color) + far(left) + far(top) + far(w) + far(h) + far(radius) + far(0.0) + far(0.0) + fine(0.0) + fine(0.0)

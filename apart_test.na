@@ -145,6 +145,13 @@ fn main()
   until_title(window, ui, web, 0, "Refused 200")
   check(web.pages[0].problem == "", "a script waits for its answers")
 
+  # A sheet and words that nobody has measured yet, both asked for at once.
+  put(folder + "/late.css", "p { color: #123 }")
+  put(folder + "/late.html", "<title>Early</title><p>One</p><script>setTimeout(() => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; l.onload = () => setTimeout(() => { document.body.append('zwei'); setTimeout(() => { document.title = 'Late' }, 200) }, 100); document.head.append(l); const p = document.createElement('p'); p.textContent = 'Wörter, die neu sind'; document.body.append(p) }, 600)</script>")
+  nofu.go(web.pages[0], at("late.html"))
+  until_title(window, ui, web, 0, "Late")
+  check(web.pages[0].problem == "", "a sheet and new words can come at once")
+
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
   until_title(window, ui, web, 0, "Much")

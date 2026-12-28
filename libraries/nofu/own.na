@@ -3,6 +3,7 @@
 # time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
 # nothing that it says is trusted here.
 use blocks
+use choosing
 use bases
 use canvases
 use noice
@@ -194,6 +195,12 @@ record Own
   alone=false
   # Whose website the address bar has, whether the page around is without cookies already, and whether one around came over https.
   top_owner=""
+  # The number of the question for files that is open, or 0. Then whether something of the page has the whole screen, whether the page around
+  # has to hear of that, and when a frame in it was allowed to ask.
+  picks=0
+  full=false
+  full_news=false
+  lets_full=0
   # How often a list of `block` kept something from the page.
   refused=0
   around_bare=false
@@ -306,6 +313,8 @@ fn step_own(page: Page, by: int)
     page.wanted = copy(stop.address)
   else
     say_to(own, Ask.show, whole(stop.number) + words(stop.address) + whole(0) + whole(stop.step) + whole(0))
+  if stop.number != before
+    forget_full(page, own)
   arrive(page, own)
   page.loading = own.going
 
@@ -479,6 +488,9 @@ fn lose(page: Page, own: Own, why: text)
     show.which = -1
   page.busy = false
   page.process = 0
+  own.picks = 0
+  page.picks = none
+  forget_full(page, own)
   own.inside = none
   own.letters_sent = 0
   own.sends = []
@@ -660,6 +672,9 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
     else
       say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
   own.last += 1
+  own.picks = 0
+  page.picks = none
+  forget_full(page, own)
   own.refused = 0
   own.questions = 0
   page.menu = none
@@ -985,7 +1000,10 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     let body = next_words(t)
     if t.bad or not is_form_type(type)
       return false
-    if is_web(address)
+    if (own.secure or starts_with(lower(stop.address), "https:")) and starts_with(lower(address), "http:")
+      # Who fills in a form on a safe page counts on nobody else reading it.
+      warn(own, "This form would go out without encryption, so it wasn't sent.", -1.0, -1.0)
+    else if is_web(address)
       page.wanted = address
       page.problem = ""
       page.loading = true
@@ -1042,6 +1060,15 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     if contains(own.frames, key)
       own.frames[key].w = w
       own.frames[key].h = h
+  else if kind == int(Tell.picks)
+    let number = next_whole(t)
+    let accepts = next_letters(t)
+    let several = next_yes(t)
+    if t.bad or number < 1 or length(accepts) > 10000
+      return false
+    ask_for_files(page, own, number, accepts, several)
+  else if kind == int(Tell.full)
+    hear_full(page, own, next_yes(t))
   else if kind == int(Tell.unframed)
     let key = next_whole(t)
     if contains(own.frames, key)
@@ -1380,6 +1407,10 @@ fn show_flat(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [n
   let fonts = web.fonts
   if not own or not fonts
     return
+  if page.full and ui.key == "Escape"
+    # Nothing on the page can keep the person from leaving.
+    end_full(page, own)
+    ui.key = ""
   page.placed = true
   page.shown = true
   if own.asks_keys
@@ -1540,6 +1571,10 @@ fn take_input(window: noice.Window, ui: noice.Ui, own: Own, shown: Shown, place:
       say_to(own, Ask.left, "")
     own.over = on_page or own.held
   own.down = offset
+  if on_page and window.dropped != ""
+    let file = window.dropped
+    window.dropped = ""
+    drop_on(own, x, y - on_dots(own, offset), file)
   let down = ui.down
   if own.button == 1
     down = ui.middle_down

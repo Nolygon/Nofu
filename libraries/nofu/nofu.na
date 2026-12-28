@@ -9,6 +9,7 @@ use noice
 use nonion
 use apart
 use blocks
+use choosing
 use filmwork
 use films
 use internet
@@ -83,6 +84,7 @@ record Web
 #   hits, hit        how often the words of `find_in` are on the page, and which of them is the current one, from 1 on
 #   zoom             how large the page is shown, from 0.25 to 5. See `set_zoom` and `step_zoom`. It stays
 #                    when the page goes to another address
+#   picks            set when the page asks for files. Let the person choose some and call `give_files`, also when nothing was chosen
 #   number           for `close_page` and `page_with`
 #   process          the number that the system gives the process of this page, or 0 while it has none of its own
 #   menu             what was under the right mouse button, when the website has no menu of its own for it. Show one at `x` and `y`
@@ -107,6 +109,7 @@ record Page
   hit=0
   zoom=1.0
   menu:Menu
+  picks:Picks
   number=0
   process=0
   # The rest is for Nofu itself.
@@ -130,6 +133,10 @@ enum Safety unknown encrypted open distrusted
 # What was under the right mouse button: the address of a link and of a picture, or "", the text that is marked, and whether it's a field
 # that somebody can type in. `copy_marked`, `cut_marked`, `paste`, `mark_all` and `save_file` do the rest.
 record Menu link="" picture="" marked="" types=false x=0.0 y=0.0
+
+# What a page takes when it asks for files: `accepts` as websites write it, such as "image/*,.pdf" or "" for all, see `accepts`. With
+# `several`, it can be more than one.
+record Picks accepts="" several=false
 
 # Every font file of the system, by its name without the ending, in small letters and without signs, and those that are open.
 record Fonts
@@ -451,6 +458,27 @@ fn close_page(web: Web, number: int)
       close_own(web, page)
       remove(web.pages, i)
       return
+
+# Gives the page the files that the person chose after `page.picks`, or none.
+fn give_files(page: Page, files: [text])
+  page.picks = none
+  let own = page.own
+  if own
+    answer_files(own, files)
+
+# Whether a file fits what the page asked for, by its name. Pages take others too, if the person insists.
+fn takes_file(picks: Picks, file: text) -> bool
+  return is_accepted(picks.accepts, file)
+
+# The ends of names for a dialog such as `noice.ask_open`, like [".png", ".jpg"], or [] when all files fit.
+fn ends_of(picks: Picks) -> [text]
+  return ends_for(picks.accepts)
+
+# Takes the whole screen back from the page. Esc does the same while the page has the keys.
+fn leave_full(page: Page)
+  let own = page.own
+  if own
+    end_full(page, own)
 
 # Forgets all cookies and what else websites keep, and with them the sign-ins. With WebView2 it does nothing.
 fn clear_cookies(web: Web)

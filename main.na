@@ -61,8 +61,13 @@ fn main()
   let seeks = false
   let seek_now = false
   let rows = [-1.0, 0.0, -1.0]
+  let files = noice.Files()
+  let full = false
   while noice.next_frame(window, ui, rows)
     nofu.hear(web, window)
+    if page.full != full
+      full = page.full
+      noice.set_full(window, full)
     if prints
       for line in page.said
         print(line)
@@ -89,6 +94,11 @@ fn main()
     if length(page.wants) > 0
       nofu.go_wanted(page, page.wants[0])
       page.wants = []
+
+    if full
+      # A film or a game has the whole screen, until Esc.
+      nofu.show_page_at(web, window, ui, page, [0.0, 0.0, number(window.w), number(window.h)])
+      continue
 
     if seeks
       noice.start_row(ui, [0.0, 90.0, 80.0, 80.0, 80.0])
@@ -157,6 +167,15 @@ fn main()
     # A dialog is drawn where it comes, so it comes after the page.
     if about and noice.ask(ui, "Nofu", "A small browser made with Noice.", ["Close"]) == 0
       about = false
+
+    let picks = page.picks
+    if picks
+      files.several = picks.several
+      let which = noice.ask_open(ui, files, "Files for this page", nofu.ends_of(picks))
+      if which == 0
+        nofu.give_files(page, copy(files.files))
+      else if which == 1
+        nofu.give_files(page, [])
 
     if page.menu
       let menu = page.menu

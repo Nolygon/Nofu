@@ -1,0 +1,149 @@
+# Files that the person chooses for a page, or drags into it, and the whole screen for a part of a page. The page's process never reads a
+# file: the window does, and only those that the person has chosen.
+use apart
+use far
+use fetch
+use nofu
+use noice
+use own
+use safe
+use talk
+
+# How many bytes one answer can have, and how many files.
+const most_chosen = 134217728
+const most_files = 1000
+
+# The page asks for files. It only may after a click or a key, and once at a time.
+fn ask_for_files(page: Page, own: Own, number: int, accepts: text, several: bool)
+  if own.picks > 0 or page.picks or not takes_wish(own)
+    say_to(own, Ask.picked, whole(number) + whole(0))
+    return
+  own.picks = number
+  page.picks = Picks(accepts=accepts, several=several)
+  own.news = true
+
+# Hands the files to the page that asked, which can be a frame.
+fn answer_files(own: Own, files: [text])
+  if own.picks > 0
+    let number = own.picks
+    own.picks = 0
+    say_to(own, Ask.picked, whole(number) + files_for(own, files))
+  for key, frame in own.frames
+    for child in frame.pages
+      child.picks = none
+      let its = child.own
+      if its
+        answer_files(its, files)
+
+# The count, and for each file its name, its type, when it was changed, and what is in it.
+fn files_for(own: Own, files: [text]) -> text
+  let out: [text] = []
+  let size = 0
+  for file in files
+    if length(out) >= most_files
+      break
+    let what = read_file(file) else problem
+      warn(own, "This file can't be read: " + problem.message, -1.0, -1.0)
+      return whole(0)
+    size += length(what)
+    if size > most_chosen
+      warn(own, "These files are too large. Pages can have 128 MB at once.", -1.0, -1.0)
+      return whole(0)
+    push(out, words(name_in(file)) + words(type_of_file(file)) + whole(noice.file_time(file)) + words(without_zeros(what)))
+  return whole(length(out)) + join(out, "")
+
+fn name_in(file: text) -> text
+  let parts = split(replace(file, "\\", "/"), "/")
+  return parts[length(parts) - 1]
+
+const known_types = "png image/png jpg image/jpeg jpeg image/jpeg gif image/gif webp image/webp svg image/svg+xml bmp image/bmp ico image/x-icon avif image/avif pdf application/pdf txt text/plain csv text/csv html text/html htm text/html css text/css js text/javascript json application/json xml text/xml md text/markdown zip application/zip gz application/gzip mp4 video/mp4 webm video/webm mov video/quicktime mp3 audio/mpeg wav audio/wav ogg audio/ogg m4a audio/mp4 doc application/msword docx application/vnd.openxmlformats-officedocument.wordprocessingml.document xls application/vnd.ms-excel xlsx application/vnd.openxmlformats-officedocument.spreadsheetml.sheet ppt application/vnd.ms-powerpoint pptx application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+# The type of a common file, by the end of their name. "" is another one, as in other browsers.
+fn type_of_file(file: text) -> text
+  let name = lower(name_in(file))
+  let all = split(known_types)
+  for i in 0..length(all) // 2
+    if ends_with(name, "." + all[i * 2])
+      return all[i * 2 + 1]
+  return ""
+
+# Whether a type or a name fits what a page accepts, such as "image/*,.pdf".
+fn is_accepted(accepts: text, file: text) -> bool
+  let all = words_between(lower(accepts))
+  if length(all) == 0
+    return true
+  let type = type_of_file(file)
+  for one in all
+    if starts_with(one, ".") and ends_with(lower(file), one) or one == type or one == "*/*"
+      return true
+    if ends_with(one, "/*") and starts_with(type, slice(one, 0, length(one) - 1))
+      return true
+  return false
+
+# The ends of names that fit what a page accepts, for a dialog. None means all, also when something in it isn't known here.
+fn ends_for(accepts: text) -> [text]
+  let out: [text] = []
+  let all = split(known_types)
+  for one in words_between(lower(accepts))
+    let before = length(out)
+    if starts_with(one, ".")
+      push(out, one)
+    else
+      for i in 0..length(all) // 2
+        if all[i * 2 + 1] == one or ends_with(one, "/*") and starts_with(all[i * 2 + 1], slice(one, 0, length(one) - 1))
+          push(out, "." + all[i * 2])
+    if length(out) == before
+      return []
+  return out
+
+# A file was dropped at a place of the page, or on a frame in it.
+fn drop_on(own: Own, x: number, y: number, file: text)
+  if own.over_at > 0 and contains(own.frames, own.over_at)
+    let spot = place_of_far(own, own.over_at)
+    if length(spot) == 4
+      for child in own.frames[own.over_at].pages
+        let its = child.own
+        if its and its.at >= 0
+          drop_on(its, x - spot[0], y - spot[1], file)
+    return
+  if is_folder(file)
+    return
+  note_wish(own)
+  say_to(own, Ask.dropped, far(x) + far(y + on_dots(own, max(own.stops[own.at].offset, 0.0))) + files_for(own, [copy(file)]))
+
+# The page wants the whole screen for a part of it, or doesn't any more. `lets_full` is when a frame in it was allowed to.
+fn hear_full(page: Page, own: Own, full: bool)
+  let now = clock()
+  if full and not (own.wished > 0 and now - own.wished < most_wish or own.lets_full > 0 and now - own.lets_full < most_wish)
+    say_to(own, Ask.leave_full, "")
+    return
+  if own.full == full
+    return
+  own.full = full
+  own.news = true
+  if own.depth == 0
+    page.full = full
+  else
+    own.full_news = true
+
+# Another page is there, so nothing of the one before has the screen.
+fn forget_full(page: Page, own: Own)
+  own.lets_full = 0
+  if own.full
+    own.full = false
+    page.full = false
+    own.full_news = own.depth > 0
+    own.news = true
+
+# The person leaves the whole screen.
+fn end_full(page: Page, own: Own)
+  if own.full
+    own.full = false
+    say_to(own, Ask.leave_full, "")
+    own.news = true
+  page.full = false
+  for key, frame in own.frames
+    for child in frame.pages
+      let its = child.own
+      if its
+        end_full(child, its)

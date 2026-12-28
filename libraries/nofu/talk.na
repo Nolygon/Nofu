@@ -33,6 +33,11 @@ use apart
 #   cookies   the cookies of the page, as names and values, because an answer from the website changed them
 #   letters   a font for canvases: its weight, whether it is slanted, its family, and the file
 #   freeze    asks for the page as one file
+#   picked    files that the person chose: the number of the question, how many, and for each its name, its type, when it was changed and what
+#             is in it
+#   dropped   the same for files that were dropped, with the place on the page in front, and without a number
+#   leave_full  nothing of the page has the whole screen any more
+#   frame_full  whether something in the frame with this number wants the whole screen
 #   weigh     from now on, says in the console what it keeps each time it gives memory back, see weighing.na
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
@@ -49,9 +54,10 @@ use apart
 #   load_brings  some bytes of it
 #   load_ends    whether that was all of it
 #   base      an answer for a database: the number of its page, and then what `KeptAnswer` of Nonion's `fetch` has
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh picked dropped leave_full frame_full
 
-# From the page to the window. All but `heard` begin with the number of the page that they are about.
+# From the page to the window. `picks` asks for files: a number, which types the page accepts, and whether it can be several. `full` says
+# whether a part of the page wants the whole screen. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
 #   about     its title, and the address of its small icon, or nothing
 #   needs     a number for the question, and the addresses of style sheets, each with 1 when its website is asked whether scripts may read
@@ -103,7 +109,7 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   base      what it wants of a database, as `Want` of Nonion's `script` has it: which kind, `address`, `body`, `by`, `number` and `words`
 #   base_part the start of a long `body`
 #   found     how often the words of `seek` are there, and which one is the current one, from 1 on
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters frozen frame framed unframed passes takes_keys posts leads film line line_says line_ends found menu base base_part picks full
 
 record Talk what="" at=0 bad=false
 

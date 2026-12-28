@@ -861,6 +861,54 @@ fn test_safety_of_pages()
   expect(safety_of(Stop(address="https://one.example/", problem="No.")) == Safety.unknown)
   expect(safety_of(Stop(address="https://one.example/", problem="No.", distrusts=true)) == Safety.distrusted)
 
+# What somebody fills in on a safe page doesn't go out where others can read it.
+fn test_forms_without_encryption()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  expect(own)
+  if own
+    let type = "application/x-www-form-urlencoded"
+    hears(web, window, whole(int(Tell.sends)) + whole(1) + words("http://one.example/in") + words(type) + words("a=b"))
+    expect(not own.going and contains(own.said, "without encryption"))
+    hears(web, window, whole(int(Tell.sends)) + whole(1) + words("https://one.example/in") + words(type) + words("a=b"))
+    expect(own.going)
+
+# A page only gets files and the whole screen after a click or a key, and only files that the person chose.
+fn test_files_and_whole_screen()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  expect(own)
+  if not own
+    return
+  let asks = whole(int(Tell.picks)) + whole(1) + whole(7) + words("image/*, .pdf") + whole(0)
+  hears(web, window, asks)
+  expect(not page.picks and own.sends[length(own.sends) - 1] == whole(int(Ask.picked)) + whole(7) + whole(0))
+  note_wish(own)
+  hears(web, window, asks)
+  expect(page.picks and own.picks == 7)
+  let picks = page.picks
+  if picks
+    expect(takes_file(picks, "C:\\a\\B.PDF") and takes_file(picks, "/a/b.jpg") and not takes_file(picks, "/a/b.txt"))
+    let ends = ends_of(picks)
+    expect(contains(ends, ".png") and ends[length(ends) - 1] == ".pdf" and length(ends_of(Picks(accepts="a/b"))) == 0)
+  write_file("build/checks/chosen.txt", "all") else problem
+    expect(problem.message == "")
+  give_files(page, ["build/checks/chosen.txt"])
+  expect(not page.picks and own.picks == 0)
+  let said = own.sends[length(own.sends) - 1]
+  expect(starts_with(said, whole(int(Ask.picked)) + whole(7) + whole(1) + words("chosen.txt") + words("text/plain")) and ends_with(said, words("all")))
+  # The click was for the files.
+  hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
+  expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.leave_full)))
+  note_wish(own)
+  hears(web, window, whole(int(Tell.full)) + whole(1) + whole(1))
+  expect(page.full)
+  leave_full(page)
+  expect(not page.full and own.sends[length(own.sends) - 1] == whole(int(Ask.leave_full)))
+
 # What the lists are against isn't asked for, and the page hears that nothing came.
 fn test_blocked_requests()
   let window = noice.Window()

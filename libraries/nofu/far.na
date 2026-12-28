@@ -12,6 +12,7 @@ use safe
 use talk
 use trips
 use apart
+use choosing
 
 # A frame in the page with the number `which`. `pages` is empty until its page is there. `depth` counts the pages of the same website
 # between it and the page of the process. `name`, `sandbox` and `base` are as Nonion's `PagesAround` and `Want` have them, and `still` says
@@ -206,6 +207,18 @@ fn take_from(page: Page, own: Own, key: int, child: Page, its: Own)
       note_asker(own, asker_of(its, one))
       own.news = true
   child.wants = []
+  if child.picks
+    if page.picks
+      answer_files(its, [])
+    else
+      page.picks = take child.picks
+      own.news = true
+    child.picks = none
+  if its.full_news
+    its.full_news = false
+    if its.full
+      own.lets_full = clock()
+    say_to(own, Ask.frame_full, whole(key) + whole(yes(its.full)))
   if its.menu
     own.menu = take its.menu
     its.menu = none
