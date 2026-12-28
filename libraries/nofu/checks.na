@@ -4,6 +4,8 @@ use drawing
 use far
 use fetch
 use inside
+use internet
+use lines
 use noice
 use nofu
 use nonion
@@ -229,6 +231,62 @@ fn test_loads_of_scripts()
   expect(contains(hears(near, window, load_words(8, "script", "GET", folder + "a.js", [], false, "follow")), "secret script"))
   expect(hears(near, window, load_words(8, "fetch", "GET", folder + "a.js", [], false, "follow")) == no_load(8))
   expect(hears(near, window, load_words(8, "script", "GET", folder + "secret.txt", [], false, "follow")) == no_load(8))
+
+fn line_words(number: int, address: text, protocols: [text]) -> text
+  return whole(int(Tell.line)) + whole(1) + whole(number) + words(address) + list_words(protocols)
+
+fn no_line(number: int) -> text
+  return whole(int(Ask.line_over)) + whole(1) + whole(number) + whole(1006) + words("") + whole(0) + whole(1)
+
+fn test_lines_of_scripts()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  if not own
+    expect(false)
+    return
+  # A page that came safely gets no line that isn't, and the page can't choose another kind of address or write into the head.
+  expect(hears(web, window, line_words(1, "ws://one.example/", [])) == no_line(1) and length(own.lines) == 0)
+  for address in ["https://one.example/", "file:///etc/passwd", "ws:one.example", ""]
+    expect(hears(from_web(window, "https://one.example/"), window, line_words(1, address, [])) == "refused")
+  for protocol in ["", "a b", "a\r\nCookie: b", "a,b"]
+    expect(hears(from_web(window, "https://one.example/"), window, line_words(1, "wss://one.example/", [protocol])) == "refused")
+  expect(hears(from_web(window, "https://one.example/"), window, line_words(1, "wss://one.example/", ["a", "a"])) == "refused")
+  # Not more than there may be, and each number once.
+  for i in 0..most_open_lines
+    expect(hears(web, window, line_words(i + 2, "wss://one.example/", ["chat"])) == "")
+  expect(length(own.lines) == most_open_lines)
+  expect(hears(web, window, line_words(1000, "wss://one.example/", [])) == no_line(1000))
+  # Nothing goes out before the line stands, and nothing to a line that isn't there.
+  for number in [2, 5000]
+    expect(hears(web, window, whole(int(Tell.line_says)) + whole(1) + whole(number) + whole(1) + words("hello")) == "")
+  expect(hears(web, window, whole(int(Tell.line_ends)) + whole(1) + whole(5000) + whole(1000) + words("")) == "")
+  expect(hears(web, window, whole(int(Tell.line_ends)) + whole(1) + whole(2) + whole(1000) + words("enough")) == "")
+  own.sends = []
+  take_lines(web, page, own)
+  expect(length(own.lines) == most_open_lines - 1 and join(own.sends, "") == whole(int(Ask.line_over)) + whole(1) + whole(2) + whole(1006) + words("") + whole(0) + whole(1))
+  # They end with their page.
+  own.stops[own.at].number = 9
+  own.sends = []
+  take_lines(web, page, own)
+  let net = web.internet
+  if net
+    expect(length(own.lines) == 0 and length(own.sends) == most_open_lines - 1 and length(net.loads) == 0)
+  own.stops[own.at].number = 1
+  expect(hears(web, window, whole(int(Tell.line_ends)) + whole(1) + whole(3) + whole(1005) + words("")) == "refused")
+  let home = from_web(window, "http://one.example/")
+  let its = home.pages[0].own
+  if not its
+    expect(false)
+    return
+  hears(home, window, line_words(1, "ws://127.0.0.1:8765/", []))
+  let begun = clock()
+  while length(its.lines) > 0 and clock() - begun < 5000000
+    work_on_loads(home, window)
+    take_lines(home, home.pages[0], its)
+  expect(length(its.lines) == 0 and its.sends[length(its.sends) - 1] == no_line(1))
+  expect(contains(join(home.pages[0].said, ""), "network at home"))
 
 # The words with which a page asks for a frame. `depth` and the rest are plain.
 fn frame_words(key: int, alone: bool, sandbox: text, base: text, source: text) -> text

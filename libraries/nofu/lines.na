@@ -1,0 +1,206 @@
+# Lines that stay open between a page and a server, for `WebSocket`. The connection is in `fetch`, on the side with the window, which decides
+# where a page may connect to, says itself where the page is from, and adds the cookies.
+use apart
+use fetch
+use internet
+use noice
+use nofu
+use nonion
+use objects
+use own
+use safe
+use script
+use inside
+use talk
+
+library "ws2_32.dll"
+  fn w_tells(socket: int, event: int, what: int32) -> int32 = "WSAEventSelect"
+
+# A line of the page with this number. `number` is the one that the page has for it, and `id` the one of `fetch`. `left` is how many bytes
+# the page thinks are still here.
+record Line page=0 number=0 id=0 since=0 address="" open=false left=0
+
+# How many lines a page can have at once.
+const most_open_lines = 200
+
+# How many messages the page can have in front of it, and how many bytes, before it gets no more of them for now.
+const most_unheard = 1000
+const most_unheard_bytes = 16777216
+
+# The side with the window.
+
+fn line_over(own: Own, page: int, number: int, code: int, reason: text, well: bool, failed: bool)
+  say_to(own, Ask.line_over, whole(page) + whole(number) + whole(code) + words(without_zeros(reason)) + whole(yes(well)) + whole(yes(failed)))
+
+# Begins a line, or says that it can't be had.
+fn begin_line(web: Web, window: noice.Window, own: Own, stop: Stop, t: Talk)
+  let line = Line(page=stop.number, number=next_whole(t), since=clock())
+  let address = next_letters(t)
+  let protocols = next_list(t)
+  if length(protocols) > 100
+    t.bad = true
+    return
+  for i, one in protocols
+    if not is_word_of_header(one) or find(protocols, one) != i
+      t.bad = true
+  let start = lower(slice(address, 0, min(length(address), 6)))
+  if t.bad or not starts_with(start, "ws://") and start != "wss://" or line_at(own, stop.number, line.number) >= 0
+    t.bad = true
+    return
+  line.address = real_address("http" + slice(address, 2, length(address)))
+  if is_web(line.address) and is_current(own, stop.number) and length(own.lines) < most_open_lines
+    line.id = begin_part_with(web, stop, line.address, fetch.Request(is_line=true, protocols=protocols))
+  if line.id == 0
+    line_over(own, stop.number, line.number, 1006, "", false, true)
+    return
+  push(own.lines, line)
+  hurry(window)
+
+fn hurry(window: noice.Window)
+  if window.soon == 0 or window.soon > 10
+    window.soon = 10
+
+fn is_current(own: Own, page: int) -> bool
+  return own.at >= 0 and page > 0 and own.stops[own.at].number == page
+
+fn line_at(own: Own, page: int, number: int) -> int
+  for i, line in own.lines
+    if line.page == page and line.number == number
+      return i
+  return -1
+
+# The page says something on a line. One that has just ended takes nothing any more, and the page hears of that.
+fn say_on(web: Web, window: noice.Window, own: Own, page: int, t: Talk)
+  let number = next_whole(t)
+  let is_text = next_yes(t)
+  let what = with_zeros(next_words(t))
+  let at = line_at(own, page, number)
+  let net = web.internet
+  if t.bad or at < 0 or not net or not own.lines[at].open
+    return
+  let line = own.lines[at]
+  let all = length(what)
+  for one in own.lines
+    all += one.left
+  if all > most_sent_on_lines
+    # The other side doesn't take it, and there is no room to keep it.
+    fetch.end_with(net, line.id, "the page says more than the server takes")
+    hurry(window)
+    return
+  if is_text and not are_letters(replace(what, from_bytes([0]), " "))
+    t.bad = true
+    return
+  fetch.say_on_line(net, line.id, what, not is_text)
+  line.left = fetch.waits_on_line(net, line.id)
+  say_to(own, Ask.line_sent, whole(page) + whole(number) + whole(line.left))
+  if line.left > 0
+    hurry(window)
+
+const most_sent_on_lines = 67108864
+
+fn end_line_of(web: Web, window: noice.Window, own: Own, page: int, t: Talk)
+  let number = next_whole(t)
+  let code = next_whole(t)
+  let reason = next_letters(t)
+  if length(reason) > 123 or code != -1 and code != 1000 and code != 1001 and (code < 3000 or code > 4999)
+    t.bad = true
+  let at = line_at(own, page, number)
+  let net = web.internet
+  if t.bad or at < 0 or not net
+    return
+  fetch.end_line(net, own.lines[at].id, code, reason)
+  hurry(window)
+
+# Hands on what has come. A page that isn't shown any more has no lines.
+fn take_lines(web: Web, page: Page, own: Own)
+  let net = web.internet
+  if not net
+    return
+  let unheard = 0
+  let link = own.link
+  if link
+    unheard = length(link.left) - link.left_at
+  let i = 0
+  while i < length(own.lines)
+    let line = own.lines[i]
+    let load = fetch.look(net, line.id)
+    if not load or not is_current(own, line.page)
+      fetch.stop(net, line.id)
+      line_over(own, line.page, line.number, 1006, "", false, false)
+      remove(own.lines, i)
+      continue
+    if not load.is_open and not load.done and not line.open and clock() - line.since > most_silence
+      fetch.end_with(net, line.id, "the server doesn't answer")
+    if not line.open and (load.is_open or load.done and load.problem == "" and length(load.heard) > 0)
+      line.open = true
+      say_to(own, Ask.line_open, whole(line.page) + whole(line.number) + words(without_zeros(load.protocol)))
+    if own.told - own.done > most_unheard or unheard > most_unheard_bytes
+      # It still works on the last ones.
+      i += 1
+      continue
+    if length(load.heard) > 0
+      for one in fetch.take_heard(load)
+        unheard += length(one.what)
+        say_to(own, Ask.line_heard, whole(line.page) + whole(line.number) + whole(yes(one.is_bytes)) + words(without_zeros(one.what)))
+    if load.done
+      if load.problem != ""
+        # Only the program reads why. The page could learn from it what there is at home.
+        push(page.said, "error: " + line.address + ": " + load.problem)
+        if length(page.said) > most_said
+          remove(page.said, 0)
+      line_over(own, line.page, line.number, load.end_code, load.end_words, load.ended_well, load.problem != "" or not line.open)
+      fetch.stop(net, line.id)
+      remove(own.lines, i)
+      continue
+    let left = fetch.waits_on_line(net, line.id)
+    if left != line.left
+      line.left = left
+      say_to(own, Ask.line_sent, whole(line.page) + whole(line.number) + whole(left))
+    i += 1
+
+# Lets the window wake when something comes on this line, instead of looking again and again. False where that doesn't work.
+fn is_watched(web: Web, load: fetch.Load) -> bool
+  if web.signal == 0 or load.we_ended
+    return false
+  if load.watched
+    return true
+  let wire = load.wire
+  if not wire
+    return false
+  if platform() == "windows"
+    # 1 is for something to read, and 32 for the end.
+    if w_tells(wire.socket, web.signal, 33) != 0
+      return false
+  else if not add_to_signal(web.signal, wire.socket)
+    return false
+  load.watched = true
+  return true
+
+# The side with the page.
+
+fn take_line(inside: Inside, kind: int, t: Talk)
+  let which = next_whole(t)
+  let number = next_whole(t)
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  script.enter_page(e, 0)
+  if kind == int(Ask.line_open)
+    script.socket_opened(e, number, with_zeros(next_words(t)))
+  else if kind == int(Ask.line_heard)
+    let is_bytes = next_yes(t)
+    script.socket_heard(e, number, with_zeros(next_words(t)), is_bytes)
+  else if kind == int(Ask.line_sent)
+    script.socket_sent(e, number, next_whole(t))
+  else
+    let code = next_whole(t)
+    let reason = with_zeros(next_words(t))
+    let well = next_yes(t)
+    let problem = ""
+    if next_yes(t)
+      problem = "the server didn't take it, or it broke"
+    script.socket_ended(e, number, code, reason, well, problem)
+  leaf.more = true

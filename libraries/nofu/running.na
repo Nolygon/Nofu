@@ -266,6 +266,12 @@ fn ask_for(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: script.P
         tell(inside, Tell.posts, whole(to) + words(want.address) + words(want.body))
     script.Wants.frame_gone
       drop_far(inside, leaf, want.number)
+    script.Wants.socket
+      tell(inside, Tell.line, whole(want.number) + words(want.address) + list_words(want.headers))
+    script.Wants.socket_say
+      tell(inside, Tell.line_says, whole(want.number) + whole(yes(want.has_words)) + words(without_zeros(want.body)))
+    script.Wants.socket_end
+      tell(inside, Tell.line_ends, whole(want.number) + whole(want.by) + words(want.words))
     script.Wants.print
       return
 

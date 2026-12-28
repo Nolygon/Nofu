@@ -16,6 +16,7 @@ use films
 use fonts
 use inside
 use internet
+use lines
 use pictures
 use safe
 use talk
@@ -64,6 +65,7 @@ record Own
   ways:[Way]
   # What scripts asked for, what other websites allowed them, the cookies that they know, and what websites keep for this tab.
   trips:[Trip]
+  lines:[Line]
   grants:[Grant]
   cookies=""
   stores:{text: Store}
@@ -354,6 +356,7 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   take_loads(web, window, page, own)
   take_ways(web, own)
   take_trips(web, own)
+  take_lines(web, page, own)
   take_icon_file(web, own)
   if own.going
     own.going = false
@@ -423,6 +426,8 @@ fn lose(page: Page, own: Own, why: text)
     push(own.ended, pop(own.ways).id)
   while length(own.trips) > 0
     push(own.ended, pop(own.trips).id)
+  while length(own.lines) > 0
+    push(own.ended, pop(own.lines).id)
   while length(own.sheets) > 0
     let sheets = pop(own.sheets)
     for id in sheets.ids
@@ -875,6 +880,12 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         stop.back = 0.0
   else if kind == int(Tell.loads)
     begin_trip(web, own, stop, t, false)
+  else if kind == int(Tell.line)
+    begin_line(web, window, own, stop, t)
+  else if kind == int(Tell.line_says)
+    say_on(web, window, own, which, t)
+  else if kind == int(Tell.line_ends)
+    end_line_of(web, window, own, which, t)
   else if kind == int(Tell.frame)
     note_frame(own, stop, t)
   else if kind == int(Tell.framed)
@@ -1178,7 +1189,13 @@ fn show_own(web: Web, window: noice.Window, ui: noice.Ui, page: Page, place: [nu
     if noice.shortcut(ui, keys)
       ui.typed = ""
       push(web.heard, copy(keys))
-  let has_keys = noice.has_all_keys(ui)
+  let has_keys = false
+  if own.asked
+    # The question takes the keys, and not the page under it.
+    if ui.focus == me
+      own.asked.takes = true
+  else
+    has_keys = noice.has_all_keys(ui)
   if own.at < 0
     noice.box(ui, place[0], place[1], place[2], place[3], noice.rgb(255, 255, 255))
     return
@@ -1244,7 +1261,10 @@ fn wait_a_little(web: Web, window: noice.Window, page: Page, own: Own)
       return
     wait_for_answer(link, 6)
     exchange(web, window, page, own)
-  # That took the signal, which was perhaps from another page.
+  # That took the signal, which was perhaps from another page, or for a line.
+  if web.listens and platform() == "windows" and web.signal != 0
+    w_set(web.signal)
+    return
   for other in web.pages
     if other.own
       if wake_others(other.own)

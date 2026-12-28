@@ -2,6 +2,7 @@
 # becomes of the answers. It all happens on the side with the window, because the process of a page can't reach the internet.
 use fetch
 use far
+use lines
 use noice
 use nofu
 use nonion
@@ -38,12 +39,16 @@ fn work_on_loads(web: Web, window: noice.Window)
     return
   fetch.work(net, 4)
   hold_down(net)
+  web.listens = false
   for load in net.loads
+    if load.is_open and is_watched(web, load)
+      web.listens = true
+      if fetch.waits_on_line(net, load.id) == 0
+        continue
     if not load.done
       # Nothing wakes the window for it.
       if window.soon == 0 or window.soon > 10
         window.soon = 10
-      return
 
 # Websites can't fill the memory with answers that never end: when all together take too much, the largest go.
 fn hold_down(net: fetch.Web)
@@ -104,6 +109,9 @@ fn begin_load(web: Web, asks: fetch.Request) -> int
   if not net
     web.internet = fetch.new_web(web.folder, language())
   if web.internet
+    if asks.is_line
+      let protocols = copy(asks.protocols)
+      return fetch.begin_line(web.internet, asks, protocols)
     return fetch.begin(web.internet, asks)
   return 0
 

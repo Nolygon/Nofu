@@ -15,8 +15,8 @@ use script
 use talk
 use trips
 
-# A question to the person. `ready` is false until it was drawn once.
-record Asked which=0 kind="" words="" value="" quiet=false ready=false
+# A question to the person. `takes` is true when it gets the keys in the next frame, which is when the page has them.
+record Asked which=0 kind="" words="" value="" quiet=false takes=false
 
 # The number that such a load has for the window. Those of other loads are larger than 0.
 const now_number = -1
@@ -171,7 +171,8 @@ fn show_question(ui: noice.Ui, own: Own, asked: Asked, place: [number]) -> int
   if wide < 120.0
     return 0
   let good = false
-  let bad = ui.escape
+  let bad = false
+  let first = ui.count
   let lines: [text] = []
   for line in split(replace(asked.words, "\r", ""), "\n")
     for part in noice.wrapped(font, line, inside)
@@ -207,7 +208,7 @@ fn show_question(ui: noice.Ui, own: Own, asked: Asked, place: [number]) -> int
   for line in lines
     noice.label(ui, line, 1.0)
   if asked.kind == "prompt"
-    if not asked.ready
+    if asked.takes
       noice.focus_next(ui)
     asked.value = noice.edit(ui, asked.value, "")
     good = noice.entered(ui)
@@ -219,7 +220,7 @@ fn show_question(ui: noice.Ui, own: Own, asked: Asked, place: [number]) -> int
   else
     noice.start_row(ui, [0.0, 90.0, 90.0])
     noice.label(ui, "", 1.0)
-  if not asked.ready and asked.kind != "prompt"
+  if asked.takes and asked.kind != "prompt"
     noice.focus_next(ui)
   if noice.main_button(ui, "OK")
     good = true
@@ -228,7 +229,10 @@ fn show_question(ui: noice.Ui, own: Own, asked: Asked, place: [number]) -> int
       bad = true
   noice.end_row(ui)
   noice.end_place(ui)
-  asked.ready = true
+  asked.takes = false
+  if ui.escape and ui.focus >= first and ui.focus < ui.count
+    # Somebody who types elsewhere means something else with it.
+    bad = true
   if not good and not bad
     return 0
   own.questions += 1

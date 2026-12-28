@@ -4,6 +4,7 @@ use canvases
 use films
 use noice
 use nonion
+use lines
 use script
 use pictures
 use running
@@ -241,6 +242,8 @@ fn hear_one(inside: Inside, message: text)
     take_film(inside, t)
   else if kind == int(Ask.loaded)
     take_load(inside, t)
+  else if contains([int(Ask.line_open), int(Ask.line_heard), int(Ask.line_sent), int(Ask.line_over)], kind)
+    take_line(inside, kind, t)
   else if kind == int(Ask.cookies)
     let which = next_whole(t)
     if contains(inside.leaves, which)

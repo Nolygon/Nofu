@@ -216,6 +216,14 @@ fn watch_socket(link: Link, how: int)
     put_int32(what, 0, 5)
   u_change(link.many, how, link.socket, what)
 
+# Lets the signal of the window come for this socket too, on Linux. It ends by itself when the socket is closed.
+fn add_to_signal(signal: int, socket: int) -> bool
+  if platform() != "linux" and platform() != "linux-arm"
+    return false
+  let what = bytes(12)
+  put_int32(what, 0, 1)
+  return u_change(signal, 1, socket, what) == 0
+
 fn send_to(link: Link, what: text)
   let whole_one = words(what)
   if contains(whole_one, from_bytes([0]))
