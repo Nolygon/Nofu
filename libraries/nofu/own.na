@@ -806,6 +806,13 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
   let w = min(shown.width, place[2])
   if shown.number == stop.number
     own.shown_offset = stop.offset
+  if w < place[2]
+    # The page's own color goes on behind the bar.
+    noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice.rgb(255, 255, 255))
+    for i in 0..min(length(shown.drawings), 2)
+      let one = shown.drawings[i]
+      if one.kind == nonion.Draw.box and one.left <= 0.0 and one.w >= w and one.radius == 0.0
+        noice.box(ui, place[0] + w, place[1], place[2] - w, place[3], noice_color(one.color))
   # The page of before stays until the new one can be drawn.
   let offset = noice.start_scroll(ui, max(own.shown_offset, 0.0), place[0], place[1], place[2], place[3], shown.height)
   if shown.number == stop.number and stop.offset >= 0.0
