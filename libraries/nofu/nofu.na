@@ -60,6 +60,9 @@ record Web
   # What comes from the internet, once a page needs it.
   folder=""
   internet:fetch.Web
+  # The folder for lists of withdrawn certificates until they are read, and when the internet was first there.
+  withdrawn_in=""
+  internet_at=0
   gone:[int]
   # What websites keep on this computer, by their address, and how large pages were the last time.
   stores:{text: Store}
@@ -205,6 +208,11 @@ fn open_private_web(window: noice.Window) -> Web
   let web = open_web_with(window, "private", "Nonion")
   web.folder = ""
   return web
+
+# Looks every website up in Mozilla's lists of withdrawn certificates, on this computer. They stay in `folder` and are about 10 MB the first
+# time. The lists say nothing about the person, so private pages can have the same folder. It begins a few seconds after the first page.
+fn keep_withdrawn(web: Web, folder: text)
+  web.withdrawn_in = folder
 
 # The same with an engine by its name, "Nonion" or "WebView2". WebView2 is the engine of Microsoft Edge and only works on Windows.
 fn open_web_with(window: noice.Window, folder: text, engine: text) -> Web

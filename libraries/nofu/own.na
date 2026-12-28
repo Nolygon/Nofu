@@ -411,6 +411,18 @@ fn hear_own(web: Web, window: noice.Window)
       own.room = most_frames - count_frames(own)
       hear_side(web, window, page, own)
   tidy_window(web)
+  look_for_withdrawn(web)
+
+# Reading the lists again takes about a tenth of a second at once, so the first page comes first.
+fn look_for_withdrawn(web: Web)
+  if web.withdrawn_in == ""
+    return
+  if web.internet
+    if web.internet_at == 0
+      web.internet_at = clock()
+    else if clock() - web.internet_at > 4000000
+      fetch.keep_withdrawn(web.internet, web.withdrawn_in)
+      web.withdrawn_in = ""
 
 # The same for one page, and for the frames in it.
 fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)

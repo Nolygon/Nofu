@@ -48,6 +48,8 @@ fn main()
     start = words[0]
   let begun = clock()
   let web = nofu.open_web_with(window, folder, engine)
+  if environment("NOICE_SCRIPT") == ""
+    nofu.keep_withdrawn(web, folder)
   if list != ""
     nofu.block(web, list)
   let page = nofu.open_page(web, start)
