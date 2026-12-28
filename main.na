@@ -2,8 +2,9 @@
 #
 #   nofu.exe [address]
 #   nofu.exe --webview2 [address]
+#   nofu.exe --said [address]
 #
-# Our own engine draws the pages, and with `--webview2` the one of Microsoft Edge.
+# Our own engine draws the pages, and with `--webview2` the one of Microsoft Edge. `--said` prints what scripts write to the console.
 use noice
 use nofu
 
@@ -21,6 +22,9 @@ fn main()
     engine = "WebView2"
     start = "https://example.com"
     remove(words, 0)
+  let prints = length(words) > 0 and words[0] == "--said"
+  if prints
+    remove(words, 0)
   if length(words) > 0
     start = words[0]
   let web = nofu.open_web_with(window, folder, engine)
@@ -32,6 +36,10 @@ fn main()
   let about = false
   while noice.next_frame(window, ui, [-1.0, 0.0, -1.0])
     nofu.hear(web, window)
+    if prints
+      for line in page.said
+        print(line)
+      page.said = []
     if page.address != shown
       # The page went somewhere else, so the bar follows.
       shown = page.address

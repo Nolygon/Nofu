@@ -4,9 +4,9 @@
 
 An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/kynthesis/Noice), for [Noira](https://github.com/kynthesis/Noira).
 
-**Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs no scripts yet, so many websites stay empty or look different. Names can still change.
+**Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs the scripts of websites, but parts of JavaScript are still missing, so some websites stay empty or show a mistake. Names can still change.
 
-[Nonion](https://github.com/kynthesis/Nonion), our own web engine, reads the pages and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
+[Nonion](https://github.com/kynthesis/Nonion), our own web engine, reads the pages, runs their scripts and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion's README says what is still missing.
 
 On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens nearly every website. The functions stay the same. We don't add to that part any more.
 
@@ -42,10 +42,10 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 ## Functions
 
 - `run_page() -> bool`: the first thing in `main`. When it gives back true, this was the process of a page and has to end
-- `open_web(window, folder: text) -> Web`: gets a window ready. Cookies and sign-ins stay in `folder`. `web.problem` says why no page can be shown, or is ""
+- `open_web(window, folder: text) -> Web`: gets a window ready. Cookies, sign-ins and what websites keep with `localStorage` stay in `folder`. `web.problem` says why no page can be shown, or is ""
 - `open_web_with(window, folder: text, engine: text) -> Web`: the same with an engine by its name, `"Nonion"` or `"WebView2"`
 - `open_private_web(window) -> Web`: for private pages. Their cookies are never written into a file
-- `clear_cookies(web)`: forgets all cookies, and with them the sign-ins
+- `clear_cookies(web)`: forgets all cookies and all that websites keep, and with them the sign-ins
 - `open_page(web, address: text) -> Page`: opens a page, which loads as soon as the engine is ready
 - `hear(web, window)`: once in every frame, before the pages. It brings what is in each `Page` up to date
 - `show_page(web, window, ui, page)`: shows a page in the next part of the layout
@@ -60,7 +60,7 @@ The page takes a part of the layout like any widget, and moves with it. In a fra
 - `forget_download(web, number: int)`: takes one that has ended out of `web.downloads`. The file stays
 - `address_from(typed: text) -> text`: the address that somebody means who types `example.com`, or "" for words that need a search engine
 
-A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed), `number`, and `process` (the number that the system gives its process, or 0). `full` says that a part of the page, such as a film, wants the whole screen, and `picture` is the small picture of the website as a PNG file. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out.
+A `Page` has these fields to read: `address`, `title`, `loading`, `can_go_back`, `can_go_forward`, `problem` (why the last address didn't open, or ""), `closes` (the page asked to be closed), `number`, and `process` (the number that the system gives its process, or 0). `full` says that a part of the page, such as a film, wants the whole screen, and `picture` is the small picture of the website as a PNG file. When a page wants to open another one, that address comes into the list `wants`. The app decides what to do with it, and takes it out. `said` has the last lines that the page wrote into its console, and mistakes in its scripts. `main.na` prints them when it is started with `--said`.
 
 A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `problem`, the `page` that began it and a `number`. Its `state` is `Loads.going`, `Loads.paused`, `Loads.done` or `Loads.failed`.
 
@@ -72,12 +72,14 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - Each website gets a process of its own. When a link leads to another website, the old process ends, and pages of before load again when somebody goes back to them. All files from the disk count as one website.
 - A page can only open a new page, a mail or a second download after a click or a key, and each of them counts once. Addresses in `wants` begin with `http:`, `https:` or `about:blank`, or with `file:` when a file asked for them.
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
-- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and hands on only what is a picture, a font or a style sheet. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- The process of a page can't open files, reach the internet or start programs, and the scripts of the page run in there. Your app gets the files that a page needs, and hands on only what is a picture, a font or a style sheet. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- Scripts can send requests to their own website. Another website has to allow a request that a form couldn't send, and it decides whether the page may read the answer. The app checks this itself, and doesn't trust the page's process with it. Scripts never see cookies that are only for the website's server.
+- Each website can keep 10 MB with `localStorage`. A script that takes longer than 10 seconds is stopped. `alert` only writes a line into `said`, and `confirm` and `prompt` get no answer.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
 - Files from websites go to the folder for downloads of the person, and `web.downloads` has them. Unless `web.own_downloads` is true, a few words at the bottom of the page say so. `resume_download` begins again from the start. Windows marks the files as coming from the internet.
 - A website that doesn't answer for 20 seconds makes a `problem`.
-- `full` only works with WebView2 so far, because it takes scripts. GIFs don't move. `reload` gets a page again without sending the form that led to it.
+- `full` only works with WebView2 so far. GIFs don't move. `reload` gets a page again without sending the form that led to it.
 
 With WebView2:
 
@@ -98,7 +100,7 @@ noira build main.na --window --out build/nofu.exe
 
 `get.na` puts [Noice](https://github.com/kynthesis/Noice) and [Nonion](https://github.com/kynthesis/Nonion) into `libraries`, with `fetch`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion`, `fetch` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
-`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `noira test libraries/nofu/checks.na` plays a process that belongs to a stranger, and tries to get at files, the network at home and the memory of the app. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
+`noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `noira test libraries/nofu/checks.na` plays a process that belongs to a stranger, and tries to get at files, the network at home, the memory of the app and what belongs to other websites. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
 Everything here is written in Noira.
 

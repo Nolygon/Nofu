@@ -9,6 +9,7 @@ use own
 use pictures
 use safe
 use talk
+use trips
 
 const secret = "build/checks/secret.txt"
 
@@ -182,3 +183,135 @@ fn test_nothing_from_home()
           expect(contains(load.problem, "network at home"))
       take_ways(web, own)
     expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words(""))
+
+fn load_words(number: int, kind: text, method: text, address: text, headers: [text], cookies: bool, redirects: text) -> text
+  return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects)
+
+# What the page hears about a load that it can't have.
+fn no_load(number: int) -> text
+  return whole(int(Ask.loaded)) + whole(1) + whole(number) + whole(0)
+
+fn test_loads_of_scripts()
+  let folder = put_secret()
+  write_file("build/checks/a.js", "secret script") else problem
+    print_error(problem.message)
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  if not own
+    expect(false)
+    return
+  # Nothing from the disk, and nothing that needs the yes of another website first.
+  for kind in ["fetch", "script", "module", "ask", "nothing"]
+    for address in [folder + "secret.txt", folder + "a.js", " fi\tle" + slice(folder, 4, length(folder)) + "a.js", "about:blank", "ftp://two.example/"]
+      expect(hears(web, window, load_words(3, kind, "GET", address, [], true, "follow")) == no_load(3))
+  let two = "https://two.example/a"
+  expect(hears(web, window, load_words(4, "fetch", "DELETE", two, [], false, "follow")) == no_load(4))
+  expect(hears(web, window, load_words(4, "fetch", "GET", two, ["X-Token", "1"], false, "follow")) == no_load(4))
+  expect(hears(web, window, load_words(4, "fetch", "POST", two, ["Content-Type", "application/json"], false, "follow")) == no_load(4))
+  for method in ["CONNECT", "TRACE", "track", "GET /\r\nX: y", ""]
+    expect(hears(web, window, load_words(5, "fetch", method, "https://one.example/a", [], false, "follow")) == no_load(5))
+  expect(length(own.trips) == 0)
+  # A yes counts for its own address and what it names.
+  push(own.grants, Grant(address=two, methods=["DELETE"], headers=["x-token"]))
+  expect(hears(web, window, load_words(6, "fetch", "DELETE", two, ["X-Token", "1"], true, "follow")) == no_load(6))
+  expect(hears(web, window, load_words(6, "fetch", "PUT", two, [], false, "follow")) == no_load(6))
+  expect(hears(web, window, load_words(6, "fetch", "DELETE", two + "b", [], false, "follow")) == no_load(6))
+  expect(hears(web, window, load_words(6, "fetch", "DELETE", two, ["X-Token", "1"], false, "follow")) == "" and length(own.trips) == 1)
+  end_trips(web, own, false)
+  # Kinds and ways that there aren't.
+  expect(hears(web, window, load_words(7, "secret", "GET", two, [], false, "follow")) == "refused")
+  expect(hears(from_web(window, "https://one.example/"), window, load_words(7, "fetch", "GET", two, [], false, "any")) == "refused")
+  # A page from the disk gets scripts from there and nothing else.
+  let near = from_web(window, folder + "page.html")
+  expect(contains(hears(near, window, load_words(8, "script", "GET", folder + "a.js", [], false, "follow")), "secret script"))
+  expect(hears(near, window, load_words(8, "fetch", "GET", folder + "a.js", [], false, "follow")) == no_load(8))
+  expect(hears(near, window, load_words(8, "script", "GET", folder + "secret.txt", [], false, "follow")) == no_load(8))
+
+fn test_headers_of_scripts()
+  expect(clean_headers(["Cookie", "a=b", "Host", "x", "Origin", "https://two.example", "Sec-Fetch-Site", "none", "Referer", "x", "X-Good", "a\r\nCookie: b", "bad name", "x"]) == ["x-good", "a  Cookie: b"])
+  expect(is_plain_request("POST", ["Content-Type", "text/plain; charset=utf-8"]) and not is_plain_request("POST", ["Content-Type", "text/xml"]) and not is_plain_request("PATCH", []))
+
+# What a page gets to read of an answer.
+fn test_answers_for_scripts()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  if not own
+    expect(false)
+    return
+  let stop = own.stops[own.at]
+  let secret_body = bytes_from("secret")
+  let trip = Trip(page=1, number=2, kind="fetch", address="https://two.example/a", other=true)
+  let load = fetch.Load(status=200, words="OK", address="https://two.example/a", type="application/json", body=copy(secret_body), said=["set-cookie", "key=secret", "x-hidden", "secret"])
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  push(load.said, "access-control-allow-origin", "*")
+  let answer = answer_for(own, stop, trip, load)
+  expect(contains(answer, words("secret")) and not contains(answer, "key=secret") and not contains(answer, "x-hidden"))
+  # With cookies it has to name this website, and to say that cookies are fine.
+  trip.cookies = true
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  load.said = ["access-control-allow-origin", "https://one.example"]
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  push(load.said, "access-control-allow-credentials", "true")
+  expect(contains(answer_for(own, stop, trip, load), "secret"))
+  load.said[1] = "https://one.example.evil.example"
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  # A script from elsewhere has to be one.
+  load.said = []
+  trip.kind = "script"
+  trip.cookies = false
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  load.type = "text/javascript"
+  expect(contains(answer_for(own, stop, trip, load), "secret"))
+  trip.kind = "module"
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  # Its own website, but the answer came from another one.
+  trip = Trip(page=1, number=2, kind="fetch", address="https://one.example/a")
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  load.address = "https://one.example/a"
+  expect(contains(answer_for(own, stop, trip, load), "secret"))
+  load.crossed = true
+  expect(not contains(answer_for(own, stop, trip, load), "secret"))
+  load.crossed = false
+  load.said = ["set-cookie", "key=hidden"]
+  expect(not contains(answer_for(own, stop, trip, load), "hidden"))
+
+fn test_addresses_of_scripts()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/a")
+  let page = web.pages[0]
+  let moves = whole(int(Tell.moves)) + whole(1)
+  hears(web, window, moves + words("https://one.example/b?c") + whole(0))
+  expect(page.address == "https://one.example/b?c")
+  for address in ["https://two.example/", "http://one.example/", "https://one.example:8443/", "https://one.example@two.example/", "file:///a", "about:blank", "javascript:1"]
+    hears(web, window, moves + words(address) + whole(0))
+    expect(page.address == "https://one.example/b?c")
+  hears(web, window, whole(int(Tell.goes)) + whole(1) + words("file:///etc/passwd") + whole(0))
+  expect(page.wanted == "")
+
+fn test_what_websites_keep()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  if not own
+    expect(false)
+    return
+  forget_stores(web)
+  hears(web, window, whole(int(Tell.stores)) + whole(1) + whole(0) + words("name") + whole(1) + words("one"))
+  save_stores(web, true)
+  expect(contains(store_words(web, own, true) + store_words(web, own, false), "name"))
+  let next = from_web(window, "https://two.example/")
+  let other = next.pages[0].own
+  if not other
+    expect(false)
+    return
+  expect(not contains(store_words(next, other, true) + store_words(next, other, false), "name"))
+  # No more than so much.
+  change_store(web, own, true, "large", true, join(filled(most_store + 1, "a"), ""))
+  expect(length(store_words(web, own, true)) < 1000)
+  forget_stores(web)
+  let empty = from_web(window, "https://one.example/")
+  let fresh = empty.pages[0].own
+  if fresh
+    expect(not contains(store_words(empty, fresh, true), "name"))

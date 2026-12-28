@@ -1,0 +1,277 @@
+# The scripts of a page, on the side with the page. `script`, a folder of Nonion, runs them. Whatever they want from outside goes to the
+# window as a message, and the window decides.
+use noice
+use nonion
+use script
+use inside
+use pictures
+use talk
+
+# How long scripts run before the page looks at what else there is, in thousandths of a second: less when the person did something.
+const one_turn = 12
+const short_turn = 4
+
+# The time between two pictures of a page that moves, in millionths of a second.
+const one_frame = 16000
+
+# How long one script may run before it is stopped, in thousandths of a second.
+const most_time: number64 = 10000.0
+
+# How long a page that is only half there waits for the rest before its first picture.
+const first_wait = 300000
+
+# How many lines for the console go to the window at once, and how long each can be.
+const most_lines = 100
+const most_line = 2000
+
+# Makes the engine for a page from what `open` brings.
+fn new_page(inside: Inside, t: Talk) -> Leaf
+  let address = next_words(t)
+  let leaf = Leaf(aims=next_yes(t), begun=clock())
+  let document = nonion.begin_reading(next_words(t))
+  document.address = address
+  let engine = script.new_engine()
+  engine.most_time = most_time
+  script.begin_page(engine, document, nonion.new_looks(max(inside.width, 1.0), max(inside.height, 1.0)))
+  let p = engine.pages[0]
+  p.agent = next_words(t)
+  p.languages = next_list(t)
+  p.referrer = next_words(t)
+  p.history_before = next_whole(t)
+  p.cookies = next_pairs(t)
+  p.local_store = next_pairs(t)
+  p.session_store = next_pairs(t)
+  p.is_hidden = not inside.seen
+  p.has_window_keys = inside.has_keys
+  # Scripts can ask for places before there are any.
+  let first = nonion.make_plan(p.documents[0], p.looks[0])
+  nonion.lay_out(p.documents[0], p.looks[0], first)
+  p.plans = [take first]
+  leaf.engine = engine
+  leaf.address = address
+  return leaf
+
+# Lets scripts go on for a moment, and asks for what they want.
+fn run_leaf(inside: Inside, leaf: Leaf, most: int)
+  let e = leaf.engine
+  if not e
+    return
+  # While words are measured, the page stays as it is. Or one that changes all the time would never be drawn.
+  if inside.waits or inside.width <= 0.0
+    return
+  if length(leaf.sheets) == 0 and (not leaf.dressed or not leaf.measured and has_body(e.pages[0].documents[0]))
+    # So that scripts get the right sizes, with the page's own fonts.
+    leaf.measured = has_body(e.pages[0].documents[0])
+    settle(inside, true)
+    if inside.waits
+      return
+  leaf.more = script.run_page(e, number64(most))
+  hear_scripts(inside, leaf, e)
+  if needs_frame(inside, leaf, e) and clock() - leaf.framed >= one_frame
+    leaf.framed = clock()
+    leaf.looked = true
+    script.begin_frame(e)
+    hear_scripts(inside, leaf, e)
+    # What a script changed for this picture belongs into it.
+    leaf.hurries = true
+    leaf.more = true
+
+# Whether something waits for the next picture. Those who only watch sizes need one after each change and not all the time.
+fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
+  let p = e.pages[0]
+  if not inside.seen or not leaf.is_drawn
+    return false
+  return length(p.frames) > 0 or length(p.scrolled) > 0 or length(p.watching) > 0 and not leaf.looked
+
+# How many thousandths of a second the page has nothing to do, or -1 when only a message can change that.
+fn time_to_rest(inside: Inside) -> int
+  if inside.waits or inside.width <= 0.0 or not contains(inside.leaves, inside.at)
+    return -1
+  let leaf = inside.leaves[inside.at]
+  let e = leaf.engine
+  if not e
+    return -1
+  if leaf.more
+    return 0
+  let out = -1
+  let timer = script.next_time(e)
+  if timer >= 0.0
+    out = int(min(timer, 1000000.0)) + 1
+    if not inside.seen and e.pages[0].is_loaded
+      # Nobody looks at it, so it doesn't have to be quick.
+      out = max(out, 1000)
+  if needs_frame(inside, leaf, e)
+    out = sooner(out, one_frame - clock() + leaf.framed)
+  if leaf.is_drawn
+    if e.pages[0].documents[0].stale > 0
+      out = sooner(out, time_to_settle(leaf))
+  else if not holds_back(leaf, e.pages[0])
+    out = 0
+  else if length(leaf.sheets) == 0
+    out = sooner(out, max(leaf.begun + first_wait - clock(), 20000))
+  return out
+
+fn sooner(out: int, micros: int) -> int
+  let time = max((micros + 999) // 1000, 0)
+  if out < 0
+    return time
+  return min(out, time)
+
+# A page that changes all the time gets its places again after a pause that is as long as the last time took, or longer.
+fn time_to_settle(leaf: Leaf) -> int
+  return max(leaf.settled + max(leaf.cost * 2, one_frame) - clock(), 0)
+
+# Whether it's too early for the first picture: the style sheets aren't there, or nothing that could be seen.
+fn holds_back(leaf: Leaf, p: script.Page) -> bool
+  if leaf.is_drawn
+    return false
+  if length(leaf.sheets) > 0
+    return true
+  let document = p.documents[0]
+  return not nonion.is_read(document) and (clock() - leaf.begun < first_wait or not has_body(document))
+
+# Whether there is anything in the body yet.
+fn has_body(document: nonion.Document) -> bool
+  for n in 1..length(document.nodes)
+    if nonion.name_of(document, n) == "body"
+      return n + 3 < length(document.nodes)
+  return false
+
+# What scripts want, as messages.
+fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
+  let p = e.pages[0]
+  while length(p.wants) > 0
+    let wants = take p.wants
+    p.wants = []
+    for want in wants
+      ask_for(inside, leaf, e, want)
+  if length(p.said) > 0
+    let said = take p.said
+    p.said = []
+    let out = ""
+    let from = max(length(said) - most_lines, 0)
+    for i in from..length(said)
+      out += words(said[i].kind) + words(slice(said[i].words, 0, whole_part(said[i].words, most_line)))
+    tell(inside, Tell.says, whole(length(said) - from) + out)
+
+fn ask_for(inside: Inside, leaf: Leaf, e: script.Engine, want: script.Want)
+  match want.what
+    script.Wants.load
+      push(leaf.loads, want.number)
+      let headers = list_words(want.headers)
+      tell(inside, Tell.loads, whole(want.number) + words(want.words) + words(want.method) + words(want.address) + headers + words(without_zeros(want.body)) + whole(yes(want.sends_cookies)) + words(want.redirects))
+    script.Wants.stop
+      forget_number(leaf.loads, want.number)
+      tell(inside, Tell.unloads, whole(want.number))
+    script.Wants.sheet
+      ask_files(inside, leaf, e, [want.address])
+    script.Wants.picture
+      want_picture(inside, leaf, e, want.address, want.words)
+    script.Wants.open
+      tell(inside, Tell.goes, words(want.address) + whole(yes(want.replaces)))
+    script.Wants.address
+      leaf.address = copy(want.address)
+      tell(inside, Tell.moves, words(want.address) + whole(yes(want.replaces)))
+    script.Wants.history
+      tell(inside, Tell.steps, whole(clamp_whole(want.by)))
+    script.Wants.reload
+      tell(inside, Tell.reloads, "")
+    script.Wants.close
+      tell(inside, Tell.ends, "")
+    script.Wants.alert
+      tell(inside, Tell.alerts, words(slice(want.words, 0, whole_part(want.words, most_line))))
+    script.Wants.cookie
+      tell(inside, Tell.cookie, words(want.words))
+    script.Wants.store
+      tell(inside, Tell.stores, whole(want.by) + words(without_zeros(want.address)) + whole(yes(want.has_words)) + words(without_zeros(want.words)))
+    script.Wants.done
+      tell(inside, Tell.done, "")
+    script.Wants.print
+      return
+
+fn forget_number(all: [int], one: int)
+  let at = find(all, one)
+  if at >= 0
+    remove(all, at)
+
+# The answer to `loads`.
+fn take_load(inside: Inside, t: Talk)
+  let which = next_whole(t)
+  let number = next_whole(t)
+  let there = next_yes(t)
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e or not contains(leaf.loads, number)
+    return
+  forget_number(leaf.loads, number)
+  leaf.more = true
+  if not there
+    script.lost_load(e, number)
+    return
+  let status = next_whole(t)
+  let about = next_words(t)
+  let address = next_words(t)
+  let headers = next_list(t)
+  script.got_load(e, number, status, about, address, headers, with_zeros(next_words(t)))
+
+# A page that comes back after another one: nothing that was on its way for it still comes.
+fn come_back(inside: Inside, leaf: Leaf)
+  let e = leaf.engine
+  if not e
+    return
+  let loads = take leaf.loads
+  leaf.loads = []
+  for number in loads
+    script.lost_load(e, number)
+  let sheets = take leaf.sheets
+  leaf.sheets = []
+  for name in sheets
+    ask_files(inside, leaf, e, [name])
+  let waited = take leaf.waited
+  leaf.waited = {}
+  for which, address in waited
+    want_picture(inside, leaf, e, address, address)
+  leaf.more = true
+
+# A picture that a script or an `img` waits for, by the address that the page has for it and the one where it is.
+fn want_picture(inside: Inside, leaf: Leaf, e: script.Engine, address: text, from: text)
+  let which = picture_number(inside, address, false)
+  if not contains(inside.wide, which)
+    inside.wide[which] = -1.0
+    inside.high[which] = -1.0
+    if starts_with(lower(slice(from, 0, min(length(from), 5))), "data:")
+      if not read_picture(inside, which, nonion.data_of(from))
+        inside.wide[which] = -2.0
+        inside.high[which] = -2.0
+    else
+      tell(inside, Tell.pictures, whole(1) + whole(which) + words(from))
+  if inside.wide[which] == -1.0
+    leaf.waited[which] = copy(address)
+  else
+    script.got_picture(e, address, inside.wide[which], inside.high[which])
+
+# Tells scripts that a picture is there now, or that it won't come.
+fn note_picture(inside: Inside, which: int)
+  if not contains(inside.wide, which) or inside.wide[which] == -1.0
+    return
+  for number, leaf in inside.leaves
+    let e = leaf.engine
+    if e and contains(leaf.waited, which)
+      let address = leaf.waited[which]
+      remove(leaf.waited, which)
+      leaf.more = true
+      script.got_picture(e, address, inside.wide[which], inside.high[which])
+
+# Goes to a step of the history that belongs to this page. `to` counts from its first one. A new one comes from the address bar.
+fn go_to_step(e: script.Engine, to: int, address: text, is_new: bool)
+  if not is_new
+    script.go_in_history(e, to)
+    return
+  let p = e.pages[0]
+  while length(p.entries) > p.entry_at + 1
+    pop(p.entries)
+  push(p.entries, script.Entered(address=address, state=script.run_script(e, "null", "")))
+  p.entry_at = length(p.entries) - 1
+  p.documents[0].address = address

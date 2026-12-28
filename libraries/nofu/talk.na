@@ -4,11 +4,13 @@
 use apart
 
 # From the window to the page.
-#   open      a number for the page, its address, whether to go to what the end of the address names, and the source
-#   show      a page of before: its number, the address, and the same
+#   open      a number for the page, its address, whether to go to what the end of the address names, and the source. Then for scripts:
+#             what the browser calls itself, the languages of the person, the address of the page before, how many steps came before this
+#             one, and the cookies, what the website keeps, and what it keeps for this tab only, as names and values
+#   show      a page of before: its number, the address, the same, which of its own steps that is, and whether it's a new one
 #   drop      forget the page with this number
 #   size      how wide and high the place of the page is
-#   files     the number of the question, and what is in each style sheet that was asked for
+#   files     the number of the question, and whether each style sheet that was asked for is there, with what is in it
 #   sizes     the number of the question, how far the letters of each font reach, and how wide each word is
 #   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there
 #   icon      the file with the small icon of the website
@@ -18,10 +20,15 @@ use apart
 #   pressed   where, which click in a row, and whether Shift and Ctrl are held
 #   released  where, and whether Ctrl is held
 #   turned    the wheel: where, and how far across and down
-#   typed     letters
-#   key       its name, and whether Ctrl, Shift and Alt are held
+#   typed     letters without a key, and whether they were pasted
+#   key       its name, whether Ctrl, Shift and Alt are held, and the letters that it writes
 #   scrolled  how far down the page is
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled
+#   seen      whether anybody can see the page
+#   focus     whether the page has the keys
+#   loaded    what a script asked for: the page, the number, and whether it's there. Then the status, its words, the address, the headers
+#             and the bytes
+#   cookies   the cookies of the page, as names and values, because an answer from the website changed them
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
@@ -43,7 +50,19 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   sends     a form: its address, the kind of what is in it, and that
 #   inside    another place on the same page: the address, and how far down that is, or -1
 #   warns     what to say about a field, and where that is
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns
+#   done      all of the page is there
+#   loads     what a script asks for: a number, what it's for, the method, the address, the headers, the bytes, whether cookies go along,
+#             and what to do when the website leads somewhere else
+#   unloads   the number of one that nobody waits for any more
+#   goes      another address, as if somebody had clicked on a link, and whether that takes the place of this step
+#   moves     another address for the same page, and the same
+#   steps     how many steps to go in the history
+#   reloads, ends     the page wants to load again, or to be closed
+#   alerts    something to say to the person
+#   cookie    one to keep, written as in the header
+#   stores    1 for what stays and 0 for what is for this tab only, the name, whether it stays, and the value
+#   says      lines for the console: of what kind, and the words
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says
 
 record Talk what="" at=0 bad=false
 
@@ -122,6 +141,36 @@ fn next_letters(t: Talk) -> text
     return out
   t.bad = true
   return ""
+
+fn next_list(t: Talk) -> [text]
+  let out: [text] = []
+  for i in 0..next_count(t)
+    if t.bad
+      return []
+    push(out, with_zeros(next_words(t)))
+  return out
+
+# Names and values.
+fn next_pairs(t: Talk) -> {text: text}
+  let out: {text: text} = {}
+  for i in 0..next_count(t)
+    if t.bad
+      return {}
+    let name = with_zeros(next_words(t))
+    out[name] = with_zeros(next_words(t))
+  return out
+
+fn list_words(all: [text]) -> text
+  let out = whole(length(all))
+  for one in all
+    out += words(without_zeros(one))
+  return out
+
+fn pair_words(all: {text: text}) -> text
+  let out = whole(length(all))
+  for name, value in all
+    out += words(without_zeros(name)) + words(without_zeros(value))
+  return out
 
 # Whether this is right UTF-8 without zeros.
 fn are_letters(what: text) -> bool

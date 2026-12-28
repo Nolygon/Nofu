@@ -8,6 +8,7 @@ use own
 use safe
 use saving
 use talk
+use trips
 
 # How long a website may take for the beginning of its answer, in millionths of a second.
 const most_silence = 20000000
@@ -49,9 +50,15 @@ fn begin_page(web: Web, own: Own, address: text) -> int
 # A part of a page, such as a style sheet. A page that came safely gets nothing that somebody on the way could have changed.
 # One from the internet gets nothing from the network at home, such as the pages of the router.
 fn begin_part(web: Web, from: Stop, address: text, accepts: text) -> int
+  return begin_part_with(web, from, address, fetch.Request(opens=false, accepts=accepts))
+
+fn begin_part_with(web: Web, from: Stop, address: text, take asks: fetch.Request) -> int
   if starts_with(lower(from.address), "https:") and not starts_with(lower(address), "https:")
     return 0
-  return begin_load(web, fetch.Request(address=address, from=from.address, opens=false, accepts=accepts, public=not from.near))
+  asks.address = address
+  asks.from = copy(from.address)
+  asks.public = not from.near
+  return begin_load(web, asks)
 
 fn begin_load(web: Web, asks: fetch.Request) -> int
   let net = web.internet
@@ -65,16 +72,23 @@ fn end_load(web: Web, id: int)
   if id > 0 and web.internet
     fetch.stop(web.internet, id)
 
-fn end_sheets(web: Web, own: Own)
-  if own.sheets
-    for id in own.sheets.ids
+# With `tells`, the page hears that they won't come.
+fn end_sheets(web: Web, own: Own, tells: bool)
+  for sheets in own.sheets
+    for id in sheets.ids
       end_load(web, id)
-  own.sheets = none
+    if tells
+      say_to(own, Ask.files, whole(sheets.ticket) + join(filled(length(sheets.ids), whole(0) + words("")), ""))
+  own.sheets = []
 
-fn end_loads(web: Web, own: Own)
+# Ends what the page still waits for.
+fn end_parts(web: Web, own: Own, tells: bool)
+  end_sheets(web, own, tells)
+  end_trips(web, own, tells)
+
+fn end_page_load(web: Web, own: Own)
   end_load(web, own.load)
   own.load = 0
-  end_sheets(web, own)
 
 # Uses what has come.
 fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
@@ -142,33 +156,39 @@ fn page_from(load: fetch.Load) -> Answer
     problem = f"The website answers with the number {load.status} and no page."
   return Answer(source=source, problem=problem, near=load.near)
 
-# Hands the style sheets on once all of them are there.
+# Hands the style sheets of each question on once all of them are there.
 fn take_sheets(web: Web, own: Own)
-  let sheets = own.sheets
-  if not sheets
-    return
+  let i = 0
+  while i < length(own.sheets)
+    if are_there(web, own.sheets[i])
+      let sheets = own.sheets[i]
+      if own.at >= 0 and own.stops[own.at].number == sheets.number
+        let out = whole(sheets.ticket)
+        for k, one in sheets.texts
+          out += whole(yes(sheets.good[k])) + words(one)
+        say_to(own, Ask.files, out)
+      remove(own.sheets, i)
+    else
+      i += 1
+
+fn are_there(web: Web, sheets: Sheets) -> bool
   let net = web.internet
+  let out = true
   for i, id in sheets.ids
     if id == 0
       continue
     if net
       if not is_over(net, id, sheets.since)
+        out = false
         continue
       let load = fetch.look(net, id)
       if load
         if load.problem == "" and load.status < 400 and is_sheet(load)
           sheets.texts[i] = fetch.page_text(load)
+          sheets.good[i] = true
       fetch.stop(net, id)
     sheets.ids[i] = 0
-  for id in sheets.ids
-    if id != 0
-      return
-  if own.at >= 0 and own.stops[own.at].number == sheets.number
-    let out = whole(sheets.ticket)
-    for one in sheets.texts
-      out += words(one)
-    say_to(own, Ask.files, out)
-  own.sheets = none
+  return out
 
 # Cookies can be in the folder although nothing was loaded since the program began.
 fn forget_cookies(web: Web)

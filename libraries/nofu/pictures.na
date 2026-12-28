@@ -5,6 +5,8 @@ use noice
 use nofu
 use nonion
 use inside
+use running
+use script
 use internet
 use own
 use safe
@@ -87,12 +89,17 @@ fn take_picture(inside: Inside, which: int, data: text)
     inside.high[which] = -2.0
   if contains(inside.wide, which)
     place_again(inside)
+  note_picture(inside, which)
 
 # Everything gets its place again.
 fn place_again(inside: Inside)
   for number, leaf in inside.leaves
-    if leaf.document
-      leaf.document.stale = max(leaf.document.stale, 2)
+    let e = leaf.engine
+    if e
+      let document = e.pages[0].documents[0]
+      document.stale = max(document.stale, 2)
+      # It has to be asked again which fonts there are.
+      leaf.plans = []
 
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
@@ -134,13 +141,23 @@ fn part_of_drawing(data: text, name: text) -> text
     return data
   return "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"96\"" + slice(rest, 0, end) + "</svg>"
 
-# The window has no room for it any more, so a page that needs it asks again.
+# The window has no room for it any more, or stopped getting it, so a page that needs it asks again.
 fn forget_size(inside: Inside, which: int)
+  if contains(inside.font_at, which)
+    let address = inside.font_at[which]
+    remove(inside.font_at, which)
+    if contains(inside.fonts, address) and inside.fonts[address].state == 0
+      remove(inside.fonts, address)
+    return
+  if contains(inside.leaves, inside.at)
+    let leaf = inside.leaves[inside.at]
+    let e = leaf.engine
+    if e and contains(leaf.waited, which)
+      script.got_picture(e, leaf.waited[which], -2.0, -2.0)
+      remove(leaf.waited, which)
   if contains(inside.wide, which)
     remove(inside.wide, which)
-    for number, leaf in inside.leaves
-      if leaf.document
-        leaf.document.stale = max(leaf.document.stale, 2)
+    place_again(inside)
 
 # From here on, the side with the window.
 
@@ -202,6 +219,7 @@ fn take_ways(web: Web, own: Own)
 fn end_ways(web: Web, own: Own)
   for way in own.ways
     end_load(web, way.id)
+    say_to(own, Ask.forget, whole(way.which))
   own.ways = []
 
 # The dots of a picture, from the page.

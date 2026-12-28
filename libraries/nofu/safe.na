@@ -47,6 +47,139 @@ fn site_of(address: text, near: bool) -> text
     return out + " near"
   return out
 
+# What scripts ask for. A script may send nearly anything to its own website. To others it may only send what a form could send as well,
+# unless that website has said yes before, and it only gets to read what that website shows to everybody or to this page. The page's own
+# engine keeps to the same rules, but a stranger may have it by now.
+
+# A yes from another website: what may be sent to this address, with "*" for everything.
+record Grant address="" methods:[text] headers:[text] cookies=false
+
+# The origin that a page has for others. Files have none.
+fn origin_of_page(address: text) -> text
+  if is_web(address)
+    return lower(fetch.origin_of(address))
+  return "null"
+
+fn is_other(from: text, to: text) -> bool
+  return not is_web(from) or origin_of_page(from) != origin_of_page(to)
+
+fn is_word_of_header(what: text) -> bool
+  if what == "" or length(what) > 200
+    return false
+  for i in 0..length(what)
+    let c = what[i]
+    if not (c >= 48 and c <= 57 or c >= 65 and c <= 90 or c >= 97 and c <= 122 or contains([33, 35, 36, 37, 38, 39, 42, 43, 45, 46, 94, 95, 96, 124, 126], c))
+      return false
+  return true
+
+# Whether a page may set this header, by its name in small letters. The others say who asks and how, and are ours.
+fn may_set(name: text) -> bool
+  if starts_with(name, "sec-") or starts_with(name, "proxy-") or starts_with(name, "access-control-")
+    return false
+  return not contains(["accept-charset", "accept-encoding", "connection", "content-length", "cookie", "cookie2", "date", "dnt", "expect", "host", "keep-alive", "origin", "referer", "set-cookie", "te", "trailer", "transfer-encoding", "upgrade", "user-agent", "via", "x-http-method", "x-http-method-override", "x-method-override"], name)
+
+# Whether a form could send this header, too.
+fn is_plain_header(name: text, value: text) -> bool
+  if length(value) > 128
+    return false
+  if name == "content-type"
+    return contains(["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"], lower(trim(split(value + ";", ";")[0])))
+  return contains(["accept", "accept-language", "content-language"], name)
+
+fn is_plain_request(method: text, headers: [text]) -> bool
+  if not contains(["GET", "HEAD", "POST"], method)
+    return false
+  for i in 0..length(headers) // 2
+    if not is_plain_header(lower(headers[i * 2]), headers[i * 2 + 1])
+      return false
+  return true
+
+# The headers that go out: those that a page may set, without line breaks.
+fn clean_headers(headers: [text]) -> [text]
+  let out: [text] = []
+  for i in 0..length(headers) // 2
+    let name = lower(headers[i * 2])
+    if is_word_of_header(name) and may_set(name) and length(out) < 400
+      push(out, name, replace(replace(trim(headers[i * 2 + 1]), "\r", " "), "\n", " "))
+  return out
+
+fn is_granted(grants: [Grant], address: text, method: text, headers: [text], cookies: bool) -> bool
+  for grant in grants
+    if grant.address != before_sign(address) or cookies and not grant.cookies
+      continue
+    let all = contains(grant.headers, "*") and not cookies
+    let good = contains(["GET", "HEAD", "POST"], method) or contains(grant.methods, method) or contains(grant.methods, "*") and not cookies
+    for i in 0..length(headers) // 2
+      let name = lower(headers[i * 2])
+      good = good and (is_plain_header(name, headers[i * 2 + 1]) or contains(grant.headers, name) or all and name != "authorization")
+    if good
+      return true
+  return false
+
+fn header_of(load: fetch.Load, name: text) -> text
+  let out: [text] = []
+  for i in 0..length(load.said) // 2
+    if load.said[i * 2] == name
+      push(out, load.said[i * 2 + 1])
+  return join(out, ", ")
+
+fn words_between(what: text) -> [text]
+  let out: [text] = []
+  for one in split(what, ",")
+    if trim(one) != ""
+      push(out, trim(one))
+  return out
+
+# Whether another website lets this page read its answer.
+fn lets_read(load: fetch.Load, page: text, cookies: bool) -> bool
+  let who = trim(header_of(load, "access-control-allow-origin"))
+  let own = origin_of_page(page)
+  if load.tainted
+    own = "null"
+  if who != own and (who != "*" or cookies)
+    return false
+  return not cookies or header_of(load, "access-control-allow-credentials") == "true"
+
+# Whether an answer can be a script. Without this, a page could ask for anything as one and read it in its own process.
+fn may_be_script(load: fetch.Load) -> bool
+  let type = lower(trim(split(load.type + ";", ";")[0]))
+  if contains(type, "javascript") or contains(type, "ecmascript") or type == "text/jscript" or type == "text/livescript"
+    return true
+  if not contains(["", "text/plain", "application/octet-stream", "binary/octet-stream"], type) or lower(trim(header_of(load, "x-content-type-options"))) == "nosniff"
+    return false
+  let start = trim(first_of(load.body, 1024))
+  if starts_with(start, from_bytes([239, 187, 191]))
+    start = trim(slice(start, 3, length(start)))
+  for sign in ["<", "[", ")]}", "{\"", "{ \"", "{\n", "{\r", "%PDF", "PK"]
+    if starts_with(start, sign)
+      return false
+  return true
+
+# Those headers of an answer that a page may read.
+fn shown_headers(load: fetch.Load, other: bool, cookies: bool) -> [text]
+  let out: [text] = []
+  let named: [text] = []
+  for word in words_between(header_of(load, "access-control-expose-headers"))
+    push(named, lower(word))
+  let all = contains(named, "*") and not cookies
+  for i in 0..length(load.said) // 2
+    let name = load.said[i * 2]
+    if name == "set-cookie" or name == "set-cookie2"
+      continue
+    if other and not all and not contains(named, name) and not starts_with(name, "access-control-") and not contains(["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"], name)
+      continue
+    push(out, name, load.said[i * 2 + 1])
+  return out
+
+# Whether a page may show this as its own address: the same website, or the same file.
+fn may_move(from: text, to: text) -> bool
+  if is_web(from)
+    return is_web(to) and origin_of_page(from) == origin_of_page(to)
+  return before_question(from) == before_question(to)
+
+fn before_question(address: text) -> text
+  return split(before_sign(address) + "?", "?")[0]
+
 # The first bytes of an answer.
 fn first_of(what: bytes, most: int) -> text
   let out: [int] = []

@@ -1,0 +1,303 @@
+# What scripts ask for, on the side with the window: loads, cookies, and what websites keep on this computer. `safe.na` has the rules.
+use fetch
+use noice
+use nofu
+use nonion
+use internet
+use own
+use pictures
+use safe
+use talk
+
+# A load for a script: the number of the page, the one that the script has for it, and the one of `fetch`. `kind` says what it is for, as
+# in `Want.words` of Nonion's `script`. `asks_first` is true when it only asks another website whether something may be sent.
+record Trip page=0 number=0 id=0 since=0 kind="" address="" other=false cookies=false asks_first=false
+
+# What one website keeps on this computer. `file` is "" for what goes with the tab.
+record Store words:{text: text} size=0 file="" changed=false saved=0
+
+# How many loads of scripts can be on their way at once, and how many yeses of other websites are remembered.
+const most_trips = 1000
+const most_grants = 1000
+
+# How much an answer can have for a script, how much a website can keep, and in how many pieces.
+const most_answer = 134217728
+const most_store = 10485760
+const most_names = 100000
+
+fn lost(own: Own, page: int, number: int)
+  say_to(own, Ask.loaded, whole(page) + whole(number) + whole(0))
+
+# Begins what a script asks for, or says that it can't be had.
+fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk)
+  let trip = Trip(page=stop.number, number=next_whole(t), since=clock())
+  trip.kind = next_words(t)
+  let method = next_words(t)
+  let address = real_address(next_letters(t))
+  let headers = next_list(t)
+  let body = with_zeros(next_words(t))
+  trip.cookies = next_yes(t)
+  let redirects = next_words(t)
+  if t.bad or not contains(["fetch", "ask", "script", "module", "nothing"], trip.kind) or not contains(["follow", "error", "manual"], redirects)
+    t.bad = true
+    return
+  if is_file_address(address)
+    file_trip(own, stop, trip, address)
+    return
+  if not is_web(address) or not is_word_of_header(method) or contains(["CONNECT", "TRACE", "TRACK"], upper(method)) or length(own.trips) >= most_trips
+    lost(own, trip.page, trip.number)
+    return
+  trip.address = address
+  trip.other = is_other(stop.address, address)
+  let clean = clean_headers(headers)
+  let asks = fetch.Request(opens=false, method=method, body=body, headers=copy(clean), redirects=redirects)
+  let wanted: {text: text} = {}
+  for i in 0..length(headers) // 2
+    wanted[lower(headers[i * 2])] = headers[i * 2 + 1]
+  asks.names_origin = contains(wanted, "origin")
+  asks.cookies = "none"
+  if trip.cookies
+    # What a page sends to its own website with cookies doesn't take those of the next one along.
+    asks.cookies = "all"
+    if not trip.other
+      asks.cookies = "first"
+  if method == "OPTIONS" and contains(wanted, "access-control-request-method")
+    # A question that browsers ask by themselves. It says what would come and nothing else.
+    trip.asks_first = true
+    trip.cookies = false
+    asks.cookies = "none"
+    asks.body = ""
+    asks.redirects = "error"
+    asks.names_origin = true
+    asks.headers = ["access-control-request-method", only_words(wanted["access-control-request-method"])]
+    if contains(wanted, "access-control-request-headers")
+      push(asks.headers, "access-control-request-headers", only_words(wanted["access-control-request-headers"]))
+  else if not is_plain_request(method, clean)
+    if trip.other and not is_granted(own.grants, address, method, clean, trip.cookies)
+      lost(own, trip.page, trip.number)
+      return
+    # Another website would have to be asked first.
+    if redirects == "follow"
+      asks.redirects = "same"
+  trip.id = begin_part_with(web, stop, address, asks)
+  if trip.id == 0
+    lost(own, trip.page, trip.number)
+    return
+  push(own.trips, trip)
+
+# Letters, commas and such, for a header.
+fn only_words(what: text) -> text
+  let out: [text] = []
+  for one in words_between(what)
+    if is_word_of_header(one)
+      push(out, one)
+  return join(out, ",")
+
+# A page from the disk gets scripts from there, and nothing else.
+fn file_trip(own: Own, stop: Stop, trip: Trip, address: text)
+  let file = lower(local_file(address))
+  if not may_open(stop.address, address) or not contains(["script", "module"], trip.kind) or not (ends_with(file, ".js") or ends_with(file, ".mjs"))
+    lost(own, trip.page, trip.number)
+    return
+  let what = read_file(local_file(address)) else problem
+    lost(own, trip.page, trip.number)
+    return
+  say_to(own, Ask.loaded, whole(trip.page) + whole(trip.number) + whole(1) + whole(200) + words("OK") + words(address) + list_words(["content-type", "text/javascript", "access-control-allow-origin", "null"]) + words(without_zeros(what)))
+
+fn end_trip(web: Web, own: Own, page: int, number: int)
+  for i, trip in own.trips
+    if trip.page == page and trip.number == number
+      end_load(web, trip.id)
+      remove(own.trips, i)
+      return
+
+# Ends all of them. The page still hears that when somebody only stopped it.
+fn end_trips(web: Web, own: Own, tells: bool)
+  for trip in own.trips
+    end_load(web, trip.id)
+    if tells
+      lost(own, trip.page, trip.number)
+  own.trips = []
+
+# Hands on what has come.
+fn take_trips(web: Web, own: Own)
+  let net = web.internet
+  if not net or length(own.trips) == 0
+    return
+  let any = false
+  let i = 0
+  while i < length(own.trips)
+    let trip = own.trips[i]
+    if trip.kind == "script" or trip.kind == "module"
+      if not is_over(net, trip.id, trip.since)
+        i += 1
+        continue
+    else if not fetch.is_done(net, trip.id)
+      # An answer to a script may take its time.
+      i += 1
+      continue
+    let stop = stop_of_page(own, trip.page)
+    let load = fetch.look(net, trip.id)
+    if stop and load
+      say_to(own, Ask.loaded, answer_for(own, stop, trip, load))
+      any = true
+    fetch.stop(net, trip.id)
+    remove(own.trips, i)
+  if any and own.at >= 0
+    tell_cookies(web, own, own.stops[own.at])
+
+# What a script gets to see of an answer.
+fn answer_for(own: Own, stop: Stop, trip: Trip, load: fetch.Load) -> text
+  let head = whole(trip.page) + whole(trip.number)
+  if load.problem != "" or length(load.body) > most_answer
+    return head + whole(0)
+  let other = trip.other or load.crossed or is_other(stop.address, load.address)
+  let about = head + whole(1) + whole(load.status) + words(clean_letters(load.words)) + words(load.address)
+  if trip.asks_first
+    if lets_read(load, stop.address, false) and load.status >= 200 and load.status < 300
+      note_grant(own, trip, load)
+    return about + list_words(shown_headers(load, true, false)) + words("")
+  if trip.kind == "nothing"
+    return head + whole(1) + whole(204) + words("") + words(trip.address) + whole(0) + words("")
+  if other
+    let good = lets_read(load, stop.address, trip.cookies)
+    if trip.kind == "script" and not good and not may_be_script(load)
+      return head + whole(0)
+    if trip.kind != "script" and not good
+      # Only that something came. Not even what it was.
+      return head + whole(1) + whole(200) + words("") + words(trip.address) + whole(0) + words("")
+  return about + list_words(shown_headers(load, other, trip.cookies)) + words(packed(load.body, length(load.body)))
+
+fn clean_letters(what: text) -> text
+  if are_letters(what)
+    return what
+  return ""
+
+fn note_grant(own: Own, trip: Trip, load: fetch.Load)
+  if length(own.grants) >= most_grants
+    remove(own.grants, 0)
+  let grant = Grant(address=before_sign(trip.address))
+  grant.methods = words_between(header_of(load, "access-control-allow-methods"))
+  for word in words_between(header_of(load, "access-control-allow-headers"))
+    push(grant.headers, lower(word))
+  grant.cookies = header_of(load, "access-control-allow-credentials") == "true" and trim(header_of(load, "access-control-allow-origin")) != "*"
+  push(own.grants, grant)
+
+# Cookies.
+
+fn cookies_at(web: Web, address: text) -> [text]
+  let net = web.internet
+  if not net or not is_web(address)
+    return []
+  return fetch.page_cookies(net, address)
+
+fn cookie_words(all: [text]) -> text
+  let out = whole(length(all) // 2)
+  for one in all
+    out += words(one)
+  return out
+
+# Tells the page when the website changed its cookies.
+fn tell_cookies(web: Web, own: Own, stop: Stop)
+  let now = cookie_words(cookies_at(web, stop.address))
+  if now == own.cookies or stop.number == 0
+    return
+  own.cookies = now
+  say_to(own, Ask.cookies, whole(stop.number) + now)
+
+fn keep_cookie_of(web: Web, own: Own, stop: Stop, what: text)
+  let net = web.internet
+  if not net or not is_web(stop.address)
+    return
+  fetch.keep_page_cookie(net, stop.address, what)
+  # The page knows it already.
+  own.cookies = cookie_words(cookies_at(web, stop.address))
+
+# What websites keep: `localStorage` is for all tabs and stays in the folder of the program, `sessionStorage` goes with the tab.
+
+fn store_of(web: Web, own: Own, stays: bool) -> Store
+  let site = own.site
+  # A page without an address of its own keeps nothing.
+  if stays and (starts_with(site, "http") or site == "file:")
+    if not contains(web.stores, site)
+      web.stores[site] = read_store(web, site)
+    return web.stores[site]
+  if not contains(own.stores, site)
+    own.stores[site] = Store()
+  return own.stores[site]
+
+fn store_words(web: Web, own: Own, stays: bool) -> text
+  let store = store_of(web, own, stays)
+  return pair_words(store.words)
+
+fn change_store(web: Web, own: Own, stays: bool, name: text, there: bool, value: text)
+  let store = store_of(web, own, stays)
+  let size = store.size
+  if contains(store.words, name)
+    size -= length(name) + length(store.words[name])
+  if there
+    size += length(name) + length(value)
+    if size > most_store or length(store.words) >= most_names
+      return
+    store.words[name] = value
+  else if contains(store.words, name)
+    remove(store.words, name)
+  else
+    return
+  store.size = size
+  store.changed = true
+
+fn store_folder(web: Web) -> text
+  return web.folder + "/stores"
+
+# The first line of the file is the website, in case two ever get the same name.
+fn read_store(web: Web, site: text) -> Store
+  let out = Store()
+  if web.folder == "" or site == ""
+    return out
+  let name = ""
+  let hash = fetch.try_hash(256, bytes_from(site))
+  for i in 0..min(length(hash), 16)
+    name += slice("0123456789abcdef", get_byte(hash, i) // 16, get_byte(hash, i) // 16 + 1) + slice("0123456789abcdef", get_byte(hash, i) % 16, get_byte(hash, i) % 16 + 1)
+  out.file = store_folder(web) + "/" + name
+  let what = read_file(out.file) else ""
+  if what == ""
+    return out
+  let t = Talk(what=what)
+  if next_words(t) != site
+    return out
+  let all = next_pairs(t)
+  if t.bad
+    return out
+  for key, value in all
+    out.size += length(key) + length(value)
+  out.words = all
+  return out
+
+fn bytes_from(what: text) -> bytes
+  let out = bytes(length(what))
+  for i in 0..length(what)
+    put_byte(out, i, what[i])
+  return out
+
+# Writes those that changed. A large one waits longer.
+fn save_stores(web: Web, now: bool)
+  for site, store in web.stores
+    if not store.changed or store.file == "" or not now and clock() - store.saved < 2000000 + store.size
+      continue
+    store.changed = false
+    store.saved = clock()
+    create_folder(store_folder(web)) else problem
+      continue
+    fetch.save_privately(store.file, words(site) + pair_words(store.words)) else problem
+      # It stays as it was, and is written after the next change.
+      continue
+
+fn forget_stores(web: Web)
+  web.stores = {}
+  if web.folder == ""
+    return
+  let files = list_folder(store_folder(web)) else []
+  for file in files
+    delete_file(store_folder(web) + "/" + file) else problem
+      continue

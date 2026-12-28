@@ -3,6 +3,7 @@
 use noice
 use nofu
 use inside
+use running
 use locks
 use talk
 use objects
@@ -352,6 +353,14 @@ fn wait_for_answer(link: Link, most: int)
     put_int32(one, 4, 1)
     u_poll(one, 1, most)
 
+# Waits until the window says something, for so many thousandths of a second at most.
+fn wait_for_window(link: Link, most: int)
+  if platform() == "windows"
+    if counter(link, to_wrote) == link.read
+      w_wait(link.wakes, most)
+  else if platform() == "linux" or platform() == "linux-arm"
+    wait_for_answer(link, most)
+
 # Whether the page said something that nobody read yet. On Linux, the window wakes for that by itself.
 fn has_more(link: Link) -> bool
   if platform() == "windows"
@@ -479,7 +488,11 @@ fn live(words_of: [text])
   lock_page()
   let inside = Inside()
   while not link.broken
-    for one in take_in(inside, messages_of(link, true))
+    let rest = time_to_rest(inside)
+    if rest > 0
+      wait_for_window(link, rest)
+    # An answer of -1 means that only the window can change anything.
+    for one in take_in(inside, messages_of(link, rest < 0))
       send_to(link, one)
     push_out(link)
     while link.left != "" and not link.broken

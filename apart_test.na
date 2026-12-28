@@ -106,6 +106,15 @@ fn main()
   until_title(window, ui, web, 0, "Two")
   check(web.pages[0].process == process, "a page brings its own font, and a damaged one doesn't hurt")
 
+  # Scripts of the page, also one in a file of its own, and what they keep.
+  put(folder + "/part.js", "export const word = 'Part'")
+  put(folder + "/scripts.html", "<title>Scripts</title><body style='margin:0'><div id=a style='height:80px'>press</div><script type=module>import {word} from './part.js'; localStorage.word = word; crypto.getRandomValues(new Uint8Array(8)); setTimeout(() => document.title = localStorage.word, 20)</script><script>a.onclick = () => { history.pushState(1, '', '#pressed'); document.title = 'Pressed ' + location.hash }</script>")
+  nofu.go(web.pages[0], at("scripts.html"))
+  until_title(window, ui, web, 0, "Part")
+  click(window, ui, web, 20.0, 60.0)
+  until_title(window, ui, web, 0, "Pressed #pressed")
+  check(ends_with(web.pages[0].address, "#pressed") and web.pages[0].can_go_back, "scripts hear a click and change the address")
+
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
   until_title(window, ui, web, 0, "Much")

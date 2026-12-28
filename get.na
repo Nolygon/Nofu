@@ -4,13 +4,16 @@
 #
 # To use a Noice or a Nonion with changes of your own, name its folder in the environment variable NOICE or NONION.
 const noice = "e036d6b691e999495d2781c90708143fcb0919117e1ae34fc4920acf6e775949"
-const nonion = "7d90ef1f892b06c11209d421812acd80592806b7"
+const nonion = "7ec86af5260cbc047be3eb63438b288764523b92"
 
 fn main()
   get("Noice", "noice", environment("NOICE"), noice) else problem
     print_error(problem.message)
     exit(1)
   get("Nonion", "nonion", environment("NONION"), nonion) else problem
+    print_error(problem.message)
+    exit(1)
+  get("Nonion", "script", environment("NONION"), nonion) else problem
     print_error(problem.message)
     exit(1)
   get("Nonion", "fetch", environment("NONION"), nonion) else problem

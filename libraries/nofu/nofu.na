@@ -11,6 +11,7 @@ use apart
 use internet
 use own
 use saving
+use trips
 use webview2
 
 # Web pages for one window.
@@ -43,6 +44,10 @@ record Web
   folder=""
   internet:fetch.Web
   gone:[int]
+  # What websites keep on this computer, by their address, and how large pages were the last time.
+  stores:{text: Store}
+  last_width=1024.0
+  last_height=700.0
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -55,6 +60,7 @@ record Web
 #                    `noice.set_full` and by showing nothing but the page
 #   picture          the small picture of the website as a PNG file, or no bytes when it has none
 #   pictures         how often `picture` changed, so that a program knows when to load it again
+#   said             the newest lines that scripts wrote to the console, such as "error: ...". The program can empty it
 #   number           for `close_page` and `page_with`
 #   process          the number that the system gives the process of this page, or 0 while it has none of its own
 record Page
@@ -69,6 +75,7 @@ record Page
   full=false
   picture:bytes
   pictures=0
+  said:[text]
   number=0
   process=0
   # The rest is for Nofu itself.
@@ -335,10 +342,11 @@ fn close_page(web: Web, number: int)
       remove(web.pages, i)
       return
 
-# Forgets all cookies, and with them the sign-ins. With WebView2 it does nothing.
+# Forgets all cookies and what else websites keep, and with them the sign-ins. With WebView2 it does nothing.
 fn clear_cookies(web: Web)
   if web.engine == "Nonion"
     forget_cookies(web)
+    forget_stores(web)
 
 # Closes all pages. Call it before `noice.close_window` in a program that goes on after that.
 fn close_web(web: Web)
@@ -350,6 +358,8 @@ fn close_web(web: Web)
   for page in web.pages
     close_own(web, page)
   end_downloads(web)
+  save_stores(web, true)
+  web.stores = {}
   if web.internet
     # That also keeps the cookies for the next time.
     fetch.close(web.internet)
