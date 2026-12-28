@@ -60,6 +60,11 @@ fn weigh(inside: Inside)
     let name = remove(left, best)
     push(out, f"{name} {in_mb(scale.parts[name])} ({scale.counts[name]})")
   tell(inside, Tell.says, whole(1) + words("log") + words(f"weight in MB: {in_mb(total)} known, {length(inside.leaves)} kept, {pages} pages. " + join(out, ", ")))
+  for number, leaf in inside.leaves
+    let e = leaf.engine
+    if e
+      # The heap above counts free blocks too, and also those that the system has back.
+      tell(inside, Tell.says, whole(1) + words("log") + words("script heap of one: " + script.heap_weight(e)))
 
 fn in_mb(size: int) -> text
   let tenths = size * 10 // 1048576
