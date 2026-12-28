@@ -1,5 +1,6 @@
 # The side with the page. Nonion does the work here. It knows only what the other side tells it: it has no window, no files and no
 # internet, so this can run in a process that isn't allowed to have them. `talk.na` says what the two sides tell each other.
+use canvases
 use noice
 use nonion
 use script
@@ -82,6 +83,13 @@ record Inside
   font_at:{int: text}
   cuts:{text: int}
   tried:[noice.Shapes]
+  # The fonts for canvases, which kinds were asked for, and which state of each canvas the window has.
+  letters:[Letters]
+  asked_letters:{text: bool}
+  handed:{int: int}
+  # The files of pictures by their number, and how many bytes they have.
+  files:{int: Kept}
+  kept=0
   cut_size=0
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
   asked_files:{int: [text]}
@@ -146,11 +154,17 @@ fn hear_one(inside: Inside, message: text)
     take_sizes(inside, t)
   else if kind == int(Ask.picture)
     let which = next_whole(t)
-    take_picture(inside, which, with_zeros(next_words(t)))
+    let data = with_zeros(next_words(t))
+    take_picture(inside, which, data, next_yes(t))
   else if kind == int(Ask.icon)
     read_icon(inside, with_zeros(next_words(t)))
+  else if kind == int(Ask.letters)
+    take_letters(inside, t)
   else if kind == int(Ask.forget)
-    forget_size(inside, next_whole(t))
+    let which = next_whole(t)
+    forget_surface(inside, which)
+    drop_file(inside, which)
+    forget_size(inside, which)
   else if kind == int(Ask.loaded)
     take_load(inside, t)
   else if kind == int(Ask.cookies)
@@ -536,8 +550,11 @@ fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
   if document.copied != ""
     tell(inside, Tell.copied, words(document.copied))
     document.copied = ""
+  find_letters(inside, leaf, document, looks)
+  give_drawables(inside, document)
   if inside.waits or document.stale > 0
     return
+  send_surfaces(inside, document, plan)
   if leaf.aims and (nonion.is_read(document) or nonion.aim(document, after_sign(document.address)) > 0)
     leaf.aims = false
     let aim = nonion.aim(document, after_sign(document.address))
@@ -667,7 +684,10 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
       parts += words(word.what)
     else if kind == nonion.Draw.picture or kind == nonion.Draw.tinted
       let picture = plan.pictures[one.which]
-      parts += whole(number_of(inside, nonion.resolve(nonion.base(document), picture.address), picture))
+      if picture.surface > 0
+        parts += whole(surface_number(inside, int(picture.surface)))
+      else
+        parts += whole(number_of(inside, nonion.resolve(nonion.base(document), picture.address), picture))
       parts += whole(length(one.part))
       for edge in one.part
         parts += fine(edge)

@@ -27,8 +27,8 @@ const most_ways = 1000
 # A picture for the window: what draws it, and the page that needed it last.
 record Shot painting:noice.Painting number=0
 
-# One that is on its way, by its own number and the one that `fetch` has for it.
-record Way which=0 id=0 since=0 font=false
+# One that is on its way, by its own number and the one that `fetch` has for it. `home` is the website that wants it.
+record Way which=0 id=0 since=0 font=false home=""
 
 # The number that both sides have for the picture at an address.
 fn picture_number(inside: Inside, address: text, shape: bool) -> int
@@ -78,12 +78,14 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
   if length(asks) > 0
     tell(inside, Tell.pictures, whole(length(asks)) + join(asks, ""))
 
-fn take_picture(inside: Inside, which: int, data: text)
+fn take_picture(inside: Inside, which: int, data: text, foreign: bool)
   if contains(inside.font_at, which)
     take_font(inside, inside.font_at[which], data)
     place_again(inside)
     return
-  if not read_picture(inside, which, data)
+  if read_picture(inside, which, data)
+    keep_file(inside, which, data, foreign)
+  else
     # It won't come.
     inside.wide[which] = -2.0
     inside.high[which] = -2.0
@@ -111,9 +113,7 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
     return false
   inside.wide[which] = number(painting.w)
   inside.high[which] = number(painting.h)
-  let less = min(1.0, min(sqrt(number(most_handed) / number(painting.w * painting.h)), 8192.0 / number(max(painting.w, painting.h))))
-  if less < 1.0
-    painting = noice.painting_sized(painting, max(int(number(painting.w) * less), 1), max(int(number(painting.h) * less), 1))
+  painting = smaller(painting)
   if contains(inside.shapes, which)
     # The window gives it a color.
     for i in 0..painting.w * painting.h
@@ -124,6 +124,13 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
     nonion.tone_dots(inside.tones[which], painting.dots, painting.w * painting.h)
   tell(inside, Tell.dots, whole(which) + whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))
   return true
+
+# A picture that isn't too large for the window.
+fn smaller(take painting: noice.Painting) -> noice.Painting
+  let less = min(1.0, min(sqrt(number(most_handed) / number(painting.w * painting.h)), 8192.0 / number(max(painting.w, painting.h))))
+  if less < 1.0
+    return noice.painting_sized(painting, max(int(number(painting.w) * less), 1), max(int(number(painting.h) * less), 1))
+  return painting
 
 # One `<symbol>` of an SVG file as a file of its own, large enough to stay sharp.
 fn part_of_drawing(data: text, name: text) -> text
@@ -178,13 +185,13 @@ fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
     if from and is_web(address) and length(own.ways) < most_ways
       let id = begin_part(web, from, address, accepts)
       if id > 0
-        push(own.ways, Way(which=which, id=id, since=clock(), font=font))
+        push(own.ways, Way(which=which, id=id, since=clock(), font=font, home=fetch.origin_of(from.address)))
         continue
     let data = ""
     if from and is_file_address(address)
       if may_open(from.address, address)
         data = part_from_disk(address, font)
-    say_to(own, Ask.picture, whole(which) + words(without_zeros(data)))
+    say_to(own, Ask.picture, whole(which) + words(without_zeros(data)) + whole(1))
 
 # A picture or a font from a file, and nothing else.
 fn part_from_disk(address: text, font: bool) -> text
@@ -208,11 +215,13 @@ fn take_ways(web: Web, own: Own)
       i += 1
       continue
     let data = ""
+    let foreign = true
     let load = fetch.look(net, way.id)
     if load
       if load.problem == "" and load.status < 400 and may_have(way.font, first_of(load.body, 4096))
         data = packed(load.body, length(load.body))
-    say_to(own, Ask.picture, whole(way.which) + words(data))
+        foreign = load.crossed or fetch.origin_of(load.address) != way.home
+    say_to(own, Ask.picture, whole(way.which) + words(data) + whole(yes(foreign)))
     fetch.stop(net, way.id)
     remove(own.ways, i)
 

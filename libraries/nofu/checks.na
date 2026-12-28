@@ -182,7 +182,7 @@ fn test_nothing_from_home()
         if load.done
           expect(contains(load.problem, "network at home"))
       take_ways(web, own)
-    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words(""))
+    expect(length(own.ways) == 0 and own.sends[length(own.sends) - 1] == whole(int(Ask.picture)) + whole(7) + words("") + whole(1))
 
 fn load_words(number: int, kind: text, method: text, address: text, headers: [text], cookies: bool, redirects: text) -> text
   return whole(int(Tell.loads)) + whole(1) + whole(number) + words(kind) + words(method) + words(address) + list_words(headers) + words("") + whole(yes(cookies)) + words(redirects)

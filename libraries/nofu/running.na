@@ -1,5 +1,6 @@
 # The scripts of a page, on the side with the page. `script`, a folder of Nonion, runs them. Whatever they want from outside goes to the
 # window as a message, and the window decides.
+use canvases
 use noice
 use nonion
 use script
@@ -30,6 +31,7 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   let leaf = Leaf(aims=next_yes(t), begun=clock())
   let document = nonion.begin_reading(next_words(t))
   document.address = address
+  give_shelf(inside, document)
   let engine = script.new_engine()
   engine.most_time = most_time
   let chance: [int] = []
@@ -247,7 +249,10 @@ fn want_picture(inside: Inside, leaf: Leaf, e: script.Engine, address: text, fro
     inside.wide[which] = -1.0
     inside.high[which] = -1.0
     if starts_with(lower(slice(from, 0, min(length(from), 5))), "data:")
-      if not read_picture(inside, which, nonion.data_of(from))
+      let data = nonion.data_of(from)
+      if read_picture(inside, which, data)
+        keep_file(inside, which, data, false)
+      else
         inside.wide[which] = -2.0
         inside.high[which] = -2.0
     else
@@ -255,7 +260,13 @@ fn want_picture(inside: Inside, leaf: Leaf, e: script.Engine, address: text, fro
   if inside.wide[which] == -1.0
     leaf.waited[which] = copy(address)
   else
+    offer_drawable(inside, e, address, which)
     script.got_picture(e, address, inside.wide[which], inside.high[which])
+
+fn offer_drawable(inside: Inside, e: script.Engine, address: text, which: int)
+  let document = e.pages[0].documents[0]
+  if is_for_canvas(document, address)
+    give_drawable(inside, document, address, which)
 
 # Tells scripts that a picture is there now, or that it won't come.
 fn note_picture(inside: Inside, which: int)
@@ -267,6 +278,7 @@ fn note_picture(inside: Inside, which: int)
       let address = leaf.waited[which]
       remove(leaf.waited, which)
       leaf.more = true
+      offer_drawable(inside, e, address, which)
       script.got_picture(e, address, inside.wide[which], inside.high[which])
 
 # Goes to a step of the history that belongs to this page. `to` counts from its first one. A new one comes from the address bar.

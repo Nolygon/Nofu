@@ -1,0 +1,189 @@
+# What scripts draw into a `<canvas>`. The page's process does that, with its own copies of the fonts, and the window gets the dots.
+use canvas
+use fonts
+use inside
+use nofu
+use noice
+use nonion
+use own
+use pictures
+use safe
+use script
+use talk
+use webfonts
+
+# A font of the computer for canvases, as the window sent it.
+record Letters family="" weight=400 slanted=false data=""
+
+# How many of them one process can ask for, and how large each can be.
+const most_fonts_asked = 64
+const most_font_size = 33554432
+
+# How many bytes of files of pictures a process keeps, and how many dots of them the scripts of one page can have.
+const most_files_kept = 67108864
+const most_drawable = 50331648
+
+# The file of a picture, and whether it's from another website.
+record Kept data="" foreign=false
+
+# Gives a new page the fonts that this process has already.
+fn give_shelf(inside: Inside, document: nonion.Document)
+  let shelf = canvas.new_shelf()
+  for one in inside.letters
+    canvas.add_font(shelf, one.family, one.weight, one.slanted, one.data)
+  document.shelf = shelf
+
+fn ask_letters(inside: Inside, family: text, weight: int, slanted: bool)
+  let key = f"{weight} {slanted} {family}"
+  if contains(inside.asked_letters, key) or length(inside.asked_letters) >= most_fonts_asked
+    return
+  inside.asked_letters[key] = true
+  tell(inside, Tell.letters, whole(weight) + whole(yes(slanted)) + words(family))
+
+fn take_letters(inside: Inside, t: Talk)
+  let one = Letters(weight=next_whole(t), slanted=next_yes(t), family=next_words(t), data=with_zeros(next_words(t)))
+  for number, leaf in inside.leaves
+    let e = leaf.engine
+    if e
+      let shelf = e.pages[0].documents[0].shelf
+      if shelf
+        canvas.add_font(shelf, one.family, one.weight, one.slanted, one.data)
+  inside.asked_letters[f"{one.weight} {one.slanted} {one.family}"] = true
+  push(inside.letters, one)
+
+# Looks for the fonts that canvases of this page want.
+fn find_letters(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks)
+  let shelf = document.shelf
+  if not shelf or length(shelf.wanted) == 0
+    return
+  let wanted = take shelf.wanted
+  shelf.wanted = []
+  let asks: [text] = []
+  for one in wanted
+    let waits: [text] = []
+    for family in one.families
+      let choices = nonion.family_choices(looks, family, one.weight, one.slanted)
+      if length(choices) == 0
+        ask_letters(inside, lower(family), one.weight, one.slanted)
+      for choice in choices
+        if choice.address == ""
+          ask_letters(inside, lower(choice.family), one.weight, one.slanted)
+          continue
+        let file = font_file_at(inside, nonion.resolve(nonion.base(document), choice.address), asks)
+        if file.state == 0
+          push(waits, family)
+          break
+        if file.state == 1
+          let data = nonion.font_from(file.data, choice.weight, choice.slanted) else ""
+          if data != ""
+            canvas.add_font(shelf, family, choice.weight, choice.slanted, data)
+    if length(waits) > 0
+      push(shelf.wanted, canvas.Wanted(weight=one.weight, slanted=one.slanted, families=waits))
+  if length(asks) > 0
+    tell(inside, Tell.fonts, whole(length(asks)) + join(asks, ""))
+
+fn surface_number(inside: Inside, node: int) -> int
+  return picture_number(inside, f"canvas {inside.at} {node}", false)
+
+# Hands on what is new in the canvases that the page shows.
+fn send_surfaces(inside: Inside, document: nonion.Document, plan: nonion.Plan)
+  if length(document.surfaces) == 0
+    return
+  for picture in plan.pictures
+    let node = int(picture.surface)
+    if node == 0 or not contains(document.surfaces, node)
+      continue
+    let c = document.surfaces[node]
+    let which = surface_number(inside, node)
+    if c.w == 0 or c.h == 0 or get(inside.handed, which, -1) == c.changed
+      continue
+    inside.handed[which] = c.changed
+    let painting = smaller(noice.Painting(w=c.w, h=c.h, dots=canvas.straight_dots(c)))
+    tell(inside, Tell.dots, whole(which) + whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))
+
+# Keeps the file of a picture for scripts that may draw it later.
+fn keep_file(inside: Inside, which: int, data: text, foreign: bool)
+  if contains(inside.files, which) or inside.kept + length(data) > most_files_kept
+    return
+  inside.files[which] = Kept(data=data, foreign=foreign)
+  inside.kept += length(data)
+
+fn drop_file(inside: Inside, which: int)
+  if contains(inside.files, which)
+    inside.kept -= length(inside.files[which].data)
+    remove(inside.files, which)
+
+# Whether the dots of a picture should be there as soon as it's loaded. Scripts often only make the canvas after that. Most pictures that no
+# `img` in the page shows are for a canvas.
+fn is_for_canvas(document: nonion.Document, address: text) -> bool
+  if document.draws or length(document.surfaces) > 0
+    return true
+  let base = nonion.base(document)
+  for node in 1..length(document.nodes)
+    if document.nodes[node].parent == 0
+      continue
+    let name = nonion.name_of(document, node)
+    if name == "canvas"
+      return true
+    if name == "img" and nonion.resolve(base, nonion.attribute(document, node, "src")) == address
+      return false
+  return true
+
+# Gives scripts the dots of a picture.
+fn give_drawable(inside: Inside, document: nonion.Document, address: text, which: int)
+  if contains(document.drawables, address) or not contains(inside.files, which)
+    return
+  let file = inside.files[which]
+  let painting = noice.read_painting(file.data, most_drawable) else noice.Painting()
+  let count = painting.w * painting.h
+  for name, one in document.drawables
+    let dots = one.dots
+    if dots
+      count += dots.w * dots.h
+  if painting.w < 1 or painting.h < 1 or count > most_drawable
+    return
+  let one = nonion.Drawable(foreign=file.foreign)
+  one.dots = canvas.dots_from(painting.w, painting.h, painting.dots)
+  document.drawables[address] = one
+
+fn give_drawables(inside: Inside, document: nonion.Document)
+  if length(document.wanted_drawables) == 0
+    return
+  let wanted = take document.wanted_drawables
+  document.wanted_drawables = []
+  for address in wanted
+    give_drawable(inside, document, address, picture_number(inside, address, false))
+
+# The window has no room any more for one of them.
+fn forget_surface(inside: Inside, which: int)
+  if contains(inside.handed, which)
+    remove(inside.handed, which)
+
+# From here on, the side with the window.
+
+# The usual letters go to a new process before the first page, because a script can measure text at any time, and it wants the answer at once.
+fn first_letters(web: Web, own: Own)
+  let fonts = web.fonts
+  if fonts
+    if length(fonts.files) == 0
+      find_fonts(fonts)
+    send_letters(fonts, own, "sans-serif", 400, false)
+    send_letters(fonts, own, "sans-serif", 700, false)
+
+fn get_letters(fonts: Fonts, own: Own, t: Talk)
+  let weight = clamp(next_whole(t), 1, 1000)
+  let slanted = next_yes(t)
+  let family = next_letters(t)
+  own.letters_sent += 1
+  if own.letters_sent > most_fonts_asked
+    t.bad = true
+  if not t.bad
+    send_letters(fonts, own, family, weight, slanted)
+
+fn send_letters(fonts: Fonts, own: Own, family: text, weight: int, slanted: bool)
+  let file = family_file(fonts, family, weight, slanted)
+  if file == ""
+    return
+  let data = read_file(file) else ""
+  if data != "" and length(data) <= most_font_size
+    say_to(own, Ask.letters, whole(weight) + whole(yes(slanted)) + words(family) + words(without_zeros(data)))

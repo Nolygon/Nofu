@@ -2,6 +2,7 @@
 # says, hands on the mouse and the keys, and keeps where the person was for going back. The page itself is in inside.na, most of the
 # time in a process of its own, which apart.na starts. `talk.na` says what the two tell each other. The page can come from a stranger, so
 # nothing that it says is trusted here.
+use canvases
 use noice
 use nofu
 use nonion
@@ -73,6 +74,7 @@ record Own
   # The pictures that the window has, by their number, how many dots those are, and those to free.
   pictures:{int: Shot}
   dots=0
+  letters_sent=0
   gone:[int]
   # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
   # of the rest went out, and whether it took too long.
@@ -324,6 +326,7 @@ fn lose(page: Page, own: Own, why: text)
   own.link = none
   page.process = 0
   own.inside = none
+  own.letters_sent = 0
   own.sends = []
   # Their numbers mean nothing to the next process.
   while length(own.ways) > 0
@@ -452,6 +455,7 @@ fn begin_side(web: Web, window: noice.Window, page: Page, own: Own)
       page.process = own.link.number
   if not own.link
     own.inside = Inside()
+  first_letters(web, own)
 
 # Shows a page that is there now.
 fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, answer: Answer)
@@ -610,6 +614,9 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     return not t.bad
   if kind == int(Tell.font)
     keep_font(own, next_whole(t), t)
+    return not t.bad
+  if kind == int(Tell.letters)
+    get_letters(fonts, own, t)
     return not t.bad
   if kind == int(Tell.dots)
     take_dots(window, own, which, t)

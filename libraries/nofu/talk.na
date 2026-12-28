@@ -14,7 +14,7 @@ use apart
 #   files     the number of the question, and whether each style sheet that was asked for is there, with what is in it,
 #             where it came from in the end, and those headers that say who may read it
 #   sizes     the number of the question, how far the letters of each font reach, and how wide each word is
-#   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there
+#   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there, and whether it's from another website
 #   icon      the file with the small icon of the website
 #   forget    the window has no room for the picture with this number any more
 #   moved     where the mouse is, on the page
@@ -30,7 +30,8 @@ use apart
 #   loaded    what a script asked for: the page, the number, and whether it's there. Then the status, its words, the address, the headers
 #             and the bytes
 #   cookies   the cookies of the page, as names and values, because an answer from the website changed them
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies
+#   letters   a font for canvases: its weight, whether it is slanted, its family, and the file
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
@@ -65,7 +66,8 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   cookie    one to keep, written as in the header
 #   stores    1 for what stays and 0 for what is for this tab only, the name, whether it stays, and the value
 #   says      lines for the console: of what kind, and the words
-enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says
+#   letters   the same without the file, to ask for one
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns done loads unloads goes moves steps reloads ends alerts cookie stores says letters
 
 record Talk what="" at=0 bad=false
 
