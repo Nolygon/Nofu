@@ -52,6 +52,9 @@ library "kernel32.dll"
   fn w_list_in(list: bytes, count: int32, how: int32, size: bytes) -> int32 = "InitializeProcThreadAttributeList"
   fn w_add(list: bytes, how: int32, kind: int, what: bytes, size: int, before: int, gives: int) -> int32 = "UpdateProcThreadAttribute"
   fn w_end_list(list: bytes) = "DeleteProcThreadAttributeList"
+  fn w_pipe(read: bytes, write: bytes, safety: bytes, size: int32) -> int32 = "CreatePipe"
+  fn w_look(pipe: int, to: int, size: int32, got: int, there: bytes, left: int) -> int32 = "PeekNamedPipe"
+  fn w_read(pipe: int, to: bytes, size: int32, got: bytes, later: int) -> int32 = "ReadFile"
   fn w_own_number() -> int32 = "GetCurrentProcessId"
   fn w_variable(name: bytes, value: bytes) -> int32 = "SetEnvironmentVariableW"
 
@@ -92,6 +95,8 @@ record Link
   view=0
   wakes=0
   calls=0
+  # Windows: where the words come out that the process prints when it ends by a mistake. On Linux they go where those of the app go.
+  words=0
   # Which of the counters are ours, and how far they are.
   page=false
   wrote=0
@@ -392,6 +397,8 @@ fn end_link(link: Link)
     w_end_view(link.view)
     w_close(link.map)
     w_close(link.calls)
+    if link.words != 0
+      w_close(link.words)
     link.process = 0
   else if platform() == "linux" or platform() == "linux-arm"
     if link.number == 0
@@ -423,8 +430,30 @@ fn new_windows_link(signal: int) -> Link?
       w_end(link.process, 1)
     w_close(map)
     w_close(calls)
+    if link.words != 0
+      w_close(link.words)
     return none
   return link
+
+# What the page's process printed before it ended, or "".
+fn last_words(link: Link) -> text
+  if platform() != "windows" or link.words == 0
+    return ""
+  let there = bytes(4)
+  if w_look(link.words, 0, 0, 0, there, 0) == 0
+    return ""
+  let count = min(int(get_int32(there, 0)), 2000)
+  let what = bytes(2001)
+  let got = bytes(4)
+  # As much as is there already, so this never waits.
+  if count <= 0 or w_read(link.words, what, count, got, 0) == 0
+    return ""
+  # The rest of the block is 0, which ends the text.
+  let out = trim(text_in(what))
+  # Anything can come from there.
+  if are_letters(out)
+    return replace(out, "\n", " ")
+  return ""
 
 fn start_windows_page(link: Link) -> bool
   # Everything in this job ends with the program, nothing in it can start another program, and it gets 4 GB at most.
@@ -436,18 +465,29 @@ fn start_windows_page(link: Link) -> bool
   if link.job == 0 or w_set_job(link.job, 9, limits, 144) == 0
     return false
   # It only gets these handles, and none of the others that the app has.
-  let handles = bytes(24)
+  let handles = bytes(32)
   put_whole(handles, 0, link.map)
   put_whole(handles, 8, link.calls)
   put_whole(handles, 16, link.wakes)
+  let read = bytes(8)
+  let write = bytes(8)
+  if w_pipe(read, write, for_others(), 0) == 0
+    return false
+  link.words = whole_in(read, 0)
+  let prints = whole_in(write, 0)
+  put_whole(handles, 24, prints)
   let size = bytes(8)
   w_new_list(0, 1, 0, size)
   let list = bytes(max(whole_in(size, 0), 64))
-  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, 24, 0, 0) == 0
+  if w_list_in(list, 1, 0, size) == 0 or w_add(list, 0, 131074, handles, 32, 0, 0) == 0
+    w_close(prints)
     return false
   let start = bytes(112)
   put_int32(start, 0, 112)
   put_whole(start, 104, place_of(list, list, 0))
+  # 256 says that the three places for reading and printing count.
+  put_int32(start, 60, 256)
+  put_whole(start, 96, prints)
   let out = bytes(24)
   let path = own_path()
   let line = f"\"{path}\" {page_word} {link.map} {link.calls} {link.wakes}"
@@ -461,6 +501,7 @@ fn start_windows_page(link: Link) -> bool
     works = w_start(wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
     weak = 0
   w_end_list(list)
+  w_close(prints)
   if not works
     return false
   link.process = whole_in(out, 0)

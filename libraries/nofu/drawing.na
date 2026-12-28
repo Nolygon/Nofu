@@ -90,6 +90,16 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
               noice.picture(ui, shot.painting.picture, left, top, one.w, one.h)
       nonion.Draw.shadow
         noice.shadow(ui, left, top, one.w, one.h, one.radius, one.thick, color)
+      nonion.Draw.shape
+        let points: [number] = []
+        for i in 0..length(one.part) // 2
+          push(points, left + one.w * one.part[i * 2])
+          push(points, top + one.h * one.part[i * 2 + 1])
+        if length(points) >= 6
+          noice.polygon(ui, turned(points, one, left, top), color)
+      nonion.Draw.arc
+        if length(one.part) == 2
+          noice.arc(ui, left + one.w / 2.0, top + one.h / 2.0, max(one.w - one.thick, 0.0) / 2.0, one.part[0] * 360.0 + one.turn, one.part[1] * 360.0 + one.turn, one.thick, color)
       nonion.Draw.arrow
         let points = [left, top, left + one.w, top + one.h / 2.0, left, top + one.h]
         if one.which == 1

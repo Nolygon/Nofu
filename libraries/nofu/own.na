@@ -321,8 +321,14 @@ fn exchange(web: Web, window: noice.Window, page: Page, own: Own)
 
 # The other side is gone, or says things that make no sense. All of its pages have to load again.
 fn lose(page: Page, own: Own, why: text)
-  if own.link
-    end_link(own.link)
+  let link = own.link
+  if link
+    let what = last_words(link)
+    if what != ""
+      push(page.said, "error: the page's process ended: " + slice(what, 0, whole_part(what, most_line)))
+      if length(page.said) > most_said
+        remove(page.said, 0)
+    end_link(link)
   own.link = none
   page.process = 0
   own.inside = none
@@ -897,7 +903,7 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
   for i in 0..count
     let kind = next_whole(t)
     let one = nonion.Drawing(kind=kind_of(kind))
-    if kind < 0 or kind > int(nonion.Draw.unpin)
+    if kind < 0 or kind > int(nonion.Draw.arc)
       t.bad = true
     if one.kind == nonion.Draw.pin or one.kind == nonion.Draw.unpin
       if one.kind == nonion.Draw.pin
@@ -935,6 +941,13 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
       if next_whole(t) == 4
         for k in 0..4
           push(one.part, clamp(next_fine(t), 0.0, 1.0))
+    else if one.kind == nonion.Draw.shape or one.kind == nonion.Draw.arc
+      let numbers = next_whole(t)
+      if numbers < 2 or numbers > 200 or numbers % 2 == 1
+        t.bad = true
+        return Shown()
+      for k in 0..numbers
+        push(one.part, clamp(next_fine(t), -1.0, 2.0))
     else
       one.which = clamp_whole(next_whole(t))
     if one.kind == nonion.Draw.cut
@@ -967,6 +980,10 @@ fn kind_of(kind: int) -> nonion.Draw
     return nonion.Draw.shadow
   if kind == int(nonion.Draw.pin)
     return nonion.Draw.pin
+  if kind == int(nonion.Draw.shape)
+    return nonion.Draw.shape
+  if kind == int(nonion.Draw.arc)
+    return nonion.Draw.arc
   if kind == int(nonion.Draw.unpin)
     return nonion.Draw.unpin
   if kind == int(nonion.Draw.arrow)

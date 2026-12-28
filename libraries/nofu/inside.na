@@ -691,6 +691,10 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
       parts += whole(length(one.part))
       for edge in one.part
         parts += fine(edge)
+    else if kind == nonion.Draw.shape or kind == nonion.Draw.arc
+      parts += whole(length(one.part))
+      for edge in one.part
+        parts += fine(edge)
     else
       parts += whole(int(one.which))
   return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts
