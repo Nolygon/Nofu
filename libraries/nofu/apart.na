@@ -592,6 +592,26 @@ fn desk_name_now() -> text
   w_variable(wide(desk_word), wide(out))
   return out
 
+# The variables that a page's process gets. The others of the app can have secrets of the person in them, or names of their folders.
+fn variables_of_page() -> bytes
+  # Windows wants them in the order of the alphabet.
+  let names = ["CommonProgramFiles", "CommonProgramFiles(x86)", "NOFU_FILM", "NOFU_IN_WINE", "NOICE_QUIET", "NUMBER_OF_PROCESSORS", "OS", "PROCESSOR_ARCHITECTURE", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "SystemDrive", "SystemRoot", "windir"]
+  let parts: [bytes] = []
+  let size = 2
+  for name in names
+    let value = environment(name)
+    if value != ""
+      let one = wide(name + "=" + value)
+      size += length(one)
+      push(parts, one)
+  let out = bytes(size)
+  let at = 0
+  for one in parts
+    for i in 0..length(one)
+      put_byte(out, at + i, get_byte(one, i))
+    at += length(one)
+  return out
+
 fn start_windows_page(link: Link) -> bool
   # Everything in this job ends with the program, nothing in it can start another program, and it gets only so much memory.
   link.job = w_job(0, 0)
@@ -646,11 +666,13 @@ fn start_windows_page(link: Link) -> bool
   let path = own_path()
   let line = f"\"{path}\" {link.word} {link.map} {link.calls} {link.wakes}"
   # 4 lets it wait, 524288 says that the list is there, and 8 that it gets no console, which it would not be allowed to use.
+  # 1024 says that the variables are in wide letters.
+  let around = variables_of_page()
   # Without a weak token there is no page, because its process could do all that the person can.
   let weak = weak_token()
   let works = false
   if weak != 0
-    works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 524300, 0, 0, start, out) != 0
+    works = w_start_as(weak, wide(path), wide(line), 0, 0, 1, 525324, place_of(around, around, 0), 0, start, out) != 0
     w_close(weak)
   w_end_list(list)
   w_close(prints)
@@ -729,7 +751,7 @@ fn live(words_of: [text])
   # Since when it has given no memory back, and whether it did anything after that.
   let tidied = clock()
   let worked = true
-  while not link.broken
+  while not link.broken and not inside.is_over
     let rest = time_to_rest(inside)
     # A page that moves never rests, so there it happens now and then.
     if worked and (rest < 0 or rest >= 500 or clock() - tidied >= tidy_after * 5)

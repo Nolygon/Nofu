@@ -180,6 +180,11 @@ fn run_page() -> bool
   note_ready()
   return false
 
+# Lets the process of a page go on with what `main` does after `run_page`. It's still locked in then, so a test can try what it may do.
+fn finish_page(page: Page)
+  if page.own
+    say_to(page.own, Ask.finish, "")
+
 # Gets a window ready for web pages. `folder` is where cookies, sign-ins and copies of pages stay, such as what `noice.app_folder`
 # gives. Two programs that run at the same time need a folder each. It doesn't wait, and `problem` says when something went wrong.
 fn open_web(window: noice.Window, folder: text) -> Web
@@ -221,6 +226,8 @@ fn open_page(web: Web, address: text) -> Page
   push(web.pages, Page(number=web.last, address=address, wanted=address, loading=address != "" and web.problem == ""))
   let page = web.pages[length(web.pages) - 1]
   if web.engine == "Nonion"
+    if web.last == 1
+      seal_old_stores(web)
     page.own = Own()
     if address != ""
       go_own(page)

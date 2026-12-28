@@ -14,6 +14,8 @@ use talk
 const most_of_wish = 268435456
 const most_in_memory = 209715200
 const most_open = 5000
+const most_open_of_site = 200
+const most_base_name = 65536
 # A longer wish goes to the window in parts of this size.
 const part_of_wish = 16777216
 
@@ -80,7 +82,7 @@ fn hear_base(web: Web, own: Own, which: int, t: Talk)
   let by = next_whole(t)
   let number = next_whole(t)
   let said = with_zeros(next_words(t))
-  if t.bad or length(body) > most_of_wish
+  if t.bad or length(body) > most_of_wish or length(name) > most_base_name
     t.bad = true
     return
   if not is_kept(own, which) or which <= 0
@@ -92,10 +94,14 @@ fn hear_base(web: Web, own: Own, which: int, t: Talk)
   let site = own.site
   let k = keeper_of(web, own)
   if what == int(script.Wants.base_open)
-    if length(k.bases) < most_open
+    let its = 0
+    for one in k.bases
+      if one.origin == site
+        its += 1
+    if length(k.bases) < most_open and its < most_open_of_site
       fetch.open_kept(k, who, site, name)
   else if what == int(script.Wants.base_add) or what == int(script.Wants.base_set)
-    if k.folder == "" and size_in_memory(k) + length(body) > most_in_memory
+    if k.folder == "" and all_in_memory(web) + length(body) > most_in_memory
       warn(own, "A website wants to keep more than there is room for.", -1.0, -1.0)
       return
     if what == int(script.Wants.base_add)
@@ -113,10 +119,32 @@ fn hear_base(web: Web, own: Own, which: int, t: Talk)
   else
     t.bad = true
 
+# What all pages of the app have in memory, so that many frames can't fill it together.
+fn all_in_memory(web: Web) -> int
+  let out = 0
+  if web.keeper
+    out = size_in_memory(web.keeper)
+  for page in web.pages
+    if page.own
+      out += memory_of_frames(page.own)
+  return out
+
+fn memory_of_frames(own: Own) -> int
+  let out = 0
+  if own.keeper
+    out = size_in_memory(own.keeper)
+  for key, frame in own.frames
+    for child in frame.pages
+      if child.own
+        out += memory_of_frames(child.own)
+  return out
+
 fn size_in_memory(k: fetch.Keeper) -> int
   let out = 0
   for one in k.bases
-    out += one.size
+    # On the disk they take none.
+    if k.folder == ""
+      out += one.size
   return out
 
 # Pages that are gone hold nothing any more, and all others get their answers.

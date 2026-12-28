@@ -467,7 +467,7 @@ fn store_of(web: Web, own: Own, stays: bool) -> Store
       own.stores[site] = Store(most=most_store)
     return own.stores[site]
   # A page without an address of its own keeps nothing.
-  if stays and (starts_with(site, "http") or site == "file:")
+  if stays and (starts_with(site, "http") or starts_with(site, "file:"))
     if not contains(web.stores, site)
       web.stores[site] = read_store(web, site)
     return web.stores[site]
@@ -541,6 +541,28 @@ fn read_store(web: Web, site: text) -> Store
   out.words = all
   out.most = clamp(most, 0, most_store)
   return out
+
+# Files from before there was a seal get one the first time that a program with it begins.
+fn seal_old_stores(web: Web)
+  let done = web.folder + "/stores.txt"
+  if platform() != "windows" or web.folder == ""
+    return
+  let before = read_file(done) else ""
+  if before != ""
+    return
+  let files = list_folder(store_folder(web)) else []
+  let good = true
+  for file in files
+    let path = store_folder(web) + "/" + file
+    let what = fetch.read_sealed_file(path)
+    if what != ""
+      fetch.save_sealed_file(path, what) else problem
+        good = false
+  if good
+    create_folder(web.folder) else problem
+      return
+    write_file(done, "All files in stores have a seal.\n") else problem
+      return
 
 fn count_starts(files: [text], start: text) -> int
   let out = 0

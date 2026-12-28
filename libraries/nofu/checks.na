@@ -118,7 +118,7 @@ fn test_sites()
   expect(site_of("https://One.example/a?b#c", false) == "https://one.example" and site_of("https://one.example:8443?x", false) == "https://one.example:8443")
   expect(site_of("http://one.example/", false) != site_of("https://one.example/", false))
   expect(site_of("http://one.example/", true) != site_of("http://one.example/", false))
-  expect(site_of("file:///a", false) == "file:" and site_of("about:blank", false) == "about:")
+  expect(site_of("file:///a#b", false) == site_of("file:///a", false) and site_of("file:///a", false) != site_of("file:///b", false) and site_of("about:blank", false) == "about:")
 
 fn test_kinds_of_files()
   for good in ["<svg xmlns=''>", " <?xml version='1.0'?><!DOCTYPE svg><svg>", "<!-- made by hand --><SVG>", "GIF89a", "RIFF1234WEBPVP8 "]
@@ -955,10 +955,6 @@ fn test_names_in_disguise()
   looks_up(b, "https://two.example/" + join(filled(700, "banner"), "") , page, k_image, false)
   looks_up(b, "https://two.example/" + join(filled(500, "/bannerabc"), "") , page, k_image, false)
   expect(clock() - begun < 100000)
-
-# The policies of a page go to the frames that it has written, with its own website for `'self'`.
-fn test_own_name_in_policies()
-  expect(with_own("img-src 'SELF' data:; font-src 'self'", "https://one.example") == "img-src https://one.example data:; font-src https://one.example")
 
 fn test_hosts_file()
   let b = new_blocks()

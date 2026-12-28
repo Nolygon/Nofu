@@ -48,6 +48,10 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
     document.base_from = next_words(t)
     leaf.still = next_yes(t)
     around.may_full = next_yes(t)
+    if address == "about:srcdoc" or address == "data:,"
+      # It has no website that could have said them: they are those of the page that has written it.
+      around.policies = take document.policies
+      document.policies = []
   give_shelf(inside, document)
   let engine = script.new_engine()
   engine.most_time = most_time

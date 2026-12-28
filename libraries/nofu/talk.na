@@ -40,6 +40,7 @@ use apart
 #   leave_full  nothing of the page has the whole screen any more
 #   frame_full  whether something in the frame with this number wants the whole screen
 #   went_full   whether what asked for the whole screen has it now
+#   finish    the process goes on with what the program does after `run_page`, for tests
 #   weigh     from now on, says in the console what it keeps each time it gives memory back, see weighing.na
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
@@ -56,7 +57,7 @@ use apart
 #   load_brings  some bytes of it
 #   load_ends    whether that was all of it
 #   base      an answer for a database: the number of its page, and then what `KeptAnswer` of Nonion's `fetch` has
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh picked dropped leave_full frame_full went_full
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again film line_open line_heard line_sent line_over seek seek_next load_begins load_brings load_ends base weigh picked dropped leave_full frame_full went_full finish
 
 # From the page to the window. `picks` asks for files: a number, which types the page accepts, and whether it can be several. `full` says
 # whether a part of the page wants the whole screen. All but `heard` begin with the number of the page that they are about.

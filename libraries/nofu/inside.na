@@ -163,6 +163,7 @@ record Inside
   kept=0
   cut_size=0
   weighs=false
+  is_over=false
   # The style sheets of each question, and the words of the last one, in the order in which the answers come.
   asked_files:{int: AskedFiles}
   parts:[Part]
@@ -250,6 +251,8 @@ fn hear_one(inside: Inside, message: text)
     return
   else if kind == int(Ask.leave_full) or kind == int(Ask.frame_full) or kind == int(Ask.went_full)
     take_full(inside, kind, t)
+  else if kind == int(Ask.finish)
+    inside.is_over = true
   else if kind == int(Ask.weigh)
     inside.weighs = true
   else if kind == int(Ask.freeze)

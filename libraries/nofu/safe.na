@@ -60,7 +60,8 @@ fn is_form_type(type: text) -> bool
 # today and somewhere else tomorrow.
 fn site_of(address: text, near: bool) -> text
   if is_file_address(address)
-    return "file:"
+    # Each saved page is on its own, because they can come from anywhere.
+    return "file:" + local_file(address)
   if not is_web(address)
     return lower(slice(address, 0, max(find(address, ":"), 0))) + ":"
   let rest = slice(address, find(address, "://") + 3, length(address))

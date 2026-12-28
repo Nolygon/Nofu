@@ -216,7 +216,7 @@ fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: scri
       address = "data:,"
       source = page_in_data(want.address)
     leaf.frame_loads[number] = one
-    tell(inside, Tell.frame, about + whole(1) + words(address) + words(without_zeros(source)) + whole(yes(want.may_full)) + list_words(policies_at(e, around)))
+    tell(inside, Tell.frame, about + whole(1) + words(address) + words(without_zeros(source)) + whole(yes(want.may_full)) + list_words(want.policies))
     if size != ""
       tell(inside, Tell.framed, whole(number) + size)
     frame_is_far(inside, leaf, e, number)
@@ -226,41 +226,6 @@ fn ask_frame(inside: Inside, leaf: Leaf, e: script.Engine, page: int, want: scri
   if size != ""
     tell(inside, Tell.framed, whole(number) + size)
   tell(inside, Tell.loads, whole(number) + words("frame") + words(method) + words(want.address) + list_words(want.headers) + words(without_zeros(want.body)) + whole(1) + words("follow") + whole(0))
-
-# What the page `at` lets itself load, for a frame that it has written. The page in there has no website, so `'self'` becomes the one of this
-# page, as in other browsers.
-fn policies_at(e: script.Engine, at: int) -> [text]
-  let p = e.pages[at]
-  let out: [text] = []
-  if p.knows_policies
-    for one in p.policies
-      if not one.only_tells
-        push(out, copy(one.text))
-  else
-    out = copy(p.documents[0].policies)
-    if p.parent >= 0 and starts_with(p.documents[0].address, "about:")
-      for one in policies_at(e, p.parent)
-        push(out, copy(one))
-  let up = at
-  while e.pages[up].parent >= 0 and starts_with(e.pages[up].documents[0].address, "about:")
-    up = e.pages[up].parent
-  let own = origin_of_page(e.pages[up].documents[0].address)
-  if starts_with(own, "http")
-    for i in 0..length(out)
-      out[i] = with_own(out[i], own)
-  return out
-
-# The word is the same in large letters.
-fn with_own(policy: text, own: text) -> text
-  let out = ""
-  let from = 0
-  let all = lower(policy)
-  while true
-    let at = find(slice(all, from, length(all)), "'self'")
-    if at < 0
-      return out + slice(policy, from, length(policy))
-    out += slice(policy, from, from + at) + own
-    from += at + 6
 
 # The page that an address with `data:` has in it, for a frame. Only pages and plain words count.
 fn page_in_data(address: text) -> text
