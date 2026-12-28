@@ -193,13 +193,21 @@ fn settle(inside: Inside)
   while document.stale > 0
     if document.stale >= 3
       leaf.half = false
-      let looks = nonion.new_looks(room_of(leaf), leaf.height)
-      looks.files = copy(leaf.files)
-      nonion.dress(document, looks)
-      if length(looks.missing) > 0
-        ask_files(inside, document, looks.missing)
-        return
-      leaf.looks = looks
+      # When the window and the sheets are the same, they needn't be read again.
+      let last = leaf.looks
+      let again = false
+      if last and last.width == room_of(leaf) and last.height == leaf.height and length(last.files) == length(leaf.files)
+        again = nonion.still_fits(document, last)
+        if again
+          nonion.dress(document, last)
+      if not again
+        let looks = nonion.new_looks(room_of(leaf), leaf.height)
+        looks.files = copy(leaf.files)
+        nonion.dress(document, looks)
+        if length(looks.missing) > 0
+          ask_files(inside, document, looks.missing)
+          return
+        leaf.looks = looks
       document.stale = 2
     let looks = leaf.looks
     if not looks
