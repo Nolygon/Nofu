@@ -121,6 +121,22 @@ fn test_wheel()
   click(window, ui, web, 50.0, 85.0)
   expect(page.title == "Two")
 
+fn test_zoom()
+  let window = noice.Window()
+  let ui = noice.Ui()
+  let web = made("zoom", window, ui, ["one.html", plain + "<title>One</title><a href='two.html'>two</a>", "two.html", "<title>Two</title>"])
+  let page = web.pages[0]
+  nofu.step_zoom(page, 1)
+  expect(page.zoom == 1.1)
+  nofu.set_zoom(page, 9.0)
+  expect(page.zoom == 5.0)
+  nofu.set_zoom(page, 2.0)
+  turn(window, ui, web, noice.Input())
+  # The place for the page begins at 40, and the link is 40 px high, so 100 is only on it at twice the size.
+  click(window, ui, web, 20.0, 100.0)
+  expect(page.title == "Two")
+  expect(page.zoom == 2.0)
+
 fn test_typing()
   let window = noice.Window()
   let ui = noice.Ui()
@@ -133,7 +149,8 @@ fn test_typing()
   turn(window, ui, web, noice.Input(typed="you"))
   # The mouse moves over the button of the program, and the keys stay in the page.
   turn(window, ui, web, noice.Input(x=50.0, y=20.0, typed="!"))
-  expect(ui.focus == 1)
+  # The board that zooms is the widget before the page.
+  expect(ui.focus == 2)
   key(window, ui, web, "Return")
   turn(window, ui, web, noice.Input())
   expect(page.title == "Two")
