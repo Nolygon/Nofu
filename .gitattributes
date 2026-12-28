@@ -1,2 +1,3 @@
 # The same bytes everywhere, because Noi compares fingerprints.
 * text=auto eol=lf
+*.woff2 binary

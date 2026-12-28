@@ -91,6 +91,21 @@ fn main()
   until_title(window, ui, web, 0, "Two")
   check(web.pages[0].process == process, "a picture gets its place, and one that is cut off doesn't hurt")
 
+  # With the font of the page, the link is 300 px wide, and with any other about 100. The first font is damaged.
+  let font = read_file("tests/box.woff2") else ""
+  put(folder + "/box.woff2", font)
+  put(folder + "/bad.woff2", slice(font, 0, length(font) - 60))
+  put(folder + "/fonts.html", "<title>Fonts</title><style>@font-face{font-family:Bad;src:url(bad.woff2)}@font-face{font-family:Box;font-weight:100 900;src:url(box.woff2)}</style><body style='margin:0'><a href=two.html style='font:900 50px Bad,Box'>cccc</a>")
+  nofu.go(web.pages[0], at("fonts.html"))
+  until_title(window, ui, web, 0, "Fonts")
+  for i in 0..200
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  process = web.pages[0].process
+  click(window, ui, web, 280.0, 70.0)
+  until_title(window, ui, web, 0, "Two")
+  check(web.pages[0].process == process, "a page brings its own font, and a damaged one doesn't hurt")
+
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
   until_title(window, ui, web, 0, "Much")

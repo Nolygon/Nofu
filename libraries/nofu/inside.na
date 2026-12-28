@@ -3,6 +3,7 @@
 use noice
 use nonion
 use pictures
+use webfonts
 use talk
 
 # How wide the bar for scrolling is, with a little room.
@@ -17,6 +18,8 @@ record Leaf
   files:{text: text}
   # The number of each font of `plan`, as the other side knows it.
   faces:[int]
+  # Which of them aren't shown yet, because their font is on its way.
+  hidden:[bool]
   # The size that everything has its place for, and whether it is higher than that and needs a bar at the right.
   width=0.0
   height=0.0
@@ -47,6 +50,13 @@ record Inside
   drawn_parts:{int: text}
   wide:{int: number}
   high:{int: number}
+  # The files of fonts that the page brings, by their address and by the number that they were asked for with. `cuts` has the number of
+  # the font that was made from a file for one weight, or 0 when that didn't work, and `tried` all of those, to try each word on them.
+  fonts:{text: FontFile}
+  font_at:{int: text}
+  cuts:{text: int}
+  tried:[noice.Shapes]
+  cut_size=0
   # What was asked for, in the order in which the answers come.
   asked_files:[text]
   asked_words:[text]
@@ -198,7 +208,7 @@ fn settle(inside: Inside)
         leaf.half = true
       let plan = leaf.plan
       if plan
-        if asks_sizes(inside, leaf, document, plan)
+        if asks_sizes(inside, leaf, document, looks, plan)
           return
         leaf.half = false
         nonion.lay_out(document, looks, plan)
@@ -238,15 +248,21 @@ fn take_files(inside: Inside, t: Talk)
   inside.waits = false
 
 # Gives the words and pictures of a plan their sizes. True when some have to be measured first.
-fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, plan: nonion.Plan) -> bool
+fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan) -> bool
   let new_faces: [text] = []
   leaf.faces = []
-  for face in plan.faces
-    let name = f"{face.weight} {yes(face.slanted)} {face.families}"
+  leaf.hidden = []
+  let cuts_of: [[int]] = []
+  let asks: [text] = []
+  for i in 0..length(plan.faces)
+    let wanted = wanted_font(inside, document, looks, plan, i, asks)
+    let name = wanted.name
+    push(leaf.hidden, wanted.hides)
+    push(cuts_of, take wanted.cuts)
     if not contains(inside.face_at, name)
       inside.face_at[name] = length(inside.faces)
       push(inside.faces, nonion.Face(average=-1.0))
-      push(new_faces, words(face.families) + whole(int(face.weight)) + whole(yes(face.slanted)))
+      push(new_faces, name)
     push(leaf.faces, inside.face_at[name])
   let new_words: [text] = []
   inside.asked_words = []
@@ -262,6 +278,11 @@ fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, plan: nonio
       asked[name] = true
       push(inside.asked_words, name)
       push(new_words, whole(which) + words(word.what))
+      # A font that something is wrong with ends this process and not the program.
+      for cut in cuts_of[word.face]
+        noice.width_of(inside.tried[cut - 1], word.what)
+  if length(asks) > 0
+    tell(inside, Tell.fonts, whole(length(asks)) + join(asks, ""))
   size_pictures(inside, document, plan)
   if length(new_faces) + length(new_words) > 0
     inside.sized = length(new_faces)
@@ -430,6 +451,8 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
     let kind = one.kind
     let cuts = kind == nonion.Draw.cut or kind == nonion.Draw.uncut
     if not cuts and (one.top - one.size * 2.0 > leaf.to or one.top + one.h + one.size * 2.0 < leaf.from)
+      continue
+    if kind == nonion.Draw.word and leaf.hidden[plan.words[one.which].face]
       continue
     count += 1
     parts += whole(int(kind))

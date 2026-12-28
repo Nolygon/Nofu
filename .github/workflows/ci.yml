@@ -13,8 +13,8 @@ permissions:
 env:
   # Otherwise a mistake waits for somebody to click it away.
   NOICE_QUIET: 1
-  # Noira 0.3.158, which has no release yet, so it is built first.
-  NOIRA_COMMIT: e2f3a5ccbeb5c494a5286dac7392a9cab1f9ea3a643854470b85ef4bd59887e0
+  # Noira 0.3.165, which has no release yet, so it is built first.
+  NOIRA_COMMIT: bbcc37c6f68608125013cda9a81c17288a8a2216b7c147431e4d76ac394e2a2d
 
 defaults:
   run:

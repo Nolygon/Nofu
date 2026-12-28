@@ -12,6 +12,7 @@ use inside
 use internet
 use pictures
 use talk
+use webfonts
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`.
@@ -67,8 +68,12 @@ record Own
   width=0.0
   height=0.0
   down=-1.0
-  # The files of the fonts, by the number that the other side has for them.
+  # What `read_wanted` said about the fonts, by the number that the other side has for them. Those that the website brought are in `cuts`,
+  # and `letters` has them ready to draw.
   faces:[text]
+  cuts:[text]
+  cut_size=0
+  letters:{text: noice.Shapes}
   # Whether the button of the mouse went down on the page, and where the mouse was last.
   held=false
   x=-1.0
@@ -280,6 +285,9 @@ fn lose(page: Page, own: Own, why: text)
   own.slow = false
   own.shown = none
   own.faces = []
+  own.cuts = []
+  own.cut_size = 0
+  own.letters = {}
   own.width = 0.0
   own.types = false
   own.held = false
@@ -469,7 +477,13 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.told_at = clock()
     return true
   if kind == int(Tell.pictures)
-    get_pictures(web, own, address_of_page(own, which), t)
+    get_pictures(web, own, address_of_page(own, which), t, picture_kinds)
+    return not t.bad
+  if kind == int(Tell.fonts)
+    get_pictures(web, own, address_of_page(own, which), t, "font/woff2,font/ttf,font/otf,*/*;q=0.5")
+    return not t.bad
+  if kind == int(Tell.font)
+    keep_font(own, next_whole(t), t)
     return not t.bad
   if kind == int(Tell.dots)
     take_dots(window, own, which, t)
@@ -625,14 +639,11 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
   while length(own.faces) > known
     pop(own.faces)
   for i in 0..next_count(t)
-    let face = nonion.Face(families=next_letters(t))
-    face.weight = next_whole(t)
-    face.slanted = next_yes(t)
+    let name = read_wanted(fonts, own, t)
     if t.bad
       return
-    let file = font_file(fonts, face)
-    read_sizes(fonts, file, face)
-    push(own.faces, file)
+    let face = sizes_for(fonts, own, name)
+    push(own.faces, name)
     out += fine(face.up) + fine(face.down) + fine(face.gap) + fine(face.low) + fine(face.average) + fine(face.widest)
   for i in 0..next_count(t)
     let which = next_whole(t)
@@ -640,7 +651,7 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
     if t.bad or which < 0 or which >= length(own.faces)
       t.bad = true
       return
-    out += fine(noice.width_of(letters(window, fonts, own.faces[which]), word) / 16.0)
+    out += fine(noice.width_of(letters_for(window, fonts, own, own.faces[which]), word) / 16.0)
   say_to(own, Ask.sizes, out)
 
 fn shown_from(own: Own, which: int, t: Talk) -> Shown

@@ -1,5 +1,5 @@
-# The fonts of the system for pages of Nonion: finding their files, and how far their letters reach. It is the same as in `view.na` of
-# Nonion.
+# The fonts of the system for pages of Nonion: finding their files, and how far their letters reach. It is nearly the same as in
+# `view.na` of Nonion.
 use noice
 use nofu
 use nonion
@@ -49,32 +49,31 @@ fn stand_ins(family: text) -> [text]
     return ["segoeui", "sfns", "helvetica", "inter", "liberationsans", "dejavusans"]
   return [family]
 
-fn font_file(fonts: Fonts, face: nonion.Face) -> text
-  let families = split(face.families, ",")
-  push(families, "serif")
-  for one in families
-    let family = plain_name(replace(replace(trim(one), "\"", ""), "'", ""))
-    for name in stand_ins(family)
-      let ends = ["", "regular", "roman", "book"]
-      if face.weight >= 600 and face.slanted
-        ends = ["bolditalic", "bi", "z", "boldoblique", "bold", "bd"]
-      else if face.weight >= 600
-        ends = ["bold", "bd", "b", "semibold"]
-      else if face.slanted
-        ends = ["italic", "i", "oblique"]
-      for end in ends
-        if contains(fonts.files, name + end)
-          return fonts.files[name + end]
-      for end in ["", "regular"]
-        if contains(fonts.files, name + end)
-          return fonts.files[name + end]
+# The file of a font of the computer that stands for a family, or "" when it has none.
+fn family_file(fonts: Fonts, said: text, weight: int, slanted: bool) -> text
+  let family = plain_name(replace(replace(trim(said), "\"", ""), "'", ""))
+  let ends = ["", "regular", "roman", "book"]
+  if weight >= 600 and slanted
+    ends = ["bolditalic", "bi", "z", "boldoblique", "bold", "bd"]
+  else if weight >= 600
+    ends = ["bold", "bd", "b", "semibold"]
+  else if slanted
+    ends = ["italic", "i", "oblique"]
+  for name in stand_ins(family)
+    for end in ends
+      if contains(fonts.files, name + end)
+        return fonts.files[name + end]
+    for end in ["", "regular"]
+      if contains(fonts.files, name + end)
+        return fonts.files[name + end]
   return ""
 
 # How far the letters of a font reach up and down, from the tables `head`, `hhea` and `OS/2` in its file.
 fn read_sizes(fonts: Fonts, file: text, face: nonion.Face)
   if not contains(fonts.sizes, file)
     let one = nonion.Face()
-    find_sizes(file, one)
+    let what = read_file(file) else ""
+    find_sizes(what, one)
     fonts.sizes[file] = one
   let known = fonts.sizes[file]
   face.up = known.up
@@ -84,8 +83,8 @@ fn read_sizes(fonts: Fonts, file: text, face: nonion.Face)
   face.average = known.average
   face.widest = known.widest
 
-fn find_sizes(file: text, face: nonion.Face)
-  let what = read_file(file) else ""
+# The same from what is in the file.
+fn find_sizes(what: text, face: nonion.Face)
   if length(what) < 12 or slice(what, 0, 4) == "ttcf"
     return
   let units = 1000.0

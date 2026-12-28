@@ -7,6 +7,7 @@ use nonion
 use inside
 use internet
 use own
+use webfonts
 use talk
 
 # How many dots a picture can have, and how many of them the window gets at most. Larger ones are made smaller for it.
@@ -63,15 +64,22 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan)
     tell(inside, Tell.pictures, whole(length(asks)) + join(asks, ""))
 
 fn take_picture(inside: Inside, which: int, data: text)
+  if contains(inside.font_at, which)
+    take_font(inside, inside.font_at[which], data)
+    place_again(inside)
+    return
   if not read_picture(inside, which, data)
     # It won't come.
     inside.wide[which] = -2.0
     inside.high[which] = -2.0
   if contains(inside.wide, which)
-    # Everything gets its place again.
-    for number, leaf in inside.leaves
-      if leaf.document
-        leaf.document.stale = max(leaf.document.stale, 2)
+    place_again(inside)
+
+# Everything gets its place again.
+fn place_again(inside: Inside)
+  for number, leaf in inside.leaves
+    if leaf.document
+      leaf.document.stale = max(leaf.document.stale, 2)
 
 # Reads a picture and hands its dots to the window. False when it can't be read.
 fn read_picture(inside: Inside, which: int, data: text) -> bool
@@ -121,15 +129,17 @@ fn forget_size(inside: Inside, which: int)
 
 # From here on, the side with the window.
 
-# Gets the pictures that a page asks for.
-fn get_pictures(web: Web, own: Own, from: text, t: Talk)
+const picture_kinds = "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+
+# Gets the pictures or fonts that a page asks for.
+fn get_pictures(web: Web, own: Own, from: text, t: Talk, accepts: text)
   for i in 0..next_count(t)
     let which = next_whole(t)
     let address = next_letters(t)
     if t.bad
       return
     if from != "" and is_web(address) and length(own.ways) < most_ways
-      let id = begin_part(web, from, address, "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5")
+      let id = begin_part(web, from, address, accepts)
       if id > 0
         push(own.ways, Way(which=which, id=id, since=clock()))
         continue

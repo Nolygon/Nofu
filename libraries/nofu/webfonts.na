@@ -1,0 +1,169 @@
+# The fonts that websites bring. The page's process unpacks a file and makes a plain font from it, and tries it. Only then the window gets
+# it, and draws with it.
+use noice
+use nofu
+use nonion
+use fonts
+use inside
+use own
+use pictures
+use talk
+
+# A file with a font. `state` is 0 while it is on its way, 1 when it's there and -1 when it won't come.
+record FontFile state=0 data=""
+
+# What a kind of letters needs: `name` says it as `measure` in own.na reads it, and `cuts` has the numbers of the page's own fonts in it.
+record Wanted name="" cuts:[int] hides=false
+
+# How large all fonts of one process can be together, and how many letters of a new one are tried.
+const most_cut = 50331648
+
+fn wanted_font(inside: Inside, document: nonion.Document, looks: nonion.Looks, plan: nonion.Plan, which: int, asks: [text]) -> Wanted
+  let out = Wanted()
+  let face = plan.faces[which]
+  let bolder = false
+  let count = 0
+  let list = ""
+  for choice in nonion.font_choices(looks, plan, which)
+    if choice.address == ""
+      list += whole(0) + words(choice.family)
+      count += 1
+      continue
+    let address = nonion.resolve(nonion.base(document), choice.address)
+    let file = font_file_at(inside, address, asks)
+    if file.state == 0
+      out.hides = out.hides or choice.hides
+    if file.state <= 0
+      continue
+    let cut = cut_of(inside, address, file.data, choice.weight, choice.slanted)
+    if cut > 0
+      if length(out.cuts) == 0
+        bolder = choice.bolder
+      push(out.cuts, cut)
+      list += whole(cut) + words("")
+      count += 1
+  out.name = whole(int(face.weight)) + whole(yes(face.slanted)) + whole(yes(bolder)) + whole(count) + list
+  return out
+
+fn font_file_at(inside: Inside, address: text, asks: [text]) -> FontFile
+  if contains(inside.fonts, address)
+    return inside.fonts[address]
+  let file = FontFile()
+  if starts_with(lower(slice(address, 0, min(length(address), 5))), "data:")
+    file.data = nonion.data_of(address)
+    file.state = 1
+  else
+    let which = picture_number(inside, "font " + address, false)
+    inside.font_at[which] = copy(address)
+    push(asks, whole(which) + words(address))
+  inside.fonts[address] = file
+  return inside.fonts[address]
+
+fn take_font(inside: Inside, address: text, data: text)
+  if not contains(inside.fonts, address)
+    return
+  let file = inside.fonts[address]
+  file.state = 1
+  if data == ""
+    file.state = -1
+  file.data = data
+
+# The number of the font for one weight, or 0 when the file can't be used.
+fn cut_of(inside: Inside, address: text, data: text, weight: int, slanted: bool) -> int
+  let key = f"{weight} {slanted} {address}"
+  if contains(inside.cuts, key)
+    return inside.cuts[key]
+  inside.cuts[key] = 0
+  let font = nonion.font_from(data, weight, slanted) else problem
+    return 0
+  if inside.cut_size + length(font) > most_cut
+    return 0
+  let letters = noice.read_letters(font, 16.0) else problem
+    return 0
+  find_sizes(font, nonion.Face())
+  inside.cut_size += length(font)
+  push(inside.tried, letters)
+  let which = length(inside.tried)
+  inside.cuts[key] = which
+  tell(inside, Tell.font, whole(which) + words(without_zeros(font)))
+  return which
+
+# From here on, the side with the window.
+
+fn keep_font(own: Own, which: int, t: Talk)
+  let data = with_zeros(next_words(t))
+  own.cut_size += length(data)
+  if t.bad or which != length(own.cuts) + 1 or own.cut_size > most_cut
+    t.bad = true
+    return
+  push(own.cuts, data)
+
+# The font for a kind of letters, as `drawing.na` and `measure` need it: the file of a font of the computer, or, with a colon in front,
+# whether its letters have to be made bolder, the numbers of the page's own fonts, and the file for what those lack.
+fn read_wanted(fonts: Fonts, own: Own, t: Talk) -> text
+  let weight = next_whole(t)
+  let slanted = next_yes(t)
+  let bolder = next_yes(t)
+  let cuts = ""
+  let file = ""
+  for i in 0..next_count(t)
+    let cut = next_whole(t)
+    let family = next_letters(t)
+    if t.bad or cut < 0 or cut > length(own.cuts)
+      t.bad = true
+      return ""
+    if file != ""
+      continue
+    if cut > 0
+      cuts += f"{cut},"
+    else
+      file = family_file(fonts, family, weight, slanted)
+  if file == ""
+    file = family_file(fonts, "serif", weight, slanted)
+  if cuts == ""
+    return file
+  if bolder
+    return ":b" + cuts + ":" + file
+  return ":" + cuts + ":" + file
+
+fn is_bolder(name: text) -> bool
+  return starts_with(name, ":b")
+
+# The letters of a font, from `read_wanted`.
+fn letters_for(window: noice.Window, fonts: Fonts, own: Own, name: text) -> noice.Shapes
+  if not starts_with(name, ":")
+    return letters(window, fonts, name)
+  if not contains(own.letters, name)
+    own.letters[name] = brought_letters(window, own, name)
+  return own.letters[name]
+
+fn brought_letters(window: noice.Window, own: Own, name: text) -> noice.Shapes
+  let parts = split(slice(name, 1, length(name)), ":")
+  let first = true
+  let out = noice.Shapes()
+  for one in split(replace(parts[0], "b", ""), ",")
+    if one == ""
+      continue
+    let cut = int(one) else 1
+    if first
+      out = noice.read_letters(own.cuts[cut - 1], 16.0) else noice.system_letters(window, 16.0)
+      first = false
+    else
+      noice.add_font_data(out, own.cuts[cut - 1]) else problem
+        continue
+  let file = join(slice(parts, 1, length(parts)), ":")
+  if file != ""
+    noice.add_font(out, file) else problem
+      file = ""
+  noice.add_letters(window, out)
+  return out
+
+# How far the letters of a font reach, by its name from `read_wanted`.
+fn sizes_for(fonts: Fonts, own: Own, name: text) -> nonion.Face
+  let out = nonion.Face()
+  if starts_with(name, ":")
+    let first = int(split(replace(slice(name, 1, length(name)), "b", ""), ",")[0]) else 1
+    find_sizes(own.cuts[first - 1], out)
+  else
+    read_sizes(fonts, name, out)
+  return out

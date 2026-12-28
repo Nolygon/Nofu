@@ -2,6 +2,7 @@
 use noice
 use nofu
 use nonion
+use webfonts
 use own
 use fonts
 
@@ -31,10 +32,17 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
           noice.box(ui, left + one.w - one.thick, top + one.thick, one.thick, one.h - one.thick * 2.0, color)
       nonion.Draw.word
         let word = shown.texts[one.which]
-        let font = letters(window, fonts, shown.files[shown.faces[one.which]])
+        let name = shown.files[shown.faces[one.which]]
+        let font = letters_for(window, fonts, own, name)
         let scale = one.size / 16.0
+        # Bold letters that the font doesn't have are the usual ones, drawn twice.
+        let more = 0.0
+        if is_bolder(name)
+          more = max(round(one.size / 32.0), 1.0)
         if one.between == 0.0
           noice.write(ui, font, word, left, top - one.size, scale, color)
+          if more > 0.0
+            noice.write(ui, font, word, left + more, top - one.size, scale, color)
         else
           let to = left
           let at = 0
@@ -42,6 +50,8 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
             let end = at + noice.bytes_at(word, at)
             let letter = slice(word, at, end)
             noice.write(ui, font, letter, to, top - one.size, scale, color)
+            if more > 0.0
+              noice.write(ui, font, letter, to + more, top - one.size, scale, color)
             to += noice.width_of(font, letter) * scale + one.between
             at = end
       nonion.Draw.picture, nonion.Draw.tinted

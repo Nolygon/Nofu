@@ -70,7 +70,7 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - While somebody types in a page, keys that the app asks for with `nofu.shortcut` don't reach it, and everything else does.
 - A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there.
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
-- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. Pictures are read in the page's process too, and your app only gets their dots. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. Pictures are read in the page's process too, and your app only gets their dots. A font that a website brings is unpacked and tried there before your app draws with it. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
 - Files from websites go to the folder for downloads of the person, and `web.downloads` has them. Unless `web.own_downloads` is true, a few words at the bottom of the page say so. `resume_download` begins again from the start. Windows marks the files as coming from the internet.
@@ -87,7 +87,7 @@ With WebView2:
 
 ## Build
 
-Nofu needs Noira 0.3.158 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.160 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na

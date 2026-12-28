@@ -29,6 +29,8 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   needs     a number for the question, and the addresses of style sheets
 #   measure   a number for the question, how many fonts are known already, and new fonts and words
 #   pictures  new pictures, with a number and the address of each
+#   fonts     the same for fonts of the website. Their files come as pictures do
+#   font      a plain font file made from one of those, and its own number
 #   small     the icon, like `dots` without a number
 #   dots      a picture: its number, how wide and high it is, and its dots
 #   drawn     a part of the page: from where to where, how high all of it is, how wide the page is, and what to draw
@@ -41,7 +43,7 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 #   sends     a form: its address, the kind of what is in it, and that
 #   inside    another place on the same page: the address, and how far down that is, or -1
 #   warns     what to say about a field, and where that is
-enum Tell heard about needs measure pictures small dots drawn scroll looks back unused copied opens sends inside warns
+enum Tell heard about needs measure pictures fonts font small dots drawn scroll looks back unused copied opens sends inside warns
 
 record Talk what="" at=0 bad=false
 
