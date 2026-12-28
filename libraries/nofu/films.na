@@ -273,6 +273,11 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
     let rest = 20
     if length(show.ready) > 0
       rest = clamp((show.ready[0].at - show.at) // 10000, 1, 20)
+    if not own.seen
+      # Its sound goes on behind another page, or in a window that nobody sees, and nothing else wakes the program for that.
+      rest = 50
+    if window.soon == 0 or rest < window.soon
+      window.soon = rest
     if web.soon == 0 or rest < web.soon
       web.soon = rest
   push_out(link)
@@ -431,9 +436,12 @@ fn show_picture(window: noice.Window, own: Own, show: Show)
     remove(show.ready, 0)
   if length(show.ready) == 0 or show.has_shown and show.ready[0].at > show.at
     return
+  if not own.seen
+    # The newest one waits until somebody sees the page again.
+    return
   let one = show.ready[0]
   let link = show.link
-  if link and own.seen
+  if link
     put_picture(window, own, show, link, one)
   show.has_shown = true
   free_slot(show, one.slot)

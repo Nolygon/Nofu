@@ -400,8 +400,12 @@ fn let_pictures_go(own: Own)
     return
   let now = own.stops[own.at].number
   drop_pictures(own, now)
+  let of_films: [int] = []
+  for show in own.films
+    # Nobody sends the picture of a film that rests once more.
+    push(of_films, show.shown_in)
   for which, shot in own.pictures
-    if length(own.away) < most_away and not contains(own.away, which)
+    if length(own.away) < most_away and not contains(own.away, which) and not contains(of_films, which)
       push(own.away, which)
   for which in own.away
     if contains(own.pictures, which)
