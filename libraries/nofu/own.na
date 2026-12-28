@@ -91,6 +91,8 @@ record Own
   # Who asked for the newest addresses in `Page.wants`.
   askers:[Asker]
   away:[int]
+  # The pictures that it let go of because the page is scrolled far away from them, see `drop_unused`.
+  far_off:{int: bool}
   focus=true
   # The icon that is on its way, and the address of the one that is there.
   icon:Way
@@ -435,6 +437,7 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   if own.link and clock() - own.weighed_at > weighs_after
     own.weighed_at = clock()
     lose_weight(own)
+    drop_unused(web, own)
     if environment("NOFU_WEIGH") != ""
       weigh_window(page, own)
   page.placed = false
@@ -546,6 +549,7 @@ fn lose(page: Page, own: Own, why: text)
   own.sends = []
   # Their numbers mean nothing to the next process.
   own.hops = {}
+  own.far_off = {}
   while length(own.ways) > 0
     push(own.ended, pop(own.ways).id)
   while length(own.trips) > 0
@@ -1005,6 +1009,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     measure(window, fonts, own, stop, t)
   else if kind == int(Tell.drawn)
     own.shown = shown_from(own, which, t)
+    want_unused(own)
     own.news = true
   else if kind == int(Tell.small)
     take_icon(page, t)

@@ -27,7 +27,8 @@ const most_dots_kept = 67108864
 const most_ways = 1000
 
 # A picture for the window: what draws it, and the page that needed it last.
-record Shot painting:noice.Painting number=0
+# `unused_at` is since when no part of the page that is drawn has it, or 0.
+record Shot painting:noice.Painting number=0 unused_at=0
 
 # One that is on its way, by its own number and the one that `fetch` has for it. `home` is the website that wants it.
 record Way which=0 page=0 id=0 since=0 font=false home="" whose=""
@@ -389,6 +390,8 @@ fn take_dots(window: noice.Window, own: Own, number: int, t: Talk)
     return
   if contains(own.pictures, which)
     drop_picture(own, which)
+  if contains(own.far_off, which)
+    remove(own.far_off, which)
   let painting = noice.Painting(w=w, h=h, dots=dots)
   noice.add_painting(window, painting)
   noice.enlarge_smoothly(window, painting)
@@ -431,6 +434,54 @@ fn let_pictures_go(own: Own)
   for which in own.away
     if contains(own.pictures, which)
       drop_picture(own, which)
+
+# How long the window keeps a picture that the part of the page around the window doesn't show, in millionths of a second, and from how many
+# dots on. Small ones aren't worth reading them again.
+const keeps_unused = 20000000
+const worth_dropping = 40000
+
+# Lets go of large pictures further up or down the page. Their files stay in its process.
+fn drop_unused(web: Web, own: Own)
+  let shown = own.shown
+  if not shown or own.at < 0
+    return
+  let used: {int: bool} = {}
+  for one in shown.drawings
+    if one.kind == nonion.Draw.picture or one.kind == nonion.Draw.tinted
+      used[int(one.which)] = true
+  for show in own.films
+    used[show.shown_in] = true
+  let old: [int] = []
+  for which, shot in own.pictures
+    let painting = shot.painting
+    if contains(used, which) or not painting
+      shot.unused_at = 0
+    else if shot.unused_at == 0
+      shot.unused_at = clock()
+    else if clock() - shot.unused_at > keeps_unused and painting.w * painting.h >= worth_dropping
+      push(old, which)
+  for which in old
+    if length(own.far_off) < most_away
+      own.far_off[which] = true
+      drop_picture(own, which)
+  if length(old) > 0
+    churn(web, worth_tidying)
+
+# The part of the page that is drawn now needs some of them again. It reaches further than the window, so they come before somebody sees them.
+fn want_unused(own: Own)
+  let shown = own.shown
+  if not shown or length(own.far_off) == 0
+    return
+  let count = 0
+  let out = ""
+  for one in shown.drawings
+    let which = int(one.which)
+    if (one.kind == nonion.Draw.picture or one.kind == nonion.Draw.tinted) and contains(own.far_off, which)
+      remove(own.far_off, which)
+      count += 1
+      out += whole(which)
+  if count > 0
+    say_to(own, Ask.again, whole(count) + out)
 
 # How many pictures can come back without being loaded again.
 const most_away = 5000
