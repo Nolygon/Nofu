@@ -1,5 +1,6 @@
 # A process of its own for each page. It is the same program once more, started with a word that `run_page` in nofu.na knows. On Linux
 # the two talk through a pair of sockets, and on Windows through memory that both see.
+use decoders
 use noice
 use nofu
 use inside
@@ -57,6 +58,7 @@ library "kernel32.dll"
   fn w_look(pipe: int, to: int, size: int32, got: int, there: bytes, left: int) -> int32 = "PeekNamedPipe"
   fn w_read(pipe: int, to: bytes, size: int32, got: bytes, later: int) -> int32 = "ReadFile"
   fn w_own_number() -> int32 = "GetCurrentProcessId"
+  fn w_code(process: int, code: bytes) -> int32 = "GetExitCodeProcess"
   fn w_variable(name: bytes, value: bytes) -> int32 = "SetEnvironmentVariableW"
 
 library "advapi32.dll"
@@ -466,6 +468,13 @@ fn last_words(link: Link) -> text
   if are_letters(out)
     return replace(out, "\n", " ")
   return ""
+
+# The code that its process ended with, in the letters that Windows' own lists use, such as C0000005 for a wrong place in memory.
+fn end_code(link: Link) -> text
+  let code = bytes(4)
+  if platform() != "windows" or w_code(link.process, code) == 0
+    return "?"
+  return code_of(int(get_int32(code, 0)))
 
 fn start_windows_page(link: Link) -> bool
   # Everything in this job ends with the program, nothing in it can start another program, and it gets only so much memory.

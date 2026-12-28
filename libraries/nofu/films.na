@@ -222,8 +222,7 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
       link.broken = true
   if link.broken
     let what = last_words(link)
-    if what != ""
-      print_error("Nofu: the process of a film ended: " + what)
+    print_error("Nofu: the process of a film ended with the code " + end_code(link) + ". " + what)
     fail_show(web, own, show)
     return
   note_time(show)
