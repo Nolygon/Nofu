@@ -8,6 +8,7 @@
   await v.play();
   await once(v, 'timeupdate'); await once(v, 'timeupdate');
   console.log('begins after ' + Math.round(performance.now() - begun) + ' ms');
+  await new Promise(done => setTimeout(done, 400));
   const one = performance.now(), at = v.currentTime;
   await new Promise(done => setTimeout(done, 1000));
   const late = (v.currentTime - at) * 1000 - (performance.now() - one);

@@ -44,7 +44,6 @@ record Work
   # Where the shared memory is, and what goes to the window next.
   view=0
   says:[text]
-  functions=0
   turn=0
   # What ends before this is for the decoder only.
   from=0
@@ -73,14 +72,15 @@ fn live_film(words_of: [text])
   if link.view == 0
     return
   let functions = begin_decoders()
-  let there = warm_up(functions, media.Kind.picture) and warm_up(functions, media.Kind.sound)
-  lock_page()
-  let work = Work(view=link.view, functions=functions, ways=[Half(), Half(is_sound=true)], taken=[])
+  let work = Work(view=link.view, ways=[Half(), Half(is_sound=true)], taken=[])
   for i in 0..slots
     push(work.taken, false)
-  say_window(work, FilmTell.works, whole(yes(there)))
+  let there = warm_up(functions, media.Kind.picture, work.ways[0]) and warm_up(functions, media.Kind.sound, work.ways[1])
+  lock_page()
+  send_to(link, whole(int(FilmTell.works)) + whole(yes(there)))
+  push_out(link)
   let busy = false
-  while not link.broken
+  while not link.broken and there
     for one in messages_of(link, not busy)
       hear_window(work, one)
     busy = step_work(work)
@@ -92,8 +92,9 @@ fn live_film(words_of: [text])
       w_wait(link.wakes, 1000)
       push_out(link)
 
-# Windows reads the libraries of a decoder when the first one starts, which is only allowed before `lock_page`.
-fn warm_up(functions: int, kind: media.Kind) -> bool
+# Makes the decoder and lets it unpack something small. Windows looks into its registry and reads libraries for that, which is only allowed
+# before `lock_page`. So this one stays for all that comes.
+fn warm_up(functions: int, kind: media.Kind, way: Half) -> bool
   let r = media.Reader()
   let file = embed("warm.mp4")
   let data = bytes(length(file))
@@ -116,8 +117,9 @@ fn warm_up(functions: int, kind: media.Kind) -> bool
     drain(d)
     while works and next_unpacked(d)
       count += 1
+    flush_decoder(d)
     works = works and count > 0 and d.problem == ""
-    close_decoder(d)
+    push(way.decoders, d)
     return works
   return false
 
@@ -143,7 +145,6 @@ fn hear_window(work: Work, message: text)
     work.from = one.at
     for way in work.ways
       clear(way.jobs)
-      clear(way.setup)
       way.drains = false
       way.ends = false
       for d in way.decoders
@@ -169,7 +170,7 @@ fn step_work(work: Work) -> bool
   return step_way(work, work.ways[0])
 
 fn step_way(work: Work, way: Half) -> bool
-  if length(way.decoders) > 0
+  if length(way.setup) > 0
     let d = way.decoders[0]
     let out = next_unpacked(d)
     if d.problem != ""
@@ -187,15 +188,15 @@ fn step_way(work: Work, way: Half) -> bool
       way.ends = false
       say_window(work, FilmTell.over, whole(work.turn) + whole(yes(way.is_sound)))
     else
-      close_decoder(way.decoders[0])
-      clear(way.decoders)
+      flush_decoder(way.decoders[0])
+      clear(way.setup)
     return true
   if length(way.jobs) == 0
     return false
   let job = way.jobs[0]
   match job.what
     FilmJob.setup
-      if length(way.decoders) > 0
+      if length(way.setup) > 0
         if is_same(way, job)
           remove(way.jobs, 0)
           return true
@@ -206,17 +207,12 @@ fn step_way(work: Work, way: Half) -> bool
       let kind = media.Kind.picture
       if way.is_sound
         kind = media.Kind.sound
-      let d = open_decoder(work.functions, kind)
-      if not d
-        fail_work(work, "this Windows has no decoder for it")
-        return false
-      push(way.decoders, d)
       if not set_up(way.decoders[0], media.Track(kind=kind, w=job.w, h=job.h, channels=job.channels, hertz=job.hertz, setup=copy(job.data)))
         fail_work(work, way.decoders[0].problem)
         return false
       way.setup = [copy(job)]
     FilmJob.sample
-      if length(way.decoders) == 0
+      if length(way.setup) == 0
         fail_work(work, "a sample came before its setup")
         return false
       if not give_packed(way.decoders[0], job.data, job.at, job.long)
@@ -224,7 +220,7 @@ fn step_way(work: Work, way: Half) -> bool
         fail_work(work, "the decoder is stuck")
         return false
     FilmJob.over
-      if length(way.decoders) > 0
+      if length(way.setup) > 0
         way.drains = true
         way.ends = true
         drain(way.decoders[0])

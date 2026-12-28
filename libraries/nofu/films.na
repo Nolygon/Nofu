@@ -63,6 +63,8 @@ record Show
   heard_to=0
   seen_to=0
   has_shown=false
+  # How many frames the speaker had played when the film went on, or -1 once it plays more. It takes a moment to start.
+  before=-1
   told_at=0
   gone=false
 
@@ -178,6 +180,7 @@ fn has_sound_left(show: Show) -> bool
 fn stop_film(web: Web, show: Show)
   note_time(show)
   show.goes = false
+  show.before = -1
   let speaker = web.speaker
   if speaker and length(show.flows) > 0
     noice.hold_stream(speaker, show.flows[0], true)
@@ -225,6 +228,7 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
     return
   note_time(show)
   let state = -1
+  let starts = false
   if show.goes
     if is_at_end(show)
       stop_film(web, show)
@@ -236,13 +240,21 @@ fn step_show(web: Web, window: noice.Window, own: Own, show: Show)
   else if show.plays and has_enough(show)
     show.goes = true
     show.clock = clock()
-    state = film_plays
+    starts = true
   feed_speaker(web, show)
   let speaker = web.speaker
-  if state == film_plays and speaker and length(show.flows) > 0
-    noice.hold_stream(speaker, show.flows[0], false)
+  if starts
+    show.told_at = clock()
+    if speaker and length(show.flows) > 0
+      show.before = noice.frames_heard(show.flows[0])
+      noice.hold_stream(speaker, show.flows[0], false)
+    else
+      state = film_plays
+  if show.goes and show.before >= 0 and (length(show.flows) == 0 or noice.frames_heard(show.flows[0]) > show.before)
+    show.before = -1
+    state = film_plays
   show_picture(window, own, show)
-  if state >= 0 or show.goes and clock() - show.told_at > news_each
+  if state >= 0 or show.goes and show.before < 0 and clock() - show.told_at > news_each
     show.told_at = clock()
     if state < 0
       state = film_plays
