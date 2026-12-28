@@ -5,6 +5,7 @@
 use noice
 use nofu
 use nonion
+use script
 use fetch
 use apart
 use drawing
@@ -505,7 +506,16 @@ fn about_browser(web: Web, own: Own, address: text) -> text
   for one in split(language(), ",")
     push(speaks, split(one, ";")[0])
   own.cookies = cookie_words(cookies_at(web, address))
-  return words(fetch.agent()) + list_words(speaks) + words(from) + whole(own.at) + own.cookies + store_words(web, own, true) + store_words(web, own, false)
+  if web.zone == ""
+    web.zone = script.system_time_zone()
+    if web.zone == ""
+      web.zone = "UTC"
+  # The process of a page gets no random numbers from Windows.
+  let chance = fetch.chance(32)
+  let numbers = whole(length(chance))
+  for i in 0..length(chance)
+    numbers += whole(get_byte(chance, i))
+  return numbers + words(web.zone) + words(fetch.agent()) + list_words(speaks) + words(from) + whole(own.at) + own.cookies + store_words(web, own, true) + store_words(web, own, false)
 
 # Only the newest pages stay on the other side. The others load again when somebody goes back to them.
 fn keep_few(own: Own)

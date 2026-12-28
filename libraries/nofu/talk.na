@@ -5,8 +5,9 @@ use apart
 
 # From the window to the page.
 #   open      a number for the page, its address, whether to go to what the end of the address names, and the source. Then for scripts:
-#             what the browser calls itself, the languages of the person, the address of the page before, how many steps came before this
-#             one, and the cookies, what the website keeps, and what it keeps for this tab only, as names and values
+#             random numbers from the system, the time zone, what the browser calls itself, the languages of the person, the address of
+#             the page before, how many steps came before this one, and the cookies, what the website keeps, and what it keeps for this
+#             tab only, as names and values
 #   show      a page of before: its number, the address, the same, which of its own steps that is, and whether it's a new one
 #   drop      forget the page with this number
 #   size      how wide and high the place of the page is

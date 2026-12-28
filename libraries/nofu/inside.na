@@ -277,6 +277,7 @@ fn settle_leaf(inside: Inside, leaf: Leaf, e: script.Engine, p: script.Page, now
   if leaf.is_drawn and not now and time_to_settle(leaf) > 0
     return
   let begun = clock()
+  let rounds = 0
   while document.stale > 0
     if document.stale >= 3
       leaf.plans = []
@@ -301,9 +302,14 @@ fn settle_leaf(inside: Inside, leaf: Leaf, e: script.Engine, p: script.Page, now
         push(leaf.plans, nonion.make_plan(document, p.looks[0]))
       if asks_sizes(inside, leaf, document, p.looks[0], leaf.plans[0])
         return
+      document.stale = 0
       nonion.lay_out(document, p.looks[0], leaf.plans[0])
       p.plans = take leaf.plans
       leaf.plans = []
+      if document.stale > 0 and rounds < 4
+        # The letters showed something that the styles or the drawings need.
+        rounds += 1
+        continue
       if p.plans[0].height > leaf.height and not leaf.bar and leaf.width > bar_wide * 4.0
         # The bar takes some of the room, so everything gets its place once more.
         leaf.bar = true

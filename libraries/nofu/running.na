@@ -32,7 +32,12 @@ fn new_page(inside: Inside, t: Talk) -> Leaf
   document.address = address
   let engine = script.new_engine()
   engine.most_time = most_time
+  let chance: [int] = []
+  for i in 0..next_count(t)
+    push(chance, clamp(next_whole(t), 0, 255))
+  engine.zone_name = next_words(t)
   script.begin_page(engine, document, nonion.new_looks(max(inside.width, 1.0), max(inside.height, 1.0)))
+  script.give_chance(engine, from_bytes(chance))
   let p = engine.pages[0]
   p.agent = next_words(t)
   p.languages = next_list(t)
