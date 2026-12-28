@@ -5,6 +5,7 @@ use canvases
 use noice
 use nonion
 use script
+use slow
 use asking
 use inside
 use films
@@ -99,6 +100,8 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
   # While words are measured, the page stays as it is. Or one that changes all the time would never be drawn.
   if inside.waits or inside.width <= 0.0
     return
+  if length(inside.slow) > 0
+    tell_slow(inside.slow[0], e)
   settle_panes(inside, leaf, e)
   let first = leaf.panes[0]
   if length(first.sheets) == 0 and (not first.dressed or not first.measured and has_body(e.pages[0].documents[0]))
@@ -112,13 +115,19 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
     if e.pages[0].looks[0].height == inside.height
       leaf.gets_full = false
       script.went_full(e, true)
+  let begun = clock()
   leaf.more = script.run_page(e, number64(most)) or leaf.gets_full
+  if length(inside.slow) > 0
+    inside.slow[0].ran += clock() - begun
   hear_scripts(inside, leaf, e)
   if needs_frame(inside, leaf, e) and clock() - leaf.framed >= one_frame
     leaf.framed = clock()
     for i, pane in leaf.panes
       pane.looked = true
+    begun = clock()
     script.begin_frame(e)
+    if length(inside.slow) > 0
+      inside.slow[0].framed += clock() - begun
     hear_scripts(inside, leaf, e)
     # What a script changed for this picture belongs into it.
     leaf.hurries = true

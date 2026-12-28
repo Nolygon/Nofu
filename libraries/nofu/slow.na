@@ -1,0 +1,45 @@
+# For whoever wants to know why a page is slow. When the app has `NOFU_SLOW=1` in its environment, the console of each page tells every two
+# seconds where the time went, if that was more than a third of a second, and which questions of scripts needed new styles and places.
+use nonion
+use script
+
+# Times are in millionths of a second. `styled` and `laid` say how often scripts made the page work out styles and places in between.
+record Slow
+  since=0
+  ran=0
+  framed=0
+  settled=0
+  settles=0
+  styled=0
+  laid=0
+  took=0
+
+fn tell_slow(slow: Slow, e: script.Engine)
+  e.notes_places = true
+  if clock() - slow.since < 2000000
+    return
+  let d = e.pages[0].documents[0]
+  if slow.ran + slow.framed + slow.settled > 330000
+    let lines = f"in {(clock() - slow.since) // 1000} ms: scripts {slow.ran // 1000} ms, before pictures {slow.framed // 1000} ms, drawing {slow.settled // 1000} ms in {slow.settles} times. Scripts asked for styles {d.now_styled - slow.styled} times and for places {d.now_laid - slow.laid} times, which took {(d.now_took - slow.took) // 1000} ms. {length(d.nodes)} nodes"
+    for turn in 0..12
+      let best = ""
+      let most = 0
+      for name, took in e.place_times
+        if took > most
+          most = took
+          best = name
+      if best == ""
+        break
+      lines += f"\n  {e.place_notes[best]} times, {most // 1000} ms: {best}"
+      e.place_times[best] = 0
+    push(e.pages[0].said, script.Said(words=lines))
+  e.place_times = {}
+  e.place_notes = {}
+  slow.since = clock()
+  slow.ran = 0
+  slow.framed = 0
+  slow.settled = 0
+  slow.settles = 0
+  slow.styled = d.now_styled
+  slow.laid = d.now_laid
+  slow.took = d.now_took

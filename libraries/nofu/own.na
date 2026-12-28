@@ -670,7 +670,9 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
   if web.apart and not own.link
     return
   if environment("NOFU_WEIGH") != ""
-    say_to(own, Ask.weigh, "")
+    say_to(own, Ask.weigh, whole(0))
+  if environment("NOFU_SLOW") != ""
+    say_to(own, Ask.weigh, whole(1))
   if own.width == 0.0
     # Scripts want to know how large the page is, also when nobody has seen it yet.
     if own.depth > 0

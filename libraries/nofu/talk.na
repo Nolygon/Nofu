@@ -41,7 +41,8 @@ use apart
 #   frame_full  whether something in the frame with this number wants the whole screen
 #   went_full   whether what asked for the whole screen has it now
 #   finish    the process goes on with what the program does after `run_page`, for tests
-#   weigh     from now on, says in the console what it keeps each time it gives memory back, see weighing.na
+#   weigh     from now on, says in the console with 0 what it keeps each time it gives memory back, see weighing.na, and with 1 where the
+#             time goes, see slow.na
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
 #             all pages, the origin of the sender, and the message

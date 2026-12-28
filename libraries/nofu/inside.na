@@ -7,6 +7,7 @@ use noice
 use nonion
 use lines
 use script
+use slow
 use pictures
 use running
 use webfonts
@@ -114,6 +115,8 @@ record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  # Only one, for `NOFU_SLOW`.
+  slow:[Slow]
   # What the window knows about the words that it looks for.
   found=""
   # Whether scripts can wait for the window, and on Windows where the memory for that is, see asking.na.
@@ -254,7 +257,10 @@ fn hear_one(inside: Inside, message: text)
   else if kind == int(Ask.finish)
     inside.is_over = true
   else if kind == int(Ask.weigh)
-    inside.weighs = true
+    if next_whole(t) == 0
+      inside.weighs = true
+    else if length(inside.slow) == 0
+      push(inside.slow, Slow(since=clock()))
   else if kind == int(Ask.freeze)
     if contains(inside.leaves, inside.at)
       let e = inside.leaves[inside.at].engine
@@ -548,6 +554,9 @@ fn settle_pane(inside: Inside, leaf: Leaf, pane: Pane, e: script.Engine, p: scri
   pane.is_placed = true
   pane.settled = clock()
   pane.cost = pane.settled - begun
+  if length(inside.slow) > 0
+    inside.slow[0].settled += pane.cost
+    inside.slow[0].settles += 1
 
 # Everything gets another place in a window of another width or zoom. The words at the top of the window should still be there afterwards.
 fn hold_place(pane: Pane, document: nonion.Document, plan: nonion.Plan)
