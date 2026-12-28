@@ -94,22 +94,29 @@ fn live_film(words_of: [text])
   let wishes = environment("NOFU_FILM")
   work.tells = contains(wishes, "tell")
   let begun = clock()
+  let vp9_file = ""
+  if length(words_of) > 4
+    vp9_file = words_of[4]
+  # The card's decoders come first, and the others take over when they fail.
+  let card = 0
+  if not contains(wishes, "soft")
+    card = begin_card(functions)
   let usual = file_of(embed("warm.mp4"))
   let newer = file_of(embed("warm.webm"))
-  if not contains(wishes, "soft")
-    # The card's decoder comes first, and the other one takes over when it fails.
-    warm_up(functions, work.ways[0], usual, pack_usual, true) else problem
+  if card != 0
+    warm_up(functions, vp9_file, work.ways[0], usual, pack_usual, card) else problem
       note(work, "the graphics card isn't used: " + problem.message)
   for way in work.ways
-    warm_up(functions, way, usual, pack_usual, false) else problem
+    warm_up(functions, vp9_file, way, usual, pack_usual, 0) else problem
       why = problem.message
   note(work, f"H.264 and AAC were ready after {(clock() - begun) // 1000} ms")
-  if not contains(wishes, "soft")
-    warm_up(functions, work.ways[0], newer, pack_vp9, true) else problem
-      note(work, "the graphics card isn't used for VP9: " + problem.message)
-  warm_up(functions, work.ways[0], newer, pack_vp9, false) else problem
-    note(work, "there is no VP9: " + problem.message)
-  warm_up(functions, work.ways[1], newer, pack_opus, false) else problem
+  if vp9_file != ""
+    if card != 0
+      warm_up(functions, vp9_file, work.ways[0], newer, pack_vp9, card) else problem
+        note(work, "the graphics card isn't used for VP9: " + problem.message)
+    warm_up(functions, vp9_file, work.ways[0], newer, pack_vp9, 0) else problem
+      note(work, "there is no VP9: " + problem.message)
+  warm_up(functions, vp9_file, work.ways[1], newer, pack_opus, 0) else problem
     note(work, "there is no Opus: " + problem.message)
   note(work, f"all were ready after {(clock() - begun) // 1000} ms")
   if not lock_page()
@@ -138,17 +145,22 @@ fn file_of(what: text) -> media.Reader
   media.feed(r, data, 0, length(data))
   return r
 
+fn opened(functions: int, vp9_file: text, kind: media.Kind, pack: int) -> Decoder or mistake
+  if pack == pack_vp9
+    return try open_store_decoder(functions, vp9_file)
+  return try open_decoder(functions, kind, pack)
+
 # Makes the decoder and lets it unpack something small. Windows looks into its registry and reads libraries for that, which is only allowed
 # before `lock_page`. So this one stays for all that comes.
-fn warm_up(functions: int, way: Half, r: media.Reader, pack: int, card: bool) or mistake
+fn warm_up(functions: int, vp9_file: text, way: Half, r: media.Reader, pack: int, card: int) or mistake
   let kind = media.Kind.picture
   if way.is_sound
     kind = media.Kind.sound
   for track in r.tracks
     if track.kind != kind
       continue
-    let d = try open_decoder(functions, kind, pack)
-    if card and not use_card(d)
+    let d = try opened(functions, vp9_file, kind, pack)
+    if card != 0 and not use_card(d, card)
       close_decoder(d)
       fail "there is none for films"
     let works = set_up(d, track, pack)
@@ -166,7 +178,7 @@ fn warm_up(functions: int, way: Half, r: media.Reader, pack: int, card: bool) or
       fail d.problem
     if count == 0
       fail "the decoder unpacks nothing"
-    if card and not d.on_card
+    if card != 0 and not d.on_card
       close_decoder(d)
       fail "the decoder doesn't want it"
     push(way.decoders, d)

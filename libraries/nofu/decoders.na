@@ -149,6 +149,73 @@ fn begin_decoders() -> int
     return 0
   return functions
 
+# Where the Store keeps its decoder for VP9 and VP8, or "" when this Windows has none. The process of a film may not ask for that, so the
+# window tells it.
+fn file_for_vp9() -> text
+  return file_of_store("Microsoft.VP9VideoExtensions_8wekyb3d8bbwe", "x64\\msvp9dec_store.dll")
+
+# https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-getpackagesbypackagefamily
+fn file_of_store(family: text, file: text) -> text
+  let place = m_load("kernel32.dll", 0, 2048)
+  if m_function(place, "GetPackagesByPackageFamily") == 0
+    return ""
+  let named = wide(family)
+  let count = bytes(8)
+  let size = bytes(8)
+  # 122 says how much room it needs.
+  if plain_call(place, "GetPackagesByPackageFamily", [place_of(named, named, 0), place_of(count, count, 0), 0, place_of(size, size, 0), 0]) != 122
+    return ""
+  let many = get_int32(count, 0)
+  let letters = get_int32(size, 0)
+  if many < 1 or many > 100 or letters < 1 or letters > 100000
+    return ""
+  let names = bytes(many * 8)
+  let room = bytes(letters * 2)
+  if plain_call(place, "GetPackagesByPackageFamily", [place_of(named, named, 0), place_of(count, count, 0), place_of(names, names, 0), place_of(size, size, 0), place_of(room, room, 0)]) != 0
+    return ""
+  for i in 0..min(get_int32(count, 0), many)
+    let name = whole_in(names, i * 8)
+    if not contains(words_at(name), "_x64_")
+      continue
+    let path = bytes(2048)
+    put_int32(size, 0, 1024)
+    if plain_call(place, "GetPackagePathByFullName", [name, place_of(size, size, 0), place_of(path, path, 0)]) == 0
+      return words_at(place_of(path, path, 0)) + "\\" + file
+  return ""
+
+const decoder_kind = "bf94c121-5b05-4e6f-8000-ba598961414d"
+
+# Makes the decoder of VP9 out of the file of the Store. The usual way over the registry asks for more than the process of a film may.
+fn open_store_decoder(functions: int, file: text) -> Decoder or mistake
+  # 8 lets it find its own libraries next to it.
+  let place = m_load(file, 0, 8)
+  if file == "" or place == 0
+    fail "the VP9 extension of the Store isn't there"
+  let base = m_load("combase.dll", 0, 2048)
+  let name = "WebmMfVp8DecLib.MSMfVp9Dec"
+  let letters = wide(name)
+  let out = bytes(8)
+  if plain_call(base, "WindowsCreateString", [place_of(letters, letters, 0), length(name), place_of(out, out, 0)]) < 0
+    fail "there is no memory left"
+  let title = whole_in(out, 0)
+  put_whole(out, 0, 0)
+  let went = plain_call(place, "DllGetActivationFactory", [title, place_of(out, out, 0)])
+  plain_call(base, "WindowsDeleteString", [title])
+  let factory = whole_in(out, 0)
+  if went < 0 or factory == 0
+    fail "the VP9 extension gives no decoder: " + code_of(went)
+  put_whole(out, 0, 0)
+  went = call(factory, 6, [place_of(out, out, 0)])
+  let_go(factory)
+  let thing = whole_in(out, 0)
+  if went < 0 or thing == 0
+    fail "the VP9 extension makes no decoder: " + code_of(went)
+  let made = newer(thing, decoder_kind)
+  let_go(thing)
+  if made == 0
+    fail "the VP9 extension makes something else"
+  return Decoder(object=made, kind=media.Kind.picture, pack=pack_vp9, functions=functions)
+
 # The library of each decoder is asked directly, because `CoCreateInstance` wants more rights than the process of a film has.
 fn open_decoder(functions: int, kind: media.Kind, pack: int) -> Decoder or mistake
   if functions == 0
@@ -158,11 +225,7 @@ fn open_decoder(functions: int, kind: media.Kind, pack: int) -> Decoder or mista
   if kind == media.Kind.sound
     which = "32d186a7-218f-4c75-8876-dd77273a8999"
     file = "MSAudDecMFT.dll"
-  if pack == pack_vp9
-    # It asks the VP9 extension of the Store, which most PCs have.
-    which = "e3aaf548-c9a4-4c6e-234d-5ada374b0000"
-    file = "MSVP9DEC.dll"
-  else if pack == pack_opus
+  if pack == pack_opus
     which = "63e17c10-2d43-4c42-8fe3-8d8b63e46a6a"
     file = "MSOpusDecoder.dll"
   let place = m_load(file, 0, 2048)
@@ -171,7 +234,7 @@ fn open_decoder(functions: int, kind: media.Kind, pack: int) -> Decoder or mista
   let id = name_bytes(which)
   let maker = name_bytes("00000001-0000-0000-c000-000000000046")
   let out = bytes(8)
-  let wanted = name_bytes("bf94c121-5b05-4e6f-8000-ba598961414d")
+  let wanted = name_bytes(decoder_kind)
   let went = plain_call(place, "DllGetClassObject", [place_of(id, id, 0), place_of(maker, maker, 0), place_of(out, out, 0)])
   if went < 0
     # Wine has it somewhere else.
@@ -195,20 +258,17 @@ fn drop_spare(d: Decoder)
   let_go(d.spare)
   d.spare = 0
 
-# Lets the graphics card do the work, before `set_up`. False when there is no card for that, and then the processor does it.
-fn use_card(d: Decoder) -> bool
+# What decoders need to work on the graphics card, or 0 when there is none for that. All of them share it.
+fn begin_card(functions: int) -> int
   let place = m_load("d3d11.dll", 0, 2048)
-  let values = asked(d.object, 8)
-  let knows = values != 0 and whole_of(values, knows_card, 0) != 0
-  let_go(values)
-  if place == 0 or not knows
-    return false
+  if functions == 0 or place == 0
+    return 0
   let device_there = bytes(8)
   let level = bytes(8)
   let context = bytes(8)
   # 1 is for a real card, and 2080 says that it's about films. 7 is the version of Direct3D's headers.
   if plain_call(place, "D3D11CreateDevice", [0, 1, 0, 2080, 0, 0, 7, place_of(device_there, device_there, 0), place_of(level, level, 0), place_of(context, context, 0)]) < 0
-    return false
+    return 0
   let_go(whole_in(context, 0))
   let device = whole_in(device_there, 0)
   # The decoder works on threads of its own.
@@ -217,17 +277,25 @@ fn use_card(d: Decoder) -> bool
     call(many, 5, [1])
   let_go(many)
   let token = bytes(8)
-  let manager = new_with(d.functions, "MFCreateDXGIDeviceManager", [place_of(token, token, 0)])
+  let manager = new_with(functions, "MFCreateDXGIDeviceManager", [place_of(token, token, 0)])
   let works = manager != 0 and call(manager, 7, [device, bit_and(get_int32(token, 0), 4294967295)]) >= 0
-  works = works and call(d.object, 23, [2, manager]) >= 0
-  # The decoder keeps both.
-  let_go(manager)
+  # The manager keeps it.
   let_go(device)
-  return works
+  if works
+    return manager
+  let_go(manager)
+  return 0
 
-# Whether this Windows has a decoder for that. It opens it to find out.
-fn can_unpack(kind: media.Kind, pack: int) -> bool
-  let d = open_decoder(m_load("mfplat.dll", 0, 2048), kind, pack) else problem
+# Lets the graphics card do the work, before `set_up`. False when this decoder can't, and then the processor does it.
+fn use_card(d: Decoder, card: int) -> bool
+  let values = asked(d.object, 8)
+  let knows = values != 0 and whole_of(values, knows_card, 0) != 0
+  let_go(values)
+  return card != 0 and knows and call(d.object, 23, [2, card]) >= 0
+
+# Whether this Windows has a decoder for Opus. It opens it to find out.
+fn has_opus() -> bool
+  let d = open_decoder(m_load("mfplat.dll", 0, 2048), media.Kind.sound, pack_opus) else problem
     return false
   close_decoder(d)
   return true

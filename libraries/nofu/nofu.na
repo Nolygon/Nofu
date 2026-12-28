@@ -63,6 +63,7 @@ record Web
   zone=""
   # Which kinds of films this Windows unpacks next to H.264 and AAC, once `knows_films`.
   film_kinds:[text]
+  vp9_file=""
   knows_films=false
   last_width=1024.0
   last_height=700.0

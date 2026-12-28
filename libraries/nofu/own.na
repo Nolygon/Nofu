@@ -743,7 +743,9 @@ fn about_browser(web: Web, own: Own, address: text) -> text
       web.zone = "UTC"
   if not web.knows_films
     web.knows_films = true
-    web.film_kinds = film_kinds()
+    if platform() == "windows"
+      web.vp9_file = file_for_vp9()
+    web.film_kinds = film_kinds(web.vp9_file)
   # The process of a page gets no random numbers from Windows.
   let chance = fetch.chance(32)
   let numbers = whole(length(chance))

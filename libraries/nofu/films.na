@@ -8,7 +8,6 @@ use decoders
 use filmwork
 use frames
 use inside
-use media
 use nofu
 use noice
 use objects
@@ -80,14 +79,14 @@ record Show
   gone=false
 
 # What pages may offer next to H.264 and AAC, with the names of `film_kinds` in Nonion. The decoders for VP9 and VP8 come from the Store.
-fn film_kinds() -> [text]
+fn film_kinds(vp9_file: text) -> [text]
   let out: [text] = []
   if platform() != "windows"
     return out
-  if can_unpack(media.Kind.picture, pack_vp9)
+  if vp9_file != ""
     push(out, "vp9")
     push(out, "vp8")
-  if can_unpack(media.Kind.sound, pack_opus)
+  if has_opus()
     push(out, "opus")
   return out
 
@@ -110,7 +109,7 @@ fn take_order(web: Web, own: Own, which: int, t: Talk, message: text)
       return
     let show = Show(which=which, number=one.film, turn=one.turn, has=[false, false], over=[false, false])
     if web.apart and count_films(own) < most_films
-      show.link = new_film_link(web.signal, [])
+      show.link = new_film_link(web.signal, [web.vp9_file])
     if not show.link
       say_film(own, show, film_failed)
       return

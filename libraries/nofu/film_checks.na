@@ -108,11 +108,14 @@ fn test_webm()
     if track.kind == media.Kind.picture
       pack = pack_vp9
     let begun = clock()
-    let there = can_unpack(track.kind, pack)
+    let file = file_for_vp9()
+    let there = file != ""
+    if pack == pack_opus
+      there = has_opus()
     print(f"{track.codec}: {there}, found out in {(clock() - begun) // 1000} ms")
     if not there
       continue
-    let d = open_decoder(begin_decoders(), track.kind, pack) else problem
+    let d = opened(begin_decoders(), file, track.kind, pack) else problem
       print(problem.message)
       expect(false)
       return
