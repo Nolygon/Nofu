@@ -94,7 +94,7 @@ With WebView2:
 
 ## Build
 
-Nofu needs Noira 0.3.160 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.160 or later, and takes much less memory from 0.3.176 on. None of these has a release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na

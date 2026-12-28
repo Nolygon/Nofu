@@ -36,7 +36,8 @@ use apart
 #   framed    the page, and the number of a frame of another website that is there now, or that nothing came for
 #   posted    a message for scripts: the page, the frame that it's from, or 0 for the page around this one, whether it was sent to the first of
 #             all pages, the origin of the sender, and the message
-enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted
+#   again     pictures that the window has let go of while nobody saw the page, and that it needs now
+enum Ask open show drop size files sizes picture icon forget moved left pressed released turned typed key scrolled seen focus loaded cookies letters freeze framed posted again
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with

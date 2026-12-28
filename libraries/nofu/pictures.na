@@ -392,6 +392,53 @@ fn drop_pictures(own: Own, but: int)
     drop_picture(own, which)
     say_to(own, Ask.forget, whole(which))
 
+# Lets go of all pictures of a page that nobody sees. Its process still has their files, and reads those of the page that is shown again.
+fn let_pictures_go(own: Own)
+  if own.at < 0
+    return
+  let now = own.stops[own.at].number
+  drop_pictures(own, now)
+  for which, shot in own.pictures
+    if length(own.away) < most_away and not contains(own.away, which)
+      push(own.away, which)
+  for which in own.away
+    if contains(own.pictures, which)
+      drop_picture(own, which)
+
+# How many pictures can come back without being loaded again.
+const most_away = 5000
+
+# The window needs these pictures again.
+fn read_again(inside: Inside, t: Talk)
+  let all: [int] = []
+  for i in 0..next_count(t)
+    push(all, next_whole(t))
+  if t.bad
+    return
+  let addresses: {int: text} = {}
+  for address, number in inside.pictures
+    addresses[number] = address
+  for which in all
+    if contains(inside.handed, which)
+      # A canvas, which goes to the window whenever that doesn't have it.
+      forget_surface(inside, which)
+      continue
+    if contains(inside.lettered, which)
+      # Laying out the page draws its text again.
+      inside.lettered[which] = -1
+      continue
+    if contains(inside.files, which)
+      read_picture(inside, which, copy(inside.files[which].data))
+      continue
+    let address = get(addresses, which, "")
+    let at = find(address, "data:")
+    if at >= 0
+      read_picture(inside, which, nonion.data_of(slice(address, at, length(address))))
+    else
+      # It has to be loaded once more.
+      forget_size(inside, which)
+  place_again(inside)
+
 fn free_pictures(window: noice.Window, gone: [int])
   for picture in gone
     if picture > 0

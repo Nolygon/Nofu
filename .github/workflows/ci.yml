@@ -13,8 +13,8 @@ permissions:
 env:
   # Otherwise a mistake waits for somebody to click it away.
   NOICE_QUIET: 1
-  # Noira 0.3.165, which has no release yet, so it is built first.
-  NOIRA_COMMIT: bbcc37c6f68608125013cda9a81c17288a8a2216b7c147431e4d76ac394e2a2d
+  # Noira 0.3.176, which has no release yet, so it is built first.
+  NOIRA_COMMIT: f1d1481ac6832336903d69a9bf3c60445aab597612a670a95a038f04b28bdc28
 
 defaults:
   run:
@@ -65,7 +65,8 @@ jobs:
           chmod +x build/old
           git clone -q https://github.com/kynthesis/Noira build/Noira
           git -C build/Noira checkout -q "$NOIRA_COMMIT"
-          build/old build build/Noira/compiler/main.na --out build/noira
+          build/old build build/Noira/compiler/first.na --out build/first
+          build/first build build/Noira/compiler/main.na --out build/noira
       - run: build/noira run get.na
       - run: build/noira test tests.na
       - run: build/noira test libraries/nofu/checks.na

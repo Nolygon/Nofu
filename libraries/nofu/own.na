@@ -67,6 +67,9 @@ record Own
   stores:{text: Store}
   # Whether the other side knows that somebody sees the page.
   seen=true
+  # Since when nobody sees it, and the pictures that the window has let go of because of that.
+  hidden_at=0
+  away:[int]
   focus=true
   # The icon that is on its way, and the address of the one that is there.
   icon:Way
@@ -181,6 +184,9 @@ const most_questions = 1000
 const most_measured = 33554432
 const most_drawings = 500000
 const most_faces = 5000
+
+# How long the window keeps the pictures of a page that nobody sees, in millionths of a second.
+const keeps_hidden = 30000000
 
 # How long a page may think before the program says so, in millionths of a second.
 const most_thinking = 5000000
@@ -297,6 +303,15 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   if own.seen != page.shown and (own.link or own.inside)
     own.seen = page.shown
     say_to(own, Ask.seen, whole(yes(own.seen)))
+    own.hidden_at = clock()
+    if own.seen and length(own.away) > 0
+      let out = whole(length(own.away))
+      for which in own.away
+        out += whole(which)
+      own.away = []
+      say_to(own, Ask.again, out)
+  if not own.seen and length(own.pictures) > 0 and clock() - own.hidden_at > keeps_hidden
+    let_pictures_go(own)
   page.placed = false
   exchange(web, window, page, own)
   watch(page, own)

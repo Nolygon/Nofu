@@ -591,3 +591,46 @@ fn test_only_https()
   load.asks = fetch.Request(only_https=true)
   fetch.finish(load)
   expect(load.done and load.problem != "")
+
+# The window lets go of the pictures of a page that nobody has seen for a while, and has them again once somebody does.
+fn test_pictures_of_hidden_pages()
+  let folder = put_secret()
+  let window = noice.Window()
+  let web = open_web(window, "build/checks")
+  web.apart = false
+  let art = noice.Painting(w=4, h=4, dots=bytes(64))
+  noice.fill_painting(art, noice.rgb(0, 128, 0))
+  try noice.save_painting(art, "build/checks/art.png")
+  try write_file("build/checks/art.html", "<img src=art.png><img src='data:image/svg+xml,<svg width=\"9\" height=\"9\"><path d=\"M0 0h9v9z\"/></svg>'>")
+  open_page(web, folder + "art.html")
+  let page = web.pages[0]
+  expect(pictures_within(web, window, page, true, 2) == 2)
+  # Not yet.
+  expect(pictures_within(web, window, page, false, 0) == 2)
+  let own = page.own
+  if own
+    own.hidden_at -= keeps_hidden
+  expect(pictures_within(web, window, page, false, 0) == 0)
+  expect(pictures_within(web, window, page, true, 2) == 2)
+
+# How many pictures of a page the window has, after some rounds or as soon as there are `wanted` ones.
+fn pictures_within(web: Web, window: noice.Window, page: Page, shown: bool, wanted: int) -> int
+  let ui = noice.Ui()
+  for i in 0..100
+    hear(web, window)
+    if shown
+      let input = noice.Input()
+      input.w = 420
+      input.h = 440
+      noice.begin(ui, input)
+      show_page_at(web, window, ui, page, [0.0, 0.0, 400.0, 400.0])
+      noice.finish(ui)
+    let own = page.own
+    if own and i > 10
+      if length(own.pictures) == wanted
+        break
+    sleep(5000)
+  let own = page.own
+  if own
+    return length(own.pictures)
+  return -1
