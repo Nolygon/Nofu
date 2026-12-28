@@ -24,6 +24,17 @@ fn tell_slow(slow: Slow, e: script.Engine)
   let d = e.pages[0].documents[0]
   if slow.ran + slow.framed + slow.settled > 330000
     let lines = f"in {(clock() - slow.since) // 1000} ms: scripts {slow.ran // 1000} ms, before pictures {slow.framed // 1000} ms, drawing {slow.settled // 1000} ms in {slow.settles} times. Scripts asked for styles {d.now_styled - slow.styled} times and for places {d.now_laid - slow.laid} times, which took {(d.now_took - slow.took) // 1000} ms, {(d.now_styling - slow.styling) // 1000} ms of it for styles. {d.now_kept - slow.kept} times all places stayed. {d.now_elements - slow.elements} elements got new styles, of {length(d.nodes)} nodes"
+    for turn in 0..8
+      let best = ""
+      let most = 0
+      for why, many in d.now_why
+        if many > most
+          most = many
+          best = why
+      if best == ""
+        break
+      lines += f"\n  {most} elements got new styles because of: {best}"
+      d.now_why[best] = 0
     for turn in 0..12
       let best = ""
       let most = 0
@@ -36,6 +47,7 @@ fn tell_slow(slow: Slow, e: script.Engine)
       lines += f"\n  {e.place_notes[best]} times, {most // 1000} ms: {best}"
       e.place_times[best] = 0
     push(e.pages[0].said, script.Said(words=lines))
+  d.now_why = {}
   e.place_times = {}
   e.place_notes = {}
   slow.since = clock()
