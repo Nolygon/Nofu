@@ -24,6 +24,8 @@ const first_wait = 300000
 # How many lines for the console go to the window at once, and how long each can be.
 const most_lines = 100
 const most_line = 2000
+# How many letters stay of each word in them, since addresses can be very long and their end says more than their middle.
+const most_word = 160
 
 # Makes the engine for a page from what `open` brings.
 fn new_page(inside: Inside, t: Talk) -> Leaf
@@ -158,7 +160,7 @@ fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
     let out = ""
     let from = max(length(said) - most_lines, 0)
     for i in from..length(said)
-      out += words(said[i].kind) + words(slice(said[i].words, 0, whole_part(said[i].words, most_line)))
+      out += words(said[i].kind) + words(shorter(said[i].words, most_line))
     tell(inside, Tell.says, whole(length(said) - from) + out)
 
 fn ask_for(inside: Inside, leaf: Leaf, e: script.Engine, want: script.Want)
@@ -292,3 +294,25 @@ fn go_to_step(e: script.Engine, to: int, address: text, is_new: bool)
   push(p.entries, script.Entered(address=address, state=script.run_script(e, "null", "")))
   p.entry_at = length(p.entries) - 1
   p.documents[0].address = address
+
+# A line without the middle of its long words, and without its end when it's still too long.
+fn shorter(line: text, most: int) -> text
+  if length(line) <= most_word
+    return copy(line)
+  let out = ""
+  let from = 0
+  for i in 0..length(line) + 1
+    if i == length(line) or line[i] == 32 or line[i] == 10
+      if i - from > most_word
+        let first = slice(line, from, i)
+        let end = most_word * 5 // 8
+        let start = i - from - most_word * 3 // 8
+        while start < i - from and first[start] >= 128 and first[start] < 192
+          start += 1
+        out += slice(first, 0, whole_part(first, end)) + "..." + slice(first, start, i - from)
+      else
+        out += slice(line, from, i)
+      if i < length(line)
+        out += slice(line, i, i + 1)
+      from = i + 1
+  return slice(out, 0, whole_part(out, most))

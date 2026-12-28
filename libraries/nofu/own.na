@@ -795,7 +795,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
       let line = next_letters(t) + ": " + next_letters(t)
       if t.bad
         return false
-      push(page.said, slice(line, 0, whole_part(line, most_line)))
+      push(page.said, shorter(line, most_line))
     while length(page.said) > most_said
       remove(page.said, 0)
   else
