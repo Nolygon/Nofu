@@ -455,7 +455,10 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
   for one in plan.drawings
     let kind = one.kind
     let cuts = kind == nonion.Draw.cut or kind == nonion.Draw.uncut
-    if not cuts and (one.top - one.size * 2.0 > leaf.to or one.top + one.h + one.size * 2.0 < leaf.from)
+    let around = one.size * 2.0
+    if one.turn != 0.0
+      around += one.w
+    if not cuts and (one.top - around > leaf.to or one.top + one.h + around < leaf.from)
       continue
     if kind == nonion.Draw.word and leaf.hidden[plan.words[one.which].face]
       continue
@@ -470,6 +473,7 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
     parts += far(one.thick)
     parts += far(one.size)
     parts += fine(one.between)
+    parts += fine(one.turn)
     if kind == nonion.Draw.word
       let word = plan.words[one.which]
       parts += whole(leaf.faces[word.face])

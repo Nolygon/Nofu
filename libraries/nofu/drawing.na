@@ -13,17 +13,28 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
     let top = y + one.top
     let kind = one.kind
     # What nobody can see right now costs nothing.
-    if kind != nonion.Draw.cut and kind != nonion.Draw.uncut and (top - one.size * 2.0 > low or top + one.h + one.size * 2.0 < up)
+    let around = one.size * 2.0
+    if one.turn != 0.0
+      around += one.w
+    if kind != nonion.Draw.cut and kind != nonion.Draw.uncut and (top - around > low or top + one.h + around < up)
       continue
     let color = noice_color(one.color)
     match kind
       nonion.Draw.box
-        if one.radius > 0.0
+        if one.turn != 0.0
+          let points = round_corners(left, top, one.w, one.h, one.radius)
+          noice.polygon(ui, turned(points, one, left, top), color)
+        else if one.radius > 0.0
           noice.round_box(ui, left, top, one.w, one.h, one.radius, color)
         else
           noice.box(ui, left, top, one.w, one.h, color)
       nonion.Draw.frame
-        if one.radius > 0.0
+        if one.turn != 0.0
+          let thick = min(one.thick, min(one.w, one.h) / 2.0)
+          for side in [[left, top, one.w, thick], [left, top + one.h - thick, one.w, thick], [left, top + thick, thick, one.h - thick * 2.0], [left + one.w - thick, top + thick, thick, one.h - thick * 2.0]]
+            let points = round_corners(side[0], side[1], side[2], side[3], 0.0)
+            noice.polygon(ui, turned(points, one, left, top), color)
+        else if one.radius > 0.0
           noice.round_frame(ui, left, top, one.w, one.h, one.radius, one.thick, color)
         else
           noice.box(ui, left, top, one.w, one.thick, color)
@@ -60,7 +71,12 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
           # What it was needed for last.
           shot.number = shown.number
           if shot.painting and shot.painting.picture > 0
-            if one.radius > 0.0 or one.color != 4294967295 or length(one.part) == 4
+            if one.turn != 0.0
+              let part = [0.0, 0.0, 1.0, 1.0]
+              if length(one.part) == 4
+                part = copy(one.part)
+              noice.picture_part(ui, shot.painting.picture, part, left, top, one.w, one.h, one.turn, color)
+            else if one.radius > 0.0 or one.color != 4294967295 or length(one.part) == 4
               let part = [0.0, 0.0, 1.0, 1.0]
               if length(one.part) == 4
                 part = copy(one.part)
@@ -70,10 +86,10 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
       nonion.Draw.shadow
         noice.shadow(ui, left, top, one.w, one.h, one.radius, one.thick, color)
       nonion.Draw.arrow
+        let points = [left, top, left + one.w, top + one.h / 2.0, left, top + one.h]
         if one.which == 1
-          noice.polygon(ui, [left, top, left + one.w, top, left + one.w / 2.0, top + one.h], color)
-        else
-          noice.polygon(ui, [left, top, left + one.w, top + one.h / 2.0, left, top + one.h], color)
+          points = [left, top, left + one.w, top, left + one.w / 2.0, top + one.h]
+        noice.polygon(ui, turned(points, one, left, top), color)
       nonion.Draw.tick
         stroke(ui, left + one.w * 0.2, top + one.h * 0.54, left + one.w * 0.41, top + one.h * 0.74, one.thick, color)
         stroke(ui, left + one.w * 0.41, top + one.h * 0.74, left + one.w * 0.82, top + one.h * 0.21, one.thick, color)
@@ -87,6 +103,42 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
         noice.start_clip(ui, left, top, one.w, one.h)
       nonion.Draw.uncut
         noice.end_clip(ui)
+
+# Points of a drawing that is at `left` and `top`, turned around its middle.
+fn turned(points: [number], one: nonion.Drawing, left: number, top: number) -> [number]
+  if one.turn == 0.0
+    return copy(points)
+  let x = left + one.w / 2.0
+  let y = top + one.h / 2.0
+  let c = cos(one.turn * 0.01745329)
+  let s = sin(one.turn * 0.01745329)
+  let out: [number] = []
+  for i in 0..length(points) // 2
+    let across = points[i * 2] - x
+    let down = points[i * 2 + 1] - y
+    push(out, x + across * c - down * s)
+    push(out, y + across * s + down * c)
+  return out
+
+# The line around a box, to the right from its left upper corner.
+fn round_corners(left: number, top: number, w: number, h: number, radius: number) -> [number]
+  let r = min(radius, min(w, h) / 2.0)
+  if r < 0.5
+    return [left, top, left + w, top, left + w, top + h, left, top + h]
+  let out: [number] = []
+  let steps = int(clamp(r / 2.0, 3.0, 16.0))
+  for corner in 0..4
+    let x = left + r
+    let y = top + r
+    if corner == 1 or corner == 2
+      x = left + w - r
+    if corner >= 2
+      y = top + h - r
+    for step in 0..steps + 1
+      let turn = (number(corner) + number(step) / number(steps)) * 1.5707963 + 3.1415927
+      push(out, x + cos(turn) * r)
+      push(out, y + sin(turn) * r)
+  return out
 
 # A line that reaches a little further than its two ends, so that two of them make a corner.
 fn stroke(ui: noice.Ui, x1: number, y1: number, x2: number, y2: number, thick: number, color: int)

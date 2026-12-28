@@ -738,6 +738,7 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
     one.thick = clamp(next_far(t), 0.0, 10000.0)
     one.size = clamp(next_far(t), 0.0, 4000.0)
     one.between = next_fine(t)
+    one.turn = clamp(next_fine(t), -360.0, 360.0)
     if one.kind == nonion.Draw.word
       let face = next_whole(t)
       if face < 0 or face >= length(own.faces)
