@@ -148,7 +148,6 @@ const most_thinking = 5000000
 const most_waiting = 6000
 
 const stopped_working = "The page stopped working. Loading it again can help."
-const no_answer = "The page doesn't answer. Loading it again can help."
 
 # The next `hear` opens `page.wanted`.
 fn go_own(page: Page)
@@ -330,6 +329,7 @@ fn lose(page: Page, own: Own, why: text)
         remove(page.said, 0)
     end_link(link)
   own.link = none
+  page.busy = false
   page.process = 0
   own.inside = none
   own.letters_sent = 0
@@ -382,10 +382,7 @@ fn watch(page: Page, own: Own)
   if slow == own.slow
     return
   own.slow = slow
-  if slow
-    page.problem = no_answer
-  else if page.problem == no_answer
-    page.problem = copy(own.stops[own.at].problem)
+  page.busy = slow
 
 # Another place on the same page is a step for going back too. `offset` is -1 when nobody knows yet how far down that is.
 fn step_inside(page: Page, own: Own, address: text, offset: number)

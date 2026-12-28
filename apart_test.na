@@ -76,10 +76,16 @@ fn main()
   # One that hangs.
   hold(web.pages[0].process)
   click(window, ui, web, 20.0, 200.0)
-  until_problem(window, ui, web, "doesn't answer")
+  let since = clock()
+  while not web.pages[0].busy
+    if clock() - since > 20000000
+      give_up("the page never says that it's busy")
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  check(web.pages[0].problem == "", "a page that hangs is busy, and still shows")
   nofu.reload(web.pages[0])
   until_loaded(window, ui, web)
-  check(web.pages[0].problem == "" and web.pages[0].title == "One", "one that hung loads again")
+  check(web.pages[0].problem == "" and not web.pages[0].busy and web.pages[0].title == "One", "one that hung loads again")
 
   nofu.go(web.pages[0], at("pictures.html"))
   until_title(window, ui, web, 0, "Pictures")

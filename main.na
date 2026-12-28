@@ -88,6 +88,8 @@ fn main()
     let said = web.problem
     if said == ""
       said = page.problem
+    if said == "" and page.busy
+      said = "This page is busy"
     if said == "" and page.loading
       said = "Loading"
     noice.words(ui, said, ui.front)

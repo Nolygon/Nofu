@@ -55,6 +55,8 @@ record Web
 #   loading          whether more of it is still on its way
 #   can_go_back, can_go_forward
 #   problem          why the last address didn't open, or ""
+#   busy             whether it doesn't answer for more than 5 seconds, mostly because of its scripts. What it drew last still shows. It may
+#                    come back, and `reload` or another address give it a new process
 #   wants            addresses that the page wants to open in another page. Take them out, or nothing happens
 #   closes           whether the page asked to be closed
 #   full             whether a part of the page, such as a film, wants the whole screen. The program gives it that with
@@ -71,6 +73,7 @@ record Page
   can_go_back=false
   can_go_forward=false
   problem=""
+  busy=false
   wants:[text]
   closes=false
   full=false
