@@ -204,8 +204,12 @@ fn tell(inside: Inside, kind: Tell, what: text)
 # Does what these messages ask for, lets scripts go on, and gives back what there is to say. `time_to_rest` says when to call it again
 # without a message.
 fn take_in(inside: Inside, messages: [text]) -> [text]
+  let entered = clock()
   for one in messages
+    let begun = clock()
     hear_one(inside, one)
+    if length(inside.slow) > 0
+      note_heard(inside.slow[0], one, clock() - begun)
   inside.count += length(messages)
   while length(inside.later) > 0 and not inside.waits
     let next = remove(inside.later, 0)
@@ -221,6 +225,8 @@ fn take_in(inside: Inside, messages: [text]) -> [text]
     ask_parts(inside, inside.leaves[inside.at])
   if length(messages) > 0
     push(inside.out, whole(int(Tell.heard)) + whole(inside.count))
+  if length(inside.slow) > 0
+    inside.slow[0].worked += clock() - entered
   let out = take inside.out
   inside.out = []
   return out

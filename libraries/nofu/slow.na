@@ -9,6 +9,9 @@ record Slow
   ran=0
   framed=0
   settled=0
+  # Everything that this process did, and what each kind of message from the window took, by the number of its `Ask`.
+  worked=0
+  heard:{int: int}
   settles=0
   styled=0
   laid=0
@@ -17,13 +20,20 @@ record Slow
   elements=0
   styling=0
 
+fn note_heard(slow: Slow, message: text, took: int)
+  let kind = next_whole(Talk(what=message))
+  slow.heard[kind] = get(slow.heard, kind, 0) + took
+
 fn tell_slow(slow: Slow, e: script.Engine)
   e.notes_places = true
   if clock() - slow.since < 2000000
     return
   let d = e.pages[0].documents[0]
-  if slow.ran + slow.framed + slow.settled > 330000
-    let lines = f"in {(clock() - slow.since) // 1000} ms: scripts {slow.ran // 1000} ms, before pictures {slow.framed // 1000} ms, drawing {slow.settled // 1000} ms in {slow.settles} times. Scripts asked for styles {d.now_styled - slow.styled} times and for places {d.now_laid - slow.laid} times, which took {(d.now_took - slow.took) // 1000} ms, {(d.now_styling - slow.styling) // 1000} ms of it for styles. {d.now_kept - slow.kept} times all places stayed. {d.now_elements - slow.elements} elements got new styles, of {length(d.nodes)} nodes"
+  if max(slow.ran + slow.framed + slow.settled, slow.worked) > 330000
+    let lines = f"in {(clock() - slow.since) // 1000} ms: busy {slow.worked // 1000} ms, scripts {slow.ran // 1000} ms, before pictures {slow.framed // 1000} ms, drawing {slow.settled // 1000} ms in {slow.settles} times. Scripts asked for styles {d.now_styled - slow.styled} times and for places {d.now_laid - slow.laid} times, which took {(d.now_took - slow.took) // 1000} ms, {(d.now_styling - slow.styling) // 1000} ms of it for styles. {d.now_kept - slow.kept} times all places stayed. {d.now_elements - slow.elements} elements got new styles, of {length(d.nodes)} nodes"
+    for kind, took in slow.heard
+      if took > 50000
+        lines += f"\n  {took // 1000} ms: messages from the window of the kind {kind}"
     for turn in 0..8
       let best = ""
       let most = 0
@@ -35,7 +45,7 @@ fn tell_slow(slow: Slow, e: script.Engine)
         break
       lines += f"\n  {most} elements got new styles because of: {best}"
       d.now_why[best] = 0
-    for turn in 0..12
+    for turn in 0..14
       let best = ""
       let most = 0
       for name, took in e.place_times
@@ -54,6 +64,8 @@ fn tell_slow(slow: Slow, e: script.Engine)
   slow.ran = 0
   slow.framed = 0
   slow.settled = 0
+  slow.worked = 0
+  slow.heard = {}
   slow.settles = 0
   slow.styled = d.now_styled
   slow.laid = d.now_laid
