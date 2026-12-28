@@ -43,14 +43,16 @@ fn picture_number(inside: Inside, address: text, shape: bool) -> int
 
 # The same, where a picture with other colors is one of its own.
 fn number_of(inside: Inside, address: text, picture: nonion.Picture) -> int
-  if length(picture.tones) == 0
+  if length(picture.tones) == 0 and picture.blur == 0.0
     return picture_number(inside, address, picture.shape)
-  let key = "tones"
+  let key = f"tones {picture.blur}"
   for tone in picture.tones
     key += f" {tone}"
   let which = picture_number(inside, key + " " + address, false)
   if not contains(inside.tones, which)
     inside.tones[which] = copy(picture.tones)
+    if picture.blur != 0.0
+      inside.blurs[which] = picture.blur
   return which
 
 # Gives the pictures of a page their sizes, and asks for those that nobody asked for yet. The page doesn't wait for them.
@@ -168,6 +170,17 @@ fn read_picture(inside: Inside, which: int, data: text) -> bool
       put_byte(painting.dots, i * 4, 255)
       put_byte(painting.dots, i * 4 + 1, 255)
       put_byte(painting.dots, i * 4 + 2, 255)
+  if contains(inside.blurs, which)
+    # Blurred, it needs few dots.
+    let blur = inside.blurs[which]
+    let wide = clamp(int(8.0 / abs(blur)), 16, 1024)
+    if painting.w > wide
+      painting = noice.painting_sized(painting, wide, max(painting.h * wide // painting.w, 1))
+    let size = nonion.blurred_size(blur, painting.w, painting.h)
+    if size[0] * size[1] <= most_handed
+      painting.dots = nonion.blurred_dots(blur, painting.dots, painting.w, painting.h)
+      painting.w = size[0]
+      painting.h = size[1]
   if contains(inside.tones, which)
     nonion.tone_dots(inside.tones[which], painting.dots, painting.w * painting.h)
   tell(inside, Tell.dots, whole(which) + whole(painting.w) + whole(painting.h) + words(packed(painting.dots, painting.w * painting.h * 4)))

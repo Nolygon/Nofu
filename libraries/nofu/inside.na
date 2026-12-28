@@ -75,6 +75,8 @@ record Inside
   fits:{int: bool}
   # What some do to their colors, as `nonion.tone_dots` takes it.
   tones:{int: [number]}
+  # How far some are blurred, as `nonion.blurred_dots` takes it.
+  blurs:{int: number}
   # The part of a file with many drawings that a picture is.
   drawn_parts:{int: text}
   wide:{int: number}
@@ -680,6 +682,10 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
     parts += far(one.size)
     parts += fine(one.between)
     parts += fine(one.turn)
+    if kind == nonion.Draw.box or kind == nonion.Draw.frame or kind == nonion.Draw.picture or kind == nonion.Draw.tinted
+      parts += whole(length(one.corners))
+      for corner in one.corners
+        parts += far(corner)
     if kind == nonion.Draw.word
       let word = plan.words[one.which]
       parts += whole(leaf.faces[word.face])
