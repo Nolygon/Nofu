@@ -56,6 +56,9 @@ fn tell_slow(slow: Slow, e: script.Engine)
         break
       lines += f"\n  {e.place_notes[best]} times, {most // 1000} ms: {best}"
       e.place_times[best] = 0
+    for i in 0..length(e.pages)
+      if script.has_page(e, i) and length(e.pages[i].moved_keys) > 0
+        lines += told_movers(e.pages[i], i)
     push(e.pages[0].said, script.Said(words=lines))
   d.now_why = {}
   e.place_times = {}
@@ -73,3 +76,19 @@ fn tell_slow(slow: Slow, e: script.Engine)
   slow.kept = d.now_kept
   slow.elements = d.now_elements
   slow.styling = d.now_styling
+
+# What moves by itself in a page, and where the first ones are.
+fn told_movers(p: script.Page, which: int) -> text
+  let d = p.documents[0]
+  let out = f"\n  {length(p.moved_keys)} things move by themselves in page {which}, scrolled to {int(d.top)}:"
+  let left = 6
+  for key, names in p.moved_keys
+    if left == 0
+      break
+    left -= 1
+    let node = nonion.node_of_key(key)
+    out += f" {nonion.name_of(d, node)}.{nonion.attribute(d, node, "class")} {names}"
+    if d.stale < 2 and length(p.plans) > 0
+      let place = nonion.seen_place(d, p.looks[0], p.plans[0], node)
+      out += f" at {int(place.left)}, {int(place.top)}, {int(place.w)} x {int(place.h)};"
+  return out

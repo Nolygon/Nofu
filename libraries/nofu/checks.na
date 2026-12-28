@@ -1111,3 +1111,28 @@ fn test_words_stay_in_place()
   expect(after)
   if after
     expect(after.stops[after.at].offset == 700.0)
+
+fn test_far_things_move_rarely()
+  let folder = put_secret()
+  let steps: [int] = []
+  for high in [0, 9000]
+    let window = noice.Window()
+    let web = open_web(window, "build/checks")
+    web.apart = false
+    let count = "<script>let was='',n=0;setInterval(()=>{let is=getComputedStyle(a).transform;n+=is!=was;was=is},10);setTimeout(()=>document.title=n,1500)</script>"
+    try write_file("build/checks/moves.html", "<style>@keyframes turns{to{transform:rotate(360deg)}}</style><div style='height:" + f"{high}px'></div><div id=a style='width:50px;height:50px;animation:turns 1s linear infinite'></div>" + count)
+    open_page(web, folder + "moves.html")
+    let page = web.pages[0]
+    let end = clock() + 8000000
+    while shown_count(page.title) == 0 and clock() < end
+      pictures_within(web, window, page, true, -1)
+    push(steps, shown_count(page.title))
+  # Four times in a second at most, instead of once for each picture.
+  expect(steps[0] > 15)
+  expect(steps[1] > 0 and steps[1] < 12)
+
+fn shown_count(what: text) -> int
+  for i in 1..400
+    if what == f"{i}"
+      return i
+  return 0

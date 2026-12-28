@@ -19,6 +19,9 @@ const short_turn = 4
 
 # The time between two pictures of a page that moves, in millionths of a second.
 const one_frame = 16000
+# The time between two pictures when only things move that nobody sees, and how many of them are looked at to find that out.
+const far_frame = 250000
+const most_movers = 60
 
 # How long one script may run before it is stopped, in thousandths of a second.
 const most_time: number64 = 10000.0
@@ -137,7 +140,7 @@ fn run_leaf(inside: Inside, leaf: Leaf, most: int)
 fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
   if not inside.seen or not leaf.is_drawn
     return false
-  if script.moves(e)
+  if script.moves(e) and (clock() - leaf.framed >= far_frame or not moves_far(inside, leaf, e))
     return true
   for i, pane in leaf.panes
     if not script.has_page(e, i)
@@ -146,6 +149,63 @@ fn needs_frame(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
     if length(p.frames) > 0 or length(p.scrolled) > 0 or p.documents[0].top != p.last_top or length(p.watching) > 0 and not pane.looked
       return true
   return false
+
+# Whether everything that moves by itself is far from what the person sees, so that a few pictures in a second are enough.
+fn moves_far(inside: Inside, leaf: Leaf, e: script.Engine) -> bool
+  # What moves only gets another place when the page is drawn again or scrolled, or when something begins to move.
+  let known = 0
+  for i, pane in leaf.panes
+    if not script.has_page(e, i)
+      continue
+    let p = e.pages[i]
+    if p.motions_new or length(p.motion_events) > 0 or length(p.moved_keys) == 0 and length(p.motions) > 0
+      return false
+    if p.documents[0].stale > 1
+      return leaf.is_far
+    known = bit_and(known * 31 + pane.settled + int(p.documents[0].top) * 7 + length(p.moved_keys), 281474976710655)
+  if leaf.far_known == known
+    return leaf.is_far
+  leaf.far_known = known
+  leaf.is_far = false
+  for i, pane in leaf.panes
+    if not script.has_page(e, i)
+      continue
+    let p = e.pages[i]
+    if length(p.moved_keys) == 0
+      continue
+    if i > 0
+      # All of a frame is as far away as the frame itself.
+      let at = i
+      while at > 0
+        let around = e.pages[e.pages[at].parent]
+        if length(around.plans) > 0 and not is_near(around, e.pages[at].frame_node, inside.width, inside.height)
+          break
+        at = e.pages[at].parent
+      if at == 0
+        return false
+      continue
+    if length(p.moved_keys) > most_movers or length(p.plans) == 0
+      return false
+    for key, _names in p.moved_keys
+      if is_near(p, nonion.node_of_key(key), inside.width, inside.height)
+        return false
+  leaf.is_far = true
+  return true
+
+# Whether an element is in the window or less than half a window away from it.
+fn is_near(p: script.Page, node: int, w: number, h: number) -> bool
+  let document = p.documents[0]
+  let extent = nonion.current_extent(document, p.looks[0], p.plans[0], node)
+  if not extent.shown
+    return false
+  let place = nonion.seen_place(document, p.looks[0], p.plans[0], node)
+  # What is inside of a box without a size can be anywhere.
+  if place.w <= 0.0 or place.h <= 0.0
+    return true
+  let wide = max(place.w, extent.all_w)
+  let high = max(place.h, extent.all_h)
+  let top = place.top - document.top
+  return top < h * 1.5 and top + high > h * -0.5 and place.left < w * 1.5 and place.left + wide > w * -0.5
 
 # How many thousandths of a second the page has nothing to do, or -1 when only a message can change that.
 fn time_to_rest(inside: Inside) -> int
@@ -173,6 +233,8 @@ fn time_to_rest(inside: Inside) -> int
           out = sooner(out, wait)
   if needs_frame(inside, leaf, e)
     out = sooner(out, one_frame - clock() + leaf.framed)
+  else if inside.seen and leaf.is_drawn and script.moves(e)
+    out = sooner(out, far_frame - clock() + leaf.framed)
   if leaf.is_drawn
     for i, pane in leaf.panes
       if script.has_page(e, i) and e.pages[i].documents[0].stale > 0 and not holds_back(leaf, pane, e.pages[i])
