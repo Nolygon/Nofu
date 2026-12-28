@@ -30,7 +30,7 @@ record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Draw
 
 # The style sheets of one question of a page: its number, the number of the page, what `fetch` calls each of them, or 0 once that is done,
 # what is in them, and which of them came.
-record Sheets ticket=0 number=0 since=0 ids:[int] texts:[text] good:[bool]
+record Sheets ticket=0 number=0 since=0 ids:[int] texts:[text] good:[bool] asks:[int] places:[text] headers:[text]
 
 record Own
   stops:[Stop]
@@ -643,16 +643,23 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     let sheets = Sheets(ticket=next_whole(t), number=which, since=clock())
     for i in 0..next_count(t)
       let address = real_address(next_letters(t))
+      let leave = clamp(next_whole(t), 0, 2)
       let what = ""
       let id = 0
       if t.bad or length(sheets.ids) >= most_sheets
         break
       if is_web(address)
-        id = begin_part(web, stop, address, "text/css,*/*;q=0.1")
+        let asks = fetch.Request(opens=false, accepts="text/css,*/*;q=0.1", names_origin=leave > 0)
+        if leave == 1 and is_other(stop.address, address)
+          asks.cookies = "none"
+        id = begin_part_with(web, stop, address, asks)
       else if may_open(stop.address, address) and ends_with(lower(local_file(address)), ".css")
         what = got(address) else ""
       push(sheets.ids, id)
       push(sheets.texts, what)
+      push(sheets.asks, leave)
+      push(sheets.places, address)
+      push(sheets.headers, whole(0))
       push(sheets.good, what != "")
     if length(own.sheets) >= most_questions
       return false
@@ -874,7 +881,8 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
   out.to = next_far(t)
   out.height = max(next_far(t), 0.0)
   out.width = max(next_far(t), 0.0)
-  let deep = 0
+  # What is still to be closed, and whether it is a pin or a cut.
+  let open: [bool] = []
   let count = next_count(t)
   if count > most_drawings
     t.bad = true
@@ -882,8 +890,22 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
   for i in 0..count
     let kind = next_whole(t)
     let one = nonion.Drawing(kind=kind_of(kind))
-    if kind < 0 or kind > int(nonion.Draw.shadow)
+    if kind < 0 or kind > int(nonion.Draw.unpin)
       t.bad = true
+    if one.kind == nonion.Draw.pin or one.kind == nonion.Draw.unpin
+      if one.kind == nonion.Draw.pin
+        push(open, true)
+        one.left = next_far(t)
+        one.top = next_far(t)
+        one.w = max(next_far(t), 0.0)
+        one.h = max(next_far(t), 0.0)
+      else if length(open) == 0 or not pop(open)
+        t.bad = true
+      if t.bad or length(open) > 1000
+        t.bad = true
+        return Shown()
+      push(out.drawings, one)
+      continue
     one.color = bit_and(next_whole(t), 4294967295)
     one.left = next_far(t)
     one.top = next_far(t)
@@ -909,15 +931,15 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
     else
       one.which = clamp_whole(next_whole(t))
     if one.kind == nonion.Draw.cut
-      deep += 1
-    else if one.kind == nonion.Draw.uncut
-      deep -= 1
-    if deep < 0 or deep > 1000
+      push(open, false)
+    else if one.kind == nonion.Draw.uncut and (length(open) == 0 or pop(open))
+      t.bad = true
+    if length(open) > 1000
       t.bad = true
     if t.bad
       return Shown()
     push(out.drawings, one)
-  if deep != 0
+  if length(open) > 0
     t.bad = true
     return Shown()
   return out
@@ -936,6 +958,10 @@ fn kind_of(kind: int) -> nonion.Draw
     return nonion.Draw.tinted
   if kind == int(nonion.Draw.shadow)
     return nonion.Draw.shadow
+  if kind == int(nonion.Draw.pin)
+    return nonion.Draw.pin
+  if kind == int(nonion.Draw.unpin)
+    return nonion.Draw.unpin
   if kind == int(nonion.Draw.arrow)
     return nonion.Draw.arrow
   if kind == int(nonion.Draw.tick)

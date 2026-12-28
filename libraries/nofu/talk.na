@@ -11,7 +11,8 @@ use apart
 #   show      a page of before: its number, the address, the same, which of its own steps that is, and whether it's a new one
 #   drop      forget the page with this number
 #   size      how wide and high the place of the page is
-#   files     the number of the question, and whether each style sheet that was asked for is there, with what is in it
+#   files     the number of the question, and whether each style sheet that was asked for is there, with what is in it,
+#             where it came from in the end, and those headers that say who may read it
 #   sizes     the number of the question, how far the letters of each font reach, and how wide each word is
 #   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there
 #   icon      the file with the small icon of the website
@@ -34,7 +35,8 @@ enum Ask open show drop size files sizes picture icon forget moved left pressed 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
 #   about     its title, and the address of its small icon, or nothing
-#   needs     a number for the question, and the addresses of style sheets
+#   needs     a number for the question, and the addresses of style sheets, each with 1 when its website is asked whether scripts may read
+#             it, or 2 when that is with cookies
 #   measure   a number for the question, how many fonts are known already, and new fonts and words
 #   pictures  new pictures, with a number and the address of each
 #   fonts     the same for fonts of the website. Their files come as pictures do

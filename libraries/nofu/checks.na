@@ -106,7 +106,7 @@ fn test_each_website_has_its_own_process()
   # While the person goes back to the file, the other side still belongs to the website.
   own.at = 0
   expect(not contains(hears(web, window, asks_for(Tell.pictures, 0, folder + "secret.txt")), "secret"))
-  expect(not contains(hears(web, window, whole(int(Tell.needs)) + whole(0) + whole(5) + whole(1) + words(folder + "a.css")), folder))
+  expect(not contains(hears(web, window, whole(int(Tell.needs)) + whole(0) + whole(5) + whole(1) + words(folder + "a.css") + whole(0)), folder))
 
 fn test_sites()
   expect(site_of("https://One.example/a?b#c", false) == "https://one.example" and site_of("https://one.example:8443?x", false) == "https://one.example:8443")

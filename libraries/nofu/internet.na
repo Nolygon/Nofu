@@ -200,6 +200,8 @@ fn take_sheets(web: Web, own: Own)
         let out = whole(sheets.ticket)
         for k, one in sheets.texts
           out += whole(yes(sheets.good[k])) + words(one)
+          if sheets.good[k]
+            out += words(sheets.places[k]) + sheets.headers[k]
         say_to(own, Ask.files, out)
       remove(own.sheets, i)
     else
@@ -221,6 +223,9 @@ fn are_there(web: Web, sheets: Sheets, from: text) -> bool
         if load.problem == "" and load.status < 400 and is_sheet(load, from)
           sheets.texts[i] = fetch.page_text(load)
           sheets.good[i] = true
+          sheets.places[i] = copy(load.address)
+          if sheets.asks[i] > 0
+            sheets.headers[i] = list_words(shown_headers(load, is_other(from, load.address), sheets.asks[i] == 2))
       fetch.stop(net, id)
     sheets.ids[i] = 0
   return out

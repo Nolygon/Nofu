@@ -340,8 +340,16 @@ fn ask_files(inside: Inside, leaf: Leaf, e: script.Engine, names: [text])
   inside.ticket += 1
   let out = whole(inside.ticket) + whole(length(new))
   let base = nonion.base(e.pages[0].documents[0])
+  let leave = e.pages[0].leave_sheets
   for name in new
     out += words(nonion.resolve(base, name))
+    # Whether the website is asked if scripts may read it, and whether that is with cookies.
+    if not contains(leave, name)
+      out += whole(0)
+    else if leave[name]
+      out += whole(2)
+    else
+      out += whole(1)
   inside.asked_files[inside.ticket] = new
   tell(inside, Tell.needs, out)
 
@@ -358,7 +366,13 @@ fn take_files(inside: Inside, t: Talk)
   for name in names
     # What isn't there counts as empty, as in a browser.
     let there = next_yes(t)
-    script.got_sheet(e, name, next_words(t), there)
+    let what = next_words(t)
+    if there
+      let address = next_words(t)
+      let headers = next_list(t)
+      script.got_sheet_from(e, name, what, address, headers)
+    else
+      script.got_sheet(e, name, "", false)
     let at = find(leaf.sheets, name)
     if at >= 0
       remove(leaf.sheets, at)
@@ -526,7 +540,11 @@ fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
     return
   if leaf.aims and (nonion.is_read(document) or nonion.aim(document, after_sign(document.address)) > 0)
     leaf.aims = false
-    let top = max(top_of(document, looks, plan, nonion.aim(document, after_sign(document.address)), inside.height), 0.0)
+    let aim = nonion.aim(document, after_sign(document.address))
+    let top = max(top_of(document, looks, plan, aim, inside.height), 0.0)
+    if aim <= 0
+      # A script was perhaps faster and scrolled already.
+      top = min(document.top, max(plan.height - inside.height, 0.0))
     if document.stale < 2 and document.stale > 0
       nonion.paint(document, looks, plan)
     document.stale = 0
@@ -611,13 +629,23 @@ fn report_wish(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
 fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
   let count = 0
   let parts = ""
+  # How deep in things that stay in sight, which count for every part of the page.
+  let deep = 0
   for one in plan.drawings
     let kind = one.kind
+    if kind == nonion.Draw.pin or kind == nonion.Draw.unpin
+      count += 1
+      parts += whole(int(kind))
+      deep -= 1
+      if kind == nonion.Draw.pin
+        deep += 2
+        parts += far(one.left) + far(one.top) + far(one.w) + far(one.h)
+      continue
     let cuts = kind == nonion.Draw.cut or kind == nonion.Draw.uncut
     let around = one.size * 2.0
     if one.turn != 0.0
       around += one.w
-    if not cuts and (one.top - around > leaf.to or one.top + one.h + around < leaf.from)
+    if not cuts and deep == 0 and (one.top - around > leaf.to or one.top + one.h + around < leaf.from)
       continue
     if kind == nonion.Draw.word and leaf.hidden[plan.words[one.which].face]
       continue
