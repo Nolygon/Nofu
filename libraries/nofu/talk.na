@@ -1,13 +1,17 @@
 # What the side with the window and the side with the page say to each other. Each message is a text: its kind, then numbers with a space
 # behind each, and texts with their length in front. A page can come from a stranger, so whoever reads one of these believes nothing.
 
+use apart
+
 # From the window to the page.
 #   open      a number for the page, its address, whether to go to what the end of the address names, and the source
 #   show      a page of before: its number, the address, and the same
 #   drop      forget the page with this number
 #   size      how wide and high the place of the page is
 #   files     the number of the question, and what is in each style sheet that was asked for
-#   sizes     the number of the question, how far the letters of each font reach, how wide each word is, and how large each picture
+#   sizes     the number of the question, how far the letters of each font reach, and how wide each word is
+#   picture   a picture that was asked for: its number, and what is in the file, or nothing when it isn't there
+#   forget    the window has no room for the picture with this number any more
 #   moved     where the mouse is, on the page
 #   left      the mouse isn't on it any more
 #   pressed   where, which click in a row, and whether Shift and Ctrl are held
@@ -16,13 +20,15 @@
 #   typed     letters
 #   key       its name, and whether Ctrl, Shift and Alt are held
 #   scrolled  how far down the page is
-enum Ask open show drop size files sizes moved left pressed released turned typed key scrolled
+enum Ask open show drop size files sizes picture forget moved left pressed released turned typed key scrolled
 
 # From the page to the window. All but `heard` begin with the number of the page that they are about.
 #   heard     how many messages it is done with
 #   about     its title
 #   needs     a number for the question, and the addresses of style sheets
-#   measure   a number for the question, how many fonts are known already, and new fonts, words and pictures
+#   measure   a number for the question, how many fonts are known already, and new fonts and words
+#   pictures  new pictures, with a number and the address of each
+#   dots      a picture: its number, how wide and high it is, and its dots
 #   drawn     a part of the page: from where to where, how high all of it is, how wide the page is, and what to draw
 #   scroll    how far down the page should be
 #   looks     how the mouse looks there, whether somebody types into a text box, and where its cursor is
@@ -33,7 +39,7 @@ enum Ask open show drop size files sizes moved left pressed released turned type
 #   sends     a form: its address, the kind of what is in it, and that
 #   inside    another place on the same page: the address, and how far down that is, or -1
 #   warns     what to say about a field, and where that is
-enum Tell heard about needs measure drawn scroll looks back unused copied opens sends inside warns
+enum Tell heard about needs measure pictures dots drawn scroll looks back unused copied opens sends inside warns
 
 record Talk what="" at=0 bad=false
 
@@ -141,6 +147,53 @@ fn are_letters(what: text) -> bool
         return false
     i += more + 1
   return true
+
+# Text can't have a zero in it on the way, so that is 1 1 here, and 1 is 1 2.
+fn without_zeros(what: text) -> text
+  let one = from_bytes([1])
+  return replace(replace(what, one, from_bytes([1, 2])), from_bytes([0]), from_bytes([1, 1]))
+
+fn with_zeros(what: text) -> text
+  return replace(replace(what, from_bytes([1, 1]), from_bytes([0])), from_bytes([1, 2]), from_bytes([1]))
+
+# The same for the first bytes of a block.
+fn packed(what: bytes, count: int) -> text
+  let out = bytes(count * 2 + 1)
+  let at = 0
+  for i in 0..count
+    let one = get_byte(what, i)
+    if one > 1
+      put_byte(out, at, one)
+      at += 1
+    else
+      put_byte(out, at, 1)
+      put_byte(out, at + 1, one + 1)
+      at += 2
+  return text_in(out)
+
+# It gives an empty block when that isn't exactly `count` bytes.
+fn unpacked(what: text, count: int) -> bytes
+  let out = bytes(count)
+  let to = 0
+  let i = 0
+  let size = length(what)
+  while i < size
+    if to >= count
+      return bytes(0)
+    let one = what[i]
+    if one == 1
+      i += 1
+      if i >= size
+        return bytes(0)
+      one = what[i] - 1
+      if one != 0 and one != 1
+        return bytes(0)
+    put_byte(out, to, one)
+    to += 1
+    i += 1
+  if to != count
+    return bytes(0)
+  return out
 
 fn after_sign(address: text) -> text
   let at = find(address, "#")

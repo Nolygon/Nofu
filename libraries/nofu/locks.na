@@ -42,6 +42,10 @@ fn lock_on_linux(calls: [int], machine: int)
   put_whole(most, 0, 8589934592)
   put_whole(most, 8, 8589934592)
   l_limit(9, most)
+  # Nobody writes down what was in the memory when it crashes, which can take seconds. (0 would not count for all ways to do that.)
+  put_whole(most, 0, 1)
+  put_whole(most, 8, 1)
+  l_limit(4, most)
   # Nothing can give it more rights than it has now.
   l_control_plain(38, 1, 0, 0, 0)
   # A small program that the kernel asks at each call: 32 reads a number, 21 compares, 69 looks for a bit, and 6 answers.

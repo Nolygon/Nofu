@@ -6,7 +6,7 @@ use own
 use fonts
 
 # The top left of what is drawn is at `x` and `y`, and what is outside of `up` to `low` can't be seen.
-fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, stop: Stop, x: number, y: number, up: number, low: number)
+fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: Shown, x: number, y: number, up: number, low: number)
   for one in shown.drawings
     let left = x + one.left
     let top = y + one.top
@@ -45,10 +45,12 @@ fn draw_shown(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown:
             to += noice.width_of(font, letter) * scale + one.between
             at = end
       nonion.Draw.picture
-        if may_open(stop.address, shown.texts[one.which])
-          let picture = noice.photo(window, ui, local_file(shown.texts[one.which]))
-          if picture > 0
-            noice.picture(ui, picture, left, top, one.w, one.h)
+        if contains(own.pictures, one.which)
+          let shot = own.pictures[one.which]
+          # What it was needed for last.
+          shot.number = shown.number
+          if shot.painting and shot.painting.picture > 0
+            noice.picture(ui, shot.painting.picture, left, top, one.w, one.h)
       nonion.Draw.arrow
         if one.which == 1
           noice.polygon(ui, [left, top, left + one.w, top, left + one.w / 2.0, top + one.h], color)

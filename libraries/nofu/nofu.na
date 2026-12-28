@@ -1,4 +1,4 @@
-# Needs Noira 0.3.158 or newer, and Noice 0.1.141 or newer, and Nonion 0.0.11 or newer.
+# Needs Noira 0.3.158 or newer, and Noice 0.1.142 or newer, and Nonion 0.0.11 or newer.
 # Nofu: web pages in windows of Noice. A program says `use nofu` and writes `nofu.` in front of these names. It can't see the names in
 # the other files.
 #
@@ -41,6 +41,7 @@ record Web
   # What comes from the internet, once a page needs it.
   folder=""
   internet:fetch.Web
+  gone:[int]
 
 # One page. The program reads these fields, and `hear` keeps them right.
 #   address, title   what is there now
@@ -325,9 +326,7 @@ fn close_page(web: Web, number: int)
     if page.number == number
       if platform() == "windows"
         close_view(page)
-      if page.own
-        end_loads(web, page.own)
-      close_own(page)
+      close_own(web, page)
       remove(web.pages, i)
       return
 
@@ -344,7 +343,7 @@ fn close_web(web: Web)
         close_view(page)
       end_engine(web)
   for page in web.pages
-    close_own(page)
+    close_own(web, page)
   if web.internet
     # That also keeps the cookies for the next time.
     fetch.close(web.internet)

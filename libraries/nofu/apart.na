@@ -297,7 +297,7 @@ fn messages_of(link: Link, waits: bool) -> [text]
         continue
       break
     put_byte(link.room, count, 0)
-    let part = room_text(link)
+    let part = text_in(link.room)
     if length(part) != count
       # A zero doesn't belong there.
       link.broken = true
@@ -330,12 +330,13 @@ fn messages_of(link: Link, waits: bool) -> [text]
       break
   return out
 
-fn room_text(link: Link) -> text
+# What is in a block up to the first zero.
+fn text_in(block: bytes) -> text
   let place = bytes(8)
   if platform() == "windows"
-    put_whole(place, 0, place_of(link.room, link.room, 0))
+    put_whole(place, 0, place_of(block, block, 0))
   else if platform() == "linux" or platform() == "linux-arm"
-    put_whole(place, 0, u_place(link.room, link.room, 0))
+    put_whole(place, 0, u_place(block, block, 0))
   return get_text(place, 0)
 
 # Waits until the page says something, for so many thousandths of a second at most.

@@ -1,6 +1,8 @@
 # The side with the page. Nonion does the work here. It knows only what the other side tells it: it has no window, no files and no
 # internet, so this can run in a process that isn't allowed to have them. `talk.na` says what the two sides tell each other.
+use noice
 use nonion
+use pictures
 use talk
 
 # How wide the bar for scrolling is, with a little room.
@@ -37,12 +39,13 @@ record Inside
   face_at:{text: int}
   sized=0
   widths:{text: number}
-  wide:{text: number}
-  high:{text: number}
+  # The number of each picture, and how large it is, once that is known. One that isn't there or can't be read is -1 wide.
+  pictures:{text: int}
+  wide:{int: number}
+  high:{int: number}
   # What was asked for, in the order in which the answers come.
   asked_files:[text]
   asked_words:[text]
-  asked_pictures:[text]
   # The number of the last question, which its answer has too.
   ticket=0
   # While it waits for an answer, what the person does comes later.
@@ -93,6 +96,11 @@ fn hear_one(inside: Inside, message: text)
     take_files(inside, t)
   else if kind == int(Ask.sizes)
     take_sizes(inside, t)
+  else if kind == int(Ask.picture)
+    let which = next_whole(t)
+    take_picture(inside, which, with_zeros(next_words(t)))
+  else if kind == int(Ask.forget)
+    forget_size(inside, next_whole(t))
   else
     settle(inside)
     if inside.waits
@@ -108,7 +116,6 @@ fn come_to(inside: Inside, which: int)
   inside.later = []
   inside.asked_files = []
   inside.asked_words = []
-  inside.asked_pictures = []
   inside.sized = 0
   inside.x = -1.0
   inside.said = ""
@@ -249,20 +256,11 @@ fn asks_sizes(inside: Inside, leaf: Leaf, document: nonion.Document, plan: nonio
       asked[name] = true
       push(inside.asked_words, name)
       push(new_words, whole(which) + words(word.what))
-  let new_pictures: [text] = []
-  inside.asked_pictures = []
-  for picture in plan.pictures
-    let address = nonion.resolve(nonion.base(document), picture.address)
-    if contains(inside.wide, address)
-      picture.w = inside.wide[address]
-      picture.h = inside.high[address]
-    else if not contains(inside.asked_pictures, address)
-      push(inside.asked_pictures, address)
-      push(new_pictures, words(address))
-  if length(new_faces) + length(new_words) + length(new_pictures) > 0
+  size_pictures(inside, document, plan)
+  if length(new_faces) + length(new_words) > 0
     inside.sized = length(new_faces)
     inside.ticket += 1
-    tell(inside, Tell.measure, whole(inside.ticket) + whole(length(inside.faces) - length(new_faces)) + whole(length(new_faces)) + join(new_faces, "") + whole(length(new_words)) + join(new_words, "") + whole(length(new_pictures)) + join(new_pictures, ""))
+    tell(inside, Tell.measure, whole(inside.ticket) + whole(length(inside.faces) - length(new_faces)) + whole(length(new_faces)) + join(new_faces, "") + whole(length(new_words)) + join(new_words, ""))
     inside.waits = true
     return true
   for i, face in plan.faces
@@ -288,12 +286,8 @@ fn take_sizes(inside: Inside, t: Talk)
     face.widest = next_fine(t)
   for name in inside.asked_words
     inside.widths[name] = next_fine(t)
-  for address in inside.asked_pictures
-    inside.wide[address] = next_far(t)
-    inside.high[address] = next_far(t)
   inside.sized = 0
   inside.asked_words = []
-  inside.asked_pictures = []
   inside.waits = false
 
 # What the person did.
@@ -365,7 +359,7 @@ fn report_page(inside: Inside, leaf: Leaf, document: nonion.Document, looks: non
     # More than can be seen, so that scrolling has something to show before the next part is there.
     leaf.from = floor(max(document.top - inside.height * 1.5, 0.0))
     leaf.to = document.top + inside.height * 2.5
-    tell(inside, Tell.drawn, drawn(document, leaf, plan))
+    tell(inside, Tell.drawn, drawn(inside, document, leaf, plan))
   let line = ""
   if takes_text(document, document.focused)
     line = whole(1)
@@ -423,7 +417,7 @@ fn report_wish(inside: Inside, document: nonion.Document, looks: nonion.Looks, p
       tell(inside, Tell.opens, words(wish.address) + words(wish.window))
 
 # The part of the page from `leaf.from` to `leaf.to`.
-fn drawn(document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
+fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
   let count = 0
   let parts = ""
   for one in plan.drawings
@@ -447,7 +441,7 @@ fn drawn(document: nonion.Document, leaf: Leaf, plan: nonion.Plan) -> text
       parts += whole(leaf.faces[word.face])
       parts += words(word.what)
     else if kind == nonion.Draw.picture
-      parts += words(nonion.resolve(nonion.base(document), plan.pictures[one.which].address))
+      parts += whole(picture_number(inside, nonion.resolve(nonion.base(document), plan.pictures[one.which].address)))
     else
       parts += whole(int(one.which))
   return far(leaf.from) + far(leaf.to) + far(plan.height) + far(room_of(leaf)) + whole(count) + parts

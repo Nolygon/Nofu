@@ -4,7 +4,7 @@
 
 An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/Noiraverse/Noice), for [Noira](https://github.com/Noiraverse/Noira).
 
-**Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs no scripts and doesn't show pictures from the internet yet, so many websites look plain or stay empty. Names can still change.
+**Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs no scripts yet, so many websites stay empty or look different. Names can still change.
 
 [Nonion](https://github.com/Noiraverse/Nonion), our own web engine, reads the pages and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion runs no scripts yet, and its README says what else is missing.
 
@@ -70,10 +70,10 @@ A `Download` has `address`, `file`, `size` (-1 while nobody knows it), `got`, `p
 - While somebody types in a page, keys that the app asks for with `nofu.shortcut` don't reach it, and everything else does.
 - A page from the web can't open files of the computer, and doesn't get pictures or style sheets from there.
 - When a page crashes, only its own process ends. The app goes on, and `page.problem` says "The page stopped working." When a page doesn't answer for 5 seconds, it says that too. `reload` starts a new process in both cases.
-- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
+- The process of a page can't open files, reach the internet or start programs. Your app gets the files that a page needs, and decides which. Pictures are read in the page's process too, and your app only gets their dots. On Linux, the kernel turns everything else down (seccomp), and on Windows the process has a token without rights. Nobody outside has checked this yet.
 - In an app without `run_page`, all pages run in the app itself, and a page that Nonion can't handle ends it.
 - **Don't type passwords or anything else that has to stay secret into websites yet.** The encryption was written from scratch, and nobody outside of this project has reviewed it.
-- `downloads`, `full` and `picture` only work with WebView2 so far. `reload` gets a page again without sending the form that led to it.
+- `downloads`, `full` and `picture` only work with WebView2 so far. GIFs don't move. `reload` gets a page again without sending the form that led to it.
 
 With WebView2:
 

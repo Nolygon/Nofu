@@ -38,7 +38,7 @@ fn give_up(what: text)
 fn until_there(window: noice.Window, ui: noice.Ui, web: nofu.Web, title: text, address: text)
   let begun = clock()
   while web.pages[0].address != address or web.pages[0].loading or not contains(web.pages[0].title, title)
-    if clock() - begun > 40000000
+    if clock() - begun > 90000000
       let page = web.pages[0]
       give_up(f"not at {address} but at {page.address} with the title \"{page.title}\" and the problem \"{page.problem}\"")
     let input = noice.Input()

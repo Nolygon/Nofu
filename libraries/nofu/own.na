@@ -10,13 +10,14 @@ use drawing
 use fonts
 use inside
 use internet
+use pictures
 use talk
 
 # A place that the person was at: the number of the page on the other side, or 0 when it isn't there any more, how far it was scrolled, or
 # -1 while that isn't known, and its address with the end after `#`.
 record Stop number=0 offset=0.0 address="" title="" problem=""
 
-# The part of a page that can be drawn, from one height of it to another. `texts` has the words and the addresses of pictures, and `faces`
+# The part of a page that can be drawn, from one height of it to another. `texts` has the words, and `faces`
 # the font for each in `files`.
 record Shown number=0 from=0.0 to=0.0 height=0.0 width=0.0 drawings:[nonion.Drawing] texts:[text] faces:[int] files:[text]
 
@@ -40,6 +41,13 @@ record Own
   load=0
   ends=false
   sheets:Sheets
+  ways:[Way]
+  # What `fetch` still has to end.
+  ended:[int]
+  # The pictures that the window has, by their number, how many dots those are, and those to free.
+  pictures:{int: Shot}
+  dots=0
+  gone:[int]
   # The other side: a process, or `inside` when it runs in this one. How much it was told, how much of that it has done, when the oldest
   # of the rest went out, and whether it took too long.
   link:Link
@@ -175,6 +183,8 @@ fn hear_own(web: Web, window: noice.Window)
   web.heard = []
   web.asks_before = take web.asks
   web.asks = []
+  free_pictures(window, web.gone)
+  web.gone = []
   work_on_loads(web, window)
   for page in web.pages
     let own = page.own
@@ -188,7 +198,17 @@ fn hear_own(web: Web, window: noice.Window)
     if own.ends
       own.ends = false
       end_loads(web, own)
+      end_ways(web, own)
+    for id in own.ended
+      end_load(web, id)
+    own.ended = []
+    free_pictures(window, own.gone)
+    own.gone = []
+    if window.was_reset
+      # The graphics card forgot them.
+      drop_pictures(own, -1)
     take_loads(web, page, own)
+    take_ways(web, own)
     if own.going
       own.going = false
       let address = page.wanted
@@ -237,6 +257,14 @@ fn lose(page: Page, own: Own, why: text)
   page.process = 0
   own.inside = none
   own.sends = []
+  # Their numbers mean nothing to the next process.
+  while length(own.ways) > 0
+    push(own.ended, pop(own.ways).id)
+  for which, shot in own.pictures
+    if shot.painting
+      push(own.gone, shot.painting.picture)
+  own.pictures = {}
+  own.dots = 0
   own.told = 0
   own.done = 0
   own.slow = false
@@ -429,6 +457,12 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.done = which
     own.told_at = clock()
     return true
+  if kind == int(Tell.pictures)
+    get_pictures(web, own, address_of_page(own, which), t)
+    return not t.bad
+  if kind == int(Tell.dots)
+    take_dots(window, own, which, t)
+    return not t.bad
   if own.at < 0 or own.stops[own.at].number != which
     # It is about a page that the person left.
     return true
@@ -522,6 +556,13 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     return false
   return not t.bad
 
+# Where the page with this number is, or "" when nobody can go back to it.
+fn address_of_page(own: Own, number: int) -> text
+  for stop in own.stops
+    if stop.number == number
+      return copy(stop.address)
+  return ""
+
 # How much of a text to take for at most so many bytes, without cutting a letter.
 fn whole_part(what: text, most: int) -> int
   if length(what) <= most
@@ -556,7 +597,7 @@ fn wants(page: Page, own: Own, stop: Stop, address: text, name: text)
   else if length(page.wants) < 20
     push(page.wants, copy(address))
 
-# Measures fonts, words and pictures for the page.
+# Measures fonts and words for the page.
 fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
   if length(fonts.files) == 0
     find_fonts(fonts)
@@ -584,14 +625,6 @@ fn measure(window: noice.Window, fonts: Fonts, own: Own, stop: Stop, t: Talk)
       t.bad = true
       return
     out += fine(noice.width_of(letters(window, fonts, own.faces[which]), word) / 16.0)
-  for i in 0..next_count(t)
-    let address = next_letters(t)
-    if t.bad
-      return
-    let size = [-1, -1]
-    if may_open(stop.address, address)
-      size = noice.picture_size(local_file(address)) else [-1, -1]
-    out += far(number(size[0])) + far(number(size[1]))
   say_to(own, Ask.sizes, out)
 
 fn shown_from(own: Own, which: int, t: Talk) -> Shown
@@ -624,9 +657,7 @@ fn shown_from(own: Own, which: int, t: Talk) -> Shown
       push(out.faces, face)
       push(out.texts, next_letters(t))
     else if one.kind == nonion.Draw.picture
-      one.which = length(out.texts)
-      push(out.faces, -1)
-      push(out.texts, next_letters(t))
+      one.which = next_whole(t)
     else
       one.which = clamp_whole(next_whole(t))
     if one.kind == nonion.Draw.cut
@@ -747,7 +778,7 @@ fn draw_page(window: noice.Window, ui: noice.Ui, fonts: Fonts, own: Own, shown: 
     stop.offset = offset
   noice.start_clip(ui, place[0], place[1], w, place[3])
   noice.box(ui, place[0], place[1], w, place[3], noice.rgb(255, 255, 255))
-  draw_shown(window, ui, fonts, own, shown, stop, place[0], place[1] - round(offset) + shown.from, place[1], place[1] + place[3])
+  draw_shown(window, ui, fonts, own, shown, place[0], place[1] - round(offset) + shown.from, place[1], place[1] + place[3])
   if own.said != ""
     say(ui, own, place, w, offset)
   noice.end_clip(ui)
@@ -867,9 +898,15 @@ fn say(ui: noice.Ui, own: Own, place: [number], w: number, offset: number)
   noice.round_box(ui, place[0] + left, place[1] + top, wide, 28.0, 5.0, noice.rgb(40, 40, 44))
   noice.write(ui, font, own.said, place[0] + left + 10.0, place[1] + top + 5.0, 1.0, noice.rgb(255, 255, 255))
 
-# Ends the other side of a page that is closed.
-fn close_own(page: Page)
+# Ends the other side of a page that is closed, and all that is on its way.
+fn close_own(web: Web, page: Page)
   let own = page.own
-  if own and own.link
-    end_link(own.link)
-    own.link = none
+  if not own
+    return
+  end_loads(web, own)
+  lose(page, own, "")
+  for id in own.ended
+    end_load(web, id)
+  # The next `hear` frees them.
+  for picture in own.gone
+    push(web.gone, picture)

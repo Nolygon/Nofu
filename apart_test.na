@@ -34,6 +34,14 @@ fn main()
   for i in 0..60000
     much += f"<p>Line {i} of a page that is larger than what goes through at once.</p>\n"
   put(folder + "/much.html", much)
+  # The link is below a picture, so it is only there once the page knows how high that is. The other picture is cut off.
+  let art = noice.Painting(w=100, h=200, dots=bytes(80000))
+  noice.fill_painting(art, noice.rgb(0, 128, 0))
+  noice.save_painting(art, folder + "/picture.png") else problem
+    give_up(problem.message)
+  let whole = read_file(folder + "/picture.png") else ""
+  put(folder + "/cut.png", slice(whole, 0, length(whole) // 2))
+  put(folder + "/pictures.html", "<title>Pictures</title><body style='margin:0'><img src=picture.png style='display:block'><a href=two.html style='display:block;height:50px'>two</a><img src=cut.png>")
   let web = nofu.open_web(window, folder)
   let first = nofu.open_page(web, at("one.html")).number
   let second = nofu.open_page(web, at("two.html")).number
@@ -72,6 +80,16 @@ fn main()
   nofu.reload(web.pages[0])
   until_loaded(window, ui, web)
   check(web.pages[0].problem == "" and web.pages[0].title == "One", "one that hung loads again")
+
+  nofu.go(web.pages[0], at("pictures.html"))
+  until_title(window, ui, web, 0, "Pictures")
+  for i in 0..200
+    turn(window, ui, web, noice.Input())
+    sleep(1000)
+  process = web.pages[0].process
+  click(window, ui, web, 20.0, 260.0)
+  until_title(window, ui, web, 0, "Two")
+  check(web.pages[0].process == process, "a picture gets its place, and one that is cut off doesn't hurt")
 
   let begun = clock()
   nofu.go(web.pages[0], at("much.html"))
