@@ -4,7 +4,7 @@
 #
 # To use a Noice or a Nonion with changes of your own, name its folder in the environment variable NOICE or NONION.
 const noice = "a00fd9ba743385d7b7011876c0673e809753b76f00e6118d21ebaf690605059c"
-const nonion = "51c6a380b493111b67ceed14acd4d02fe8083392"
+const nonion = "1c19a2ba7c434f30f216548402c3cdbb747482cb"
 
 fn main()
   get("Noice", "noice", environment("NOICE"), noice) else problem

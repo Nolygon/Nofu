@@ -46,6 +46,8 @@ record Inside
   pictures:{text: int}
   # Those of which only the shape counts.
   shapes:{int: bool}
+  # What some do to their colors, as `nonion.tone_dots` takes it.
+  tones:{int: [number]}
   # The part of a file with many drawings that a picture is.
   drawn_parts:{int: text}
   wide:{int: number}
@@ -474,7 +476,7 @@ fn drawn(inside: Inside, document: nonion.Document, leaf: Leaf, plan: nonion.Pla
       parts += words(word.what)
     else if kind == nonion.Draw.picture or kind == nonion.Draw.tinted
       let picture = plan.pictures[one.which]
-      parts += whole(picture_number(inside, nonion.resolve(nonion.base(document), picture.address), picture.shape))
+      parts += whole(number_of(inside, nonion.resolve(nonion.base(document), picture.address), picture))
       parts += whole(length(one.part))
       for edge in one.part
         parts += fine(edge)
