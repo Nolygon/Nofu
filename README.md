@@ -1,12 +1,12 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kynthesis/Nofu/main/assets/logo/nofu_logo.png" alt="Nofu logo: a cream cat sitting on a grey block of tofu on a plate, with the three dots of a window on its front" width="320"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Nolygon/Nofu/main/assets/logo/nofu_logo.png" alt="Nofu logo: a cream cat sitting on a grey block of tofu on a plate, with the three dots of a window on its front" width="320"></p>
 
 # Nofu
 
-An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/kynthesis/Noice), for [Noira](https://github.com/kynthesis/Noira).
+An open-source, AI-first library that shows web pages inside apps made with [Noice](https://github.com/Nolygon/Noice), for [Noira](https://github.com/Nolygon/Noira).
 
 **Status:** early. Nofu shows websites and pages that are saved on the computer, on Windows and on Linux with Wayland. It runs the scripts of websites, but parts of JavaScript are still missing, so some websites stay empty or show a mistake. Names can still change.
 
-[Nonion](https://github.com/kynthesis/Nonion), our own web engine, reads the pages, runs their scripts and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion's README says what is still missing.
+[Nonion](https://github.com/Nolygon/Nonion), our own web engine, reads the pages, runs their scripts and gives everything its place. `fetch`, a part of Nonion, gets them from the internet with its own encryption. Nofu gets the files, draws the pages with Noice, hands on the mouse and the keys, and keeps the pages of before for going back. Nothing from another browser is in it. Nonion's README says what is still missing.
 
 On Windows, an app can also ask for WebView2, the engine of Microsoft Edge, which opens nearly every website. The functions stay the same. We don't add to that part any more.
 
@@ -37,7 +37,7 @@ Each page runs in a process of its own, which is the same app started once more.
 
 The page takes a part of the layout like any widget, and moves with it. In a frame that doesn't call `show_page`, the page is hidden, which is all that tabs need. [main.na](main.na) is a small browser with an address bar, and Nonion draws the page in it:
 
-<p align="center"><img src="https://raw.githubusercontent.com/kynthesis/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above a page about tofu with three cards and a form" width="640"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Nolygon/Nofu/main/assets/browser.png" alt="A window with the buttons Back, Forward and Reload, an address bar, and an open menu above a page about tofu with three cards and a form" width="640"></p>
 
 ## Functions
 
@@ -138,14 +138,14 @@ On Windows, `<video>` and `<audio>` play films that a website's script hands ove
 
 ## Build
 
-Nofu needs Noira 0.3.188 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/kynthesis/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
+Nofu needs Noira 0.3.188 or later, which has no release yet. On Windows, `bootstrap.bat` in [Noira's repository](https://github.com/Nolygon/Noira) builds it as `build\bootstrap\stage2.exe`. Then:
 
 ```sh
 noira run get.na
 noira build main.na --window --out build/nofu.exe
 ```
 
-`get.na` puts [Noice](https://github.com/kynthesis/Noice) and [Nonion](https://github.com/kynthesis/Nonion) into `libraries`, with `fetch`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion`, `fetch` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
+`get.na` puts [Noice](https://github.com/Nolygon/Noice) and [Nonion](https://github.com/Nolygon/Nonion) into `libraries`, with `fetch`, in the versions that Nofu was tested with. An app of your own needs the folders `noice`, `nonion`, `fetch` and `nofu` in a folder `libraries` next to its `main.na`. The finished app is one file.
 
 `noira test tests.na` runs the tests that need no window, on Windows and Linux. `apart_test.na` needs none either. It ends and stops the processes of pages, and looks at what they may do. `noira test libraries/nofu/checks.na` plays a process that belongs to a stranger, and tries to get at files, the network at home, the memory of the app and what belongs to other websites. `film_test.na` plays a small film on Windows, jumps in it, ends its process and gives it damaged pieces. `internet_test.na` opens a few real websites. `web_test.na` opens real pages with both engines on Windows, and needs its window in front to try the keyboard and the colors on the screen.
 
@@ -157,4 +157,4 @@ Everything here is written in Noira.
 
 ## License
 
-[Apache 2.0](LICENSE) with the [LLVM exception](EXCEPTION.txt), so our own code in your app asks nothing of you. Noice contains parts from others, and its [NOTICES.txt](https://github.com/kynthesis/Noice/blob/main/libraries/noice/NOTICES.txt) says what to put next to your app. So does the [NOTICES.txt](https://github.com/kynthesis/Nonion/blob/main/libraries/nonion/NOTICES.txt) of Nonion. A changed version needs a name of its own, and [NAMES.md](NAMES.md) says how you can use ours.
+[Apache 2.0](LICENSE) with the [LLVM exception](EXCEPTION.txt), so our own code in your app asks nothing of you. Noice contains parts from others, and its [NOTICES.txt](https://github.com/Nolygon/Noice/blob/main/libraries/noice/NOTICES.txt) says what to put next to your app. So does the [NOTICES.txt](https://github.com/Nolygon/Nonion/blob/main/libraries/nonion/NOTICES.txt) of Nonion. A changed version needs a name of its own, and [NAMES.md](NAMES.md) says how you can use ours.
