@@ -37,10 +37,40 @@ jobs:
       - name: Look
         run: |
           cd build
-          printf 'wait 4500\nsave a.png\nmove 300,300\nscroll -8\nwait 900\nsave b.png\nscroll -8\nwait 900\nsave c.png\nwait 60000\n' > look.txt
+          printf 'wait 13000\nsave a.png\nmove 300,300\nscroll -8\nwait 2500\nsave b.png\nscroll -12\nwait 2500\nsave c.png\nwait 60000\n' > look.txt
           NOICE_SCRIPT=look.txt timeout 90 ./nofu --said --freeze page.html https://github.com/ < /dev/null > said.txt 2>&1 || true
           cut -c1-700 said.txt | tail -80
           ls -l *.png page.html || true
+          cat > near.py <<'END_OF_FILE'
+          import re, subprocess, sys, os
+          s = open('page.html', encoding='utf-8', errors='replace').read()
+          names = sorted(set(re.findall(r'https://github\.githubassets\.com/assets/[\w./-]+\.js', s)))
+          os.makedirs('js', exist_ok=True)
+          allof = {}
+          for one in names[:60]:
+              to = 'js/' + one.split('/')[-1]
+              subprocess.run(['curl', '-fsS', '--max-time', '20', '-o', to, one])
+              if os.path.exists(to): allof[to] = open(to, encoding='utf-8', errors='replace').read()
+          print(len(names), 'scripts,', len(allof), 'came')
+          def module(id):
+              for name, code in allof.items():
+                  m = re.search(r'[,{]' + id + r'(?::\s*(?:function)?\s*\(|\()', code)
+                  if m: return name, code[m.start() + 1:m.start() + 1400]
+              return None
+          seen = set()
+          for name, code in allof.items():
+              for m in list(re.finditer(r'can-animate-in|canAnimateIn', code))[:4]:
+                  near = code[max(0, m.start() - 1800):m.start() + 500]
+                  print('NEAR', name, m.start(), near.replace('\n', ' '))
+                  start = max((x.start() for x in re.finditer(r'[,{]\d{3,6}(?::\s*(?:function)?\s*\(|\()\w', code[:m.start()])), default=0)
+                  for id in re.findall(r'\w\((\d{3,6})\)', code[start:start + 2500]):
+                      if id in seen: continue
+                      seen.add(id)
+                      found = module(id)
+                      if found and re.search(r'IntersectionObserver|matchMedia|useEffect|useSyncExternalStore', found[1]):
+                          print('MODULE', id, found[0], found[1].replace('\n', ' '))
+          END_OF_FILE
+          python3 near.py | cut -c1-6000
           python3 -c "import re; s = open('page.html', encoding='utf-8', errors='replace').read(); open('page.html', 'w').write(re.sub(r'data:[^\"\')]{3000,}', 'data:,', s))"
           xz -9 -k page.html
           for one in *.png page.html.xz; do echo "FILE $one"; base64 -w 3000 "$one"; echo "END"; done
