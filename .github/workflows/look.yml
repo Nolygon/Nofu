@@ -37,13 +37,13 @@ jobs:
       - name: Look
         run: |
           cd build
-          printf 'wait 13000\nsave a.png\nmove 300,300\nscroll -8\nwait 2500\nsave b.png\nscroll -12\nwait 2500\nsave c.png\nwait 60000\n' > look.txt
+          printf 'wait 13000\nsave a.png\nmove 300,300\nscroll -8\nwait 2500\nsave b.png\nscroll -12\nwait 2500\nsave c.png\nwait 12000\n' > look.txt
           NOICE_SCRIPT=look.txt timeout 90 ./nofu --said --freeze page.html https://github.com/ < /dev/null > said.txt 2>&1 || true
           cut -c1-700 said.txt | tail -80
           ls -l *.png page.html || true
           cat > near.py <<'END_OF_FILE'
           import re, subprocess, sys, os
-          s = open('page.html', encoding='utf-8', errors='replace').read()
+          s = open('page.html', encoding='utf-8', errors='replace').read() + open('said.txt', encoding='utf-8', errors='replace').read()
           names = sorted(set(re.findall(r'https://github\.githubassets\.com/assets/[\w./-]+\.js', s)))
           os.makedirs('js', exist_ok=True)
           allof = {}
@@ -70,7 +70,7 @@ jobs:
                       if found and re.search(r'IntersectionObserver|matchMedia|useEffect|useSyncExternalStore', found[1]):
                           print('MODULE', id, found[0], found[1].replace('\n', ' '))
           END_OF_FILE
-          python3 near.py | cut -c1-6000
+          (python3 near.py || true) | cut -c1-6000
           python3 -c "import re; s = open('page.html', encoding='utf-8', errors='replace').read(); open('page.html', 'w').write(re.sub(r'data:[^\"\')]{3000,}', 'data:,', s))"
           xz -9 -k page.html
-          for one in *.png page.html.xz; do echo "FILE $one"; base64 -w 3000 "$one"; echo "END"; done
+          for one in $(ls *.png page.html.xz || true); do echo "FILE $one"; base64 -w 3000 "$one"; echo "END"; done

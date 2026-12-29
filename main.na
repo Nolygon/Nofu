@@ -83,7 +83,11 @@ fn main()
       if page.frozen != ""
         write_file(copies, page.frozen) else problem
           print(problem.message)
-        break
+        page.frozen = ""
+        copies = ""
+        # A script goes on to its end.
+        if environment("NOICE_SCRIPT") == ""
+          break
       ui.soon = 1
     if page.address != shown
       # The page went somewhere else, so the bar follows.
