@@ -16,6 +16,7 @@ use nonion
 use own
 use pictures
 use safe
+use services
 use talk
 use trips
 
@@ -1207,3 +1208,154 @@ fn test_bytes_of_fonts_stay()
   tell(inside, Tell.opens, words(half))
   expect(ends_with(inside.out[0], half) and ends_with(inside.out[1], half))
   expect(ends_with(inside.out[2], whole_ones(half)))
+
+# A saved registration in the engine's workers1 format, with no imports.
+fn worker_field(value: text) -> text
+  return text(length(value)) + ";" + value
+
+fn test_worker_offline()
+  let window = noice.Window()
+  let web = open_private_web(window)
+  web.apart = false
+  let site = "https://one.example"
+  let name = from_bytes([255]) + "workers " + site
+  let code = "self.onfetch=e=>e.respondWith(e.request.url.endsWith('/start') ? Response.redirect('/app/home') : new Response('<title>Offline</title>',{headers:{'Content-Type':'text/html'}}))"
+  let value = worker_field(site + "/worker.js") + worker_field("imports") + worker_field("classic") + worker_field(code) + worker_field("")
+  let file = worker_field("workers1") + worker_field(site) + "1;" + worker_field(site + "/app/") + worker_field(value)
+  web.keeper = fetch.new_keeper("")
+  let k = web.keeper
+  expect(k)
+  if not k
+    return
+  fetch.open_kept(k, 71, site, name)
+  fetch.put_kept(k, 71, site, name, file, 1)
+  fetch.close_kept(k, 71, site, name)
+  let count = length(k.answers)
+  expect(kept_service(web, site, site) and not kept_service(web, site, "https://two.example"))
+  let again = web.keeper
+  expect(again and length(again.answers) == count)
+  let page = open_page(web, site + "/app/start")
+  pictures_within(web, window, page, true, -1)
+  expect(page.title == "Offline" and page.address == site + "/app/home" and page.problem == "")
+  let own = page.own
+  expect(own)
+  if own
+    open_own(web, window, page, own, site + "/outside")
+    for i in 0..20
+      exchange(web, window, page, own)
+      work_on_bases(web)
+    let net = web.internet
+    expect(net)
+    if net
+      let load = fetch.look(net, own.load)
+      expect(load and not load.done and load.stage == fetch.Stage.waiting)
+    end_page_load(web, own)
+
+fn test_worker_answers_stay_home()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let page = web.pages[0]
+  let own = page.own
+  expect(own)
+  if not own
+    return
+  let here = "https://one.example/a"
+  let away = "https://two.example/a"
+  own.serving = true
+  hears(web, window, asks_for(Tell.pictures, 1, away))
+  expect(length(own.services) == 0)
+  hears(web, window, asks_for(Tell.pictures, 1, here))
+  expect(length(own.services) == 1 and length(own.ways) == 2)
+  if length(own.ways) != 2
+    return
+  let id = own.ways[1].id
+  let head = whole(int(Tell.served)) + whole(1) + whole(own.service_number) + whole(200) + words("")
+  let tail = words("OK") + list_words([]) + words("wrong website")
+  hears(web, window, head + words(away) + tail)
+  let net = web.internet
+  expect(net)
+  if not net
+    return
+  let load = fetch.look(net, id)
+  expect(load and not load.done and load.address == here and load.stage == fetch.Stage.waiting)
+  if length(own.ways) == 2
+    let other = fetch.look(net, own.ways[0].id)
+    expect(other and not other.done and other.address == away)
+  # A second answer can't replace the network fallback.
+  hears(web, window, head + words(here) + tail)
+  let still = web.internet
+  expect(still)
+  if still
+    let one = fetch.look(still, id)
+    expect(one and not one.done)
+  end_ways(web, own)
+  hears(web, window, asks_for(Tell.pictures, 1, here))
+  let pending = own.ways[0].id
+  if contains(own.services, pending)
+    own.services[pending].since = clock() - most_thinking
+  wait_services(web, own)
+  expect(length(own.services) == 0 and contains(join(own.sends, ""), whole(int(Ask.cancel_service)) + whole(1) + whole(own.service_number)))
+  end_ways(web, own)
+
+fn test_worker_navigation_uses_window_address()
+  let window = noice.Window()
+  let web = open_private_web(window)
+  web.apart = false
+  let page = open_page(web, "")
+  let own = page.own
+  expect(own)
+  if not own
+    return
+  let site = "https://one.example"
+  let address = site + "/app"
+  open_own(web, window, page, own, address)
+  expect(not own.prepared and not own.inside and length(own.services) == 0)
+  end_page_load(web, own)
+  let k = web.keeper
+  expect(k)
+  if not k
+    return
+  let name = from_bytes([255]) + "workers " + site
+  fetch.open_kept(k, 72, site, name)
+  fetch.put_kept(k, 72, site, name, "saved", 1)
+  fetch.close_kept(k, 72, site, name)
+  open_own(web, window, page, own, address)
+  expect(own.prepared and own.inside)
+  let first = whole(int(Tell.served)) + whole(own.last) + whole(own.service_number) + whole(200) + words("")
+  let tail = words("OK") + list_words(["Content-Type", "text/html", "Content-Security-Policy", "script-src 'none'", "Set-Cookie", "bad=1"]) + words("<title>Here</title>")
+  hears(web, window, first + words("https://two.example/") + tail)
+  take_loads(web, window, page, own)
+  expect(own.at == -1 and own.load > 0 and page.address == "")
+  open_own(web, window, page, own, address)
+  hears(web, window, first + words(address) + tail)
+  expect(length(own.services) == 1)
+  let again = whole(int(Tell.served)) + whole(own.last) + whole(own.service_number) + whole(200) + words("")
+  hears(web, window, again + words(site + "/cached") + tail)
+  take_loads(web, window, page, own)
+  expect(page.address == address and own.at == 0 and own.load == 0)
+  if own.at == 0
+    expect(contains(own.stops[0].policies, "script-src 'none'") and length(cookies_at(web, address)) == 0)
+
+fn test_worker_parts_and_cancel()
+  let window = noice.Window()
+  let web = from_web(window, "https://one.example/")
+  let own = web.pages[0].own
+  expect(own)
+  if not own
+    return
+  own.serving = true
+  hears(web, window, asks_for(Tell.pictures, 1, "http://one.example/image"))
+  expect(length(own.services) == 0 and length(own.ways) == 0)
+  let address = "https://one.example/outside.css"
+  let sheet = whole(int(Tell.needs)) + whole(1) + whole(9) + whole(1) + words(address) + whole(0)
+  hears(web, window, sheet)
+  expect(length(own.services) == 1)
+  let head = whole(int(Tell.served)) + whole(1) + whole(own.service_number)
+  hears(web, window, head + whole(200) + words("") + words(address) + words("OK") + list_words(["Content-Type", "text/css"]) + words("body{color:red}"))
+  take_sheets(web, own)
+  expect(contains(join(own.sends, ""), words("body{color:red}")))
+  hears(web, window, frame_words(18, false, "", "", ""))
+  hears(web, window, load_words(18, "frame", "GET", "https://one.example/frame", [], true, "follow"))
+  expect(length(own.services) == 1)
+  let answer = hears(web, window, whole(int(Tell.unloads)) + whole(1) + whole(18))
+  expect(length(own.services) == 0 and contains(answer, whole(int(Ask.cancel_service)) + whole(1) + whole(own.service_number)))

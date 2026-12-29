@@ -1,0 +1,351 @@
+# The engine owns the worker and its client. Only the window knows which load an answer can finish.
+use blocks
+use far
+use fetch
+use frames
+use inside
+use internet
+use noice
+use nofu
+use own
+use running
+use safe
+use script
+use talk
+use trips
+
+# The page's side. While the old page is still visible, only run the new engine and carry its wants.
+fn run_prepared(inside: Inside)
+  if inside.preparing == 0
+    return
+  let leaf = inside.leaves[inside.preparing]
+  let e = leaf.engine
+  if not e
+    return
+  let was = inside.at
+  inside.at = inside.preparing
+  leaf.more = script.run_page(e, number64(short_turn))
+  hear_scripts(inside, leaf, e)
+  if inside.navigation != "" and script.service_page_ready(e)
+    let t = Talk(what=inside.navigation)
+    inside.navigation = ""
+    take_service(inside, t, false)
+  inside.at = was
+
+fn take_service(inside: Inside, t: Talk, cancels: bool)
+  let start = t.at
+  let which = next_whole(t)
+  let number = next_whole(t)
+  if not contains(inside.leaves, which)
+    return
+  let leaf = inside.leaves[which]
+  let e = leaf.engine
+  if not e
+    return
+  if cancels
+    forget_number(leaf.service_asks, number)
+    script.end_service_ask(e, number)
+    if which == inside.preparing
+      inside.navigation = ""
+    return
+  if which == inside.preparing and not script.service_page_ready(e)
+    inside.navigation = slice(t.what, start, length(t.what))
+    return
+  let key = next_whole(t)
+  let destination = next_words(t)
+  let mode = next_words(t)
+  let address = next_words(t)
+  let method = next_words(t)
+  let headers = next_list(t)
+  let body = with_zeros(next_words(t))
+  let client = -1
+  let from = ""
+  if which == inside.preparing
+    client = 0
+    from = e.pages[0].referrer
+  else if which == inside.at
+    settle_panes(inside, leaf, e)
+    if destination == "iframe" and contains(leaf.frame_loads, key)
+      let frame = leaf.frame_loads[key]
+      client = frame.frame
+      if script.has_page(e, frame.page)
+        from = e.pages[frame.page].documents[0].address
+    else
+      if destination == "style" and contains(inside.asked_files, key)
+        client = pane_with(leaf, inside.asked_files[key].pane)
+      else if (destination == "image" or destination == "font") and contains(inside.askers, key) and inside.askers[key].leaf == which
+        client = pane_with(leaf, inside.askers[key].pane)
+      if client >= 0 and script.has_page(e, client)
+        from = e.pages[client].documents[0].address
+  if client >= 0 and script.ask_service(e, number, address, mode, destination, method, headers, body, from, client)
+    push(leaf.service_asks, number)
+    leaf.more = true
+  else
+    let was = inside.at
+    inside.at = which
+    send_service(inside, script.ServiceAnswer(number=number, network=true))
+    inside.at = was
+
+fn end_leaf_services(leaf: Leaf)
+  let e = leaf.engine
+  if e
+    for number in leaf.service_asks
+      script.end_service_ask(e, number)
+  leaf.service_asks = []
+
+fn send_service(inside: Inside, reply: script.ServiceAnswer)
+  forget_number(inside.leaves[inside.at].service_asks, reply.number)
+  let out = whole(reply.number)
+  if not script.service_integrity(reply, "") or reply.redirect == "" and not reply.readable
+    out += whole(0)
+  else
+    out += whole(reply.status) + words(reply.redirect) + words(reply.address) + words(reply.words) + list_words(reply.headers) + words(without_zeros(reply.body))
+  if length(out) > most_letters - 100
+    out = whole(reply.number) + whole(0)
+  tell(inside, Tell.served, out)
+
+# The window's side. fetch.begin has checked the address but hasn't asked the network yet.
+# The asking stage keeps it that way. Each redirect gets a fresh question, even on the same load.
+record ServiceAsk page=0 number=0 key=0 destination="" since=0
+
+fn kept_service(web: Web, site: text, origin: text) -> bool
+  if not web.keeper
+    web.keeper = fetch.new_keeper(web.folder)
+  let k = web.keeper
+  if not k
+    return false
+  # list_kept reads just the index and appends one answer synchronously. Leave all other users' answers alone.
+  fetch.list_kept(k, 0, site, 0)
+  let list = pop(k.answers)
+  return script.has_service_file(origin, list.names)
+
+fn is_number_host(host: text) -> bool
+  if length(split(host, ".")) != 4
+    return false
+  for i in 0..length(host)
+    if host[i] != 46 and (host[i] < 48 or host[i] > 57)
+      return false
+  return true
+
+fn prepare_service(web: Web, window: noice.Window, page: Page, own: Own)
+  let net = web.internet
+  if not net or own.load == 0
+    return
+  let load = fetch.look(net, own.load)
+  if not load or load.done or own.frame_alone or own.around_bare
+    return
+  let address = load.address
+  if own.depth > 0 and fetch.owner_of(address) != own.top_owner
+    return
+  let asks = load.asks
+  if not asks or asks.only_https and not load.secure
+    return
+  # Never give an internet page the local-network partition. A literal address needs no DNS lookup.
+  let local = load.host == "localhost" or load.host == "127.0.0.1" or load.host == "::1"
+  if load.secure and (contains(load.host, ":") or is_number_host(load.host))
+    local = not fetch.is_public(load.host)
+  if local and asks.public or not load.secure and not local
+    return
+  let site = site_of(address, local)
+  if not kept_service(web, site, origin_of_page(address))
+    return
+  if own.site != site
+    if own.site != ""
+      lose(page, own, "")
+    own.site = site
+  own.bare = false
+  own.alone = false
+  begin_side(web, window, page, own)
+  if not own.link and not own.inside
+    return
+  own.last += 1
+  own.serving = true
+  own.prepared = Stop(number=own.last, address=copy(address), near=local, home=home_of(own, address), secure=own.secure)
+  let destination = "document"
+  if own.depth > 0
+    destination = "iframe"
+  say_to(own, Ask.prepare, whole(own.last) + words(address) + whole(0) + words("") + list_words([]) + about_pages_around(own, address) + about_browser(web, own, address))
+  offer_service(web, own, own.last, own.load, 0, destination)
+  page.loading = true
+
+fn offer_service(web: Web, own: Own, page: int, id: int, key: int, destination: text)
+  if not own.serving or id <= 0 or own.bare or own.alone
+    return
+  let net = web.internet
+  let stop = stop_of_page(own, page)
+  if not net or not stop or stop.alone or stop.bare or stop.distrusts
+    return
+  let load = fetch.look(net, id)
+  if not load or load.done or load.stage != fetch.Stage.waiting or load.crossed and id != own.load
+    return
+  let asks = load.asks
+  if not asks or is_other(whose(stop), load.address) or own.site != site_of(load.address, stop.near)
+    return
+  let mode = "no-cors"
+  if destination == "document" or destination == "iframe"
+    mode = "navigate"
+  else if destination == "font" or asks.names_origin
+    mode = "cors"
+  let headers = copy(asks.headers)
+  if asks.type != ""
+    push(headers, "content-type", copy(asks.type))
+  own.service_number += 1
+  own.services[id] = ServiceAsk(page=page, number=own.service_number, key=key, destination=destination, since=clock())
+  load.stage = fetch.Stage.asking
+  say_to(own, Ask.service, whole(page) + whole(own.service_number) + whole(key) + words(destination) + words(mode) + words(load.address) + words(asks.method) + list_words(headers) + words(without_zeros(asks.body)))
+
+fn cancel_service(own: Own, id: int)
+  if contains(own.services, id)
+    let one = remove(own.services, id)
+    if one.number > 0
+      say_to(own, Ask.cancel_service, whole(one.page) + whole(one.number))
+  if contains(own.hops, id)
+    remove(own.hops, id)
+
+fn drop_prepared(web: Web, own: Own)
+  let stop = own.prepared
+  if stop
+    cancel_service(own, own.load)
+    let i = length(own.trips) - 1
+    while i >= 0
+      if own.trips[i].page == stop.number
+        end_trip(web, own, stop.number, own.trips[i].number)
+      i -= 1
+    say_to(own, Ask.drop, whole(stop.number))
+    own.prepared = none
+
+fn wait_services(web: Web, own: Own)
+  let net = web.internet
+  if not net
+    return
+  if length(own.services) == 0 and (own.load == 0 or own.link or own.inside)
+    return
+  let gone: [int] = []
+  for id, one in own.services
+    let load = fetch.look(net, id)
+    if not load or load.done or one.number > 0 and clock() - one.since >= most_thinking or not is_kept(own, one.page)
+      push(gone, id)
+      if load and not load.done
+        load.stage = fetch.Stage.waiting
+  for id in gone
+    cancel_service(own, id)
+    if id == own.load
+      drop_prepared(web, own)
+  # A process can also disappear without sending anything.
+  if own.load > 0 and not own.prepared
+    let load = fetch.look(net, own.load)
+    if load and not load.done and load.stage == fetch.Stage.asking and load.leads_to == ""
+      load.stage = fetch.Stage.waiting
+
+# An answer can only complete a question still outstanding in this process. Never copy its URL into the load.
+fn hear_service(web: Web, own: Own, which: int, t: Talk)
+  let number = next_whole(t)
+  let id = 0
+  for key, one in own.services
+    if one.page == which and one.number == number and number > 0
+      id = key
+      break
+  let net = web.internet
+  if id == 0 or not net
+    return
+  let one = remove(own.services, id)
+  let load = fetch.look(net, id)
+  if not load or load.done or load.stage != fetch.Stage.asking
+    return
+  load.stage = fetch.Stage.waiting
+  let stop = stop_of_page(own, which)
+  if not stop or stop.alone or stop.bare or is_other(whose(stop), load.address) or own.site != site_of(load.address, stop.near)
+    return
+  if clock() - one.since >= most_thinking
+    say_to(own, Ask.cancel_service, whole(which) + whole(number))
+    if id == own.load
+      drop_prepared(web, own)
+    return
+  let status = next_whole(t)
+  if status == 0
+    let asks = load.asks
+    if id == own.load and asks
+      asks.redirects = "manual"
+    return
+  let redirect = next_letters(t)
+  let address = next_letters(t)
+  let about = next_letters(t)
+  let headers = next_count(t)
+  if t.bad or status < 200 or status > 599 or headers % 2 != 0 or headers > 1000 or length(about) > 4096
+    return
+  if redirect != ""
+    if headers != 0 or address != "" or about != "" or next_words(t) != "" or t.bad or t.at != length(t.what)
+      return
+    let to = real_address(redirect)
+    let asks = load.asks
+    if not asks or not contains([301, 302, 303, 307, 308], status) or not is_web(to) or contains(fetch.origin_of(to), "@") or asks.redirects == "manual"
+      return
+    if asks.only_https and not starts_with(to, "https:")
+      fetch.end_with(net, id, "the worker leads to a place without encryption")
+      return
+    load.stage = fetch.Stage.asking
+    load.near = stop.near
+    load.status = status
+    load.said = ["location", copy(to)]
+    load.leads_to = to
+    if id != own.load
+      # ask_hops checks the list and asks the right pane about its policy before lead_on.
+      one.number = 0
+      own.services[id] = one
+    return
+  if length(address) > most_address or not is_web(address) or is_other(load.address, real_address(address)) or contains(fetch.origin_of(address), "@")
+    return
+  let said: [text] = []
+  let start = t.at
+  for i in 0..headers // 2
+    let name = with_zeros(next_words(t))
+    let value = with_zeros(next_words(t))
+    if t.bad or t.at - start > 262144 or not is_word_of_header(name) or not are_letters(value) or contains(value, "\r") or contains(value, "\n")
+      return
+    name = lower(name)
+    if not contains(["set-cookie", "set-cookie2", "location"], name)
+      push(said, name, value)
+  let body = with_zeros(next_words(t))
+  if t.bad or t.at != length(t.what) or length(body) > most_answer
+    return
+  load.near = stop.near
+  load.status = status
+  load.words = about
+  load.said = said
+  let parts = split(lower(header_of(load, "content-type")) + ";", ";")
+  load.type = trim(parts[0])
+  for part in parts
+    let word = trim(part)
+    if starts_with(word, "charset=")
+      load.letters = trim(replace(slice(word, 8, length(word)), "\"", ""))
+  load.body = bytes_from(body)
+  load.stage = fetch.Stage.finished
+  load.done = true
+
+# Only the window follows a navigation. fetch handles the count, POST changes and the original cookie and transport restrictions.
+fn lead_service(web: Web, window: noice.Window, page: Page, own: Own)
+  let worker = own.prepared != none
+  drop_prepared(web, own)
+  let net = web.internet
+  if not net
+    return
+  let load = fetch.look(net, own.load)
+  if not load
+    return
+  let to = copy(load.leads_to)
+  let blocks = web.blocks
+  if not is_web(to) or not may_lead(load.address, to) or own.depth > 0 and blocks and is_blocked(blocks, to, own.from, own.top_owner, k_frame)
+    fetch.end_with(net, load.id, "the page leads to a blocked address")
+    return
+  let asks = load.asks
+  if asks
+    asks.redirects = "ask"
+    if worker and not load.near
+      asks.public = true
+  load.name = ""
+  load.saves = false
+  load.type = ""
+  load.letters = ""
+  fetch.lead_on(net, load.id)
+  own.since = clock()
+  prepare_service(web, window, page, own)

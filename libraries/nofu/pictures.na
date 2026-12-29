@@ -13,6 +13,7 @@ use internet
 use own
 use safe
 use webfonts
+use services
 use talk
 
 # How many dots a picture can have, and how many of them the window gets at most. Larger ones are made smaller for it.
@@ -484,6 +485,10 @@ fn get_pictures(web: Web, own: Own, number: int, t: Talk, font: bool)
         kind = k_font
       let id = begin_part_with(web, own, from, address, kind, asks)
       if id > 0
+        if font
+          offer_service(web, own, number, id, which, "font")
+        else
+          offer_service(web, own, number, id, which, "image")
         push(own.ways, Way(which=which, page=number, id=id, since=clock(), font=font, home=fetch.origin_of(from.address), whose=whose(from)))
         continue
     let data = ""
@@ -528,6 +533,7 @@ fn take_ways(web: Web, own: Own)
 
 fn end_ways(web: Web, own: Own)
   for way in own.ways
+    cancel_service(own, way.id)
     end_load(web, way.id)
     say_to(own, Ask.forget, whole(way.which))
   own.ways = []

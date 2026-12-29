@@ -12,6 +12,7 @@ use own
 use pictures
 use safe
 use saving
+use services
 use talk
 
 # A load for a script: the number of the page, the one that the script has for it, and the one of `fetch`. `kind` says what it is for, as
@@ -151,6 +152,8 @@ fn begin_trip(web: Web, own: Own, stop: Stop, t: Talk, now: bool)
     if trip.kind == "frame"
       frame_is_there(own, trip.number)
     return
+  if trip.kind == "frame" and not trip.other and not own.frames[trip.number].alone
+    offer_service(web, own, trip.page, trip.id, trip.number, "iframe")
   push(own.trips, trip)
 
 fn is_events_request(method: text, headers: [text]) -> bool
@@ -200,6 +203,7 @@ fn file_film(own: Own, stop: Stop, trip: Trip, address: text)
 fn end_trip(web: Web, own: Own, page: int, number: int)
   for i, trip in own.trips
     if trip.page == page and trip.number == number
+      cancel_service(own, trip.id)
       end_load(web, trip.id)
       remove(own.trips, i)
       return
@@ -207,6 +211,7 @@ fn end_trip(web: Web, own: Own, page: int, number: int)
 # Ends all of them. The page still hears that when somebody only stopped it.
 fn end_trips(web: Web, own: Own, tells: bool)
   for trip in own.trips
+    cancel_service(own, trip.id)
     end_load(web, trip.id)
     if tells and trip.begun
       say_to(own, Ask.load_ends, whole(trip.page) + whole(trip.number) + whole(0))

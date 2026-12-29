@@ -10,6 +10,7 @@ use nonion
 use own
 use safe
 use saving
+use services
 use talk
 use trips
 
@@ -96,7 +97,7 @@ fn begin_page(web: Web, own: Own, address: text) -> int
   if own.depth > 0 and blocks and is_blocked(blocks, address, own.from, own.top_owner, k_frame)
     own.refused += 1
     return 0
-  let asks = fetch.Request(address=address, from=own.from, accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public, most=most_answer)
+  let asks = fetch.Request(address=address, from=own.from, redirects="ask", accepts="text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8", public=own.from != "" and own.public, most=most_answer)
   if own.depth > 0
     asks.opens = false
     asks.only_https = own.secure
@@ -155,6 +156,7 @@ fn end_load(web: Web, id: int)
 fn end_sheets(web: Web, own: Own, tells: bool)
   for sheets in own.sheets
     for id in sheets.ids
+      cancel_service(own, id)
       end_load(web, id)
     if tells
       say_to(own, Ask.files, whole(sheets.ticket) + join(filled(length(sheets.ids), whole(0) + words("")), ""))
@@ -166,6 +168,7 @@ fn end_parts(web: Web, own: Own, tells: bool)
   end_trips(web, own, tells)
 
 fn end_page_load(web: Web, own: Own)
+  drop_prepared(web, own)
   end_load(web, own.load)
   own.load = 0
 
@@ -177,20 +180,23 @@ fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
     return
   let begun = fetch.look(net, own.load)
   if begun
+    if begun.done and begun.problem == "" and contains([301, 302, 303, 307, 308], begun.status)
+      # A fallback can lead back into scope on this very website.
+      let where = fetch.value_of(begun, "location")
+      if where != ""
+        begun.leads_to = nonion.resolve(begun.address, where)
+        if begun.leads_to == ""
+          fetch.end_with(net, begun.id, "the website leads to an invalid address")
+        else
+          begun.body = bytes(0)
+          begun.done = false
+          begun.stage = fetch.Stage.asking
+    if begun.leads_to != "" and not begun.done
+      lead_service(web, window, page, own)
+      return
     if is_file(begun)
-      # The page that is there stays. One file may come without a click, but not from a frame.
-      page.loading = false
-      if own.from != "" and own.saves > 0 or own.depth > 0 and (not may_in_frame(own, "allow-downloads") or not takes_wish(own))
-        end_load(web, own.load)
-        own.load = 0
-        warn(own, "The website tried to save another file by itself.", -1.0, -1.0)
-        return
-      own.saves += 1
-      let asks = begun.asks
-      if asks
-        asks.most = 0
-      begin_download(web, page, own, own.load, copy(begun.address), copy(begun.name), begun.expected)
-      own.load = 0
+      drop_prepared(web, own)
+      take_file(web, page, own)
       return
   if not is_over(net, own.load, own.since)
     return
@@ -203,6 +209,27 @@ fn take_loads(web: Web, window: noice.Window, page: Page, own: Own)
     end_load(web, own.load)
     own.load = 0
     come_in(web, window, page, own, address, answer)
+
+# The load turned out to be a file: the page that is there stays. One file may come without a click, but not from a frame.
+fn take_file(web: Web, page: Page, own: Own)
+  page.loading = false
+  if own.from != "" and own.saves > 0 or own.depth > 0 and (not may_in_frame(own, "allow-downloads") or not takes_wish(own))
+    end_load(web, own.load)
+    own.load = 0
+    warn(own, "The website tried to save another file by itself.", -1.0, -1.0)
+    return
+  let net = web.internet
+  if not net
+    return
+  let load = fetch.look(net, own.load)
+  if not load
+    return
+  own.saves += 1
+  let asks = load.asks
+  if asks
+    asks.most = 0
+  begin_download(web, page, own, own.load, copy(load.address), copy(load.name), load.expected)
+  own.load = 0
 
 # Whether nothing more will come: it is done, or the website didn't answer for too long.
 fn is_over(net: fetch.Web, id: int, since: int) -> bool

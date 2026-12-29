@@ -24,6 +24,7 @@ use internet
 use lines
 use pictures
 use safe
+use services
 use talk
 use trips
 use webfonts
@@ -65,6 +66,10 @@ record Own
   public=false
   # What is on its way from the internet: the page, by the number that `fetch` has for it, and style sheets. `ends` stops all that.
   load=0
+  prepared:Stop
+  serving=false
+  service_number=0
+  services:{int: ServiceAsk}
   since=0
   ends=false
   # The same for only the page that is on its way, and for the parts of one that isn't shown any more.
@@ -487,6 +492,8 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
     drop_unused(web, own)
     own.dots_weighed = own.dots
   page.placed = false
+  if own.going and own.prepared
+    end_page_load(web, own)
   exchange(web, window, page, own)
   if not hear_question(web, page, own)
     lose(page, own, stopped_working)
@@ -512,6 +519,10 @@ fn hear_side(web: Web, window: noice.Window, page: Page, own: Own)
   if window.was_reset
     # The graphics card forgot them.
     drop_pictures(own, -1)
+  if own.slow and own.prepared and contains(own.services, own.load)
+    lose(page, own, "")
+    page.loading = true
+  wait_services(web, own)
   ask_hops(web, own)
   take_loads(web, window, page, own)
   take_ways(web, own)
@@ -592,11 +603,18 @@ fn lose(page: Page, own: Own, why: text)
   own.picks = 0
   page.picks = none
   forget_full(page, own)
+  let inside = own.inside
+  if inside
+    for which, leaf in inside.leaves
+      end_leaf_services(leaf)
   own.inside = none
   own.letters_sent = 0
   own.sends = []
   # Their numbers mean nothing to the next process.
   own.hops = {}
+  own.services = {}
+  own.prepared = none
+  own.serving = false
   own.far_off = {}
   while length(own.ways) > 0
     push(own.ended, pop(own.ways).id)
@@ -687,6 +705,9 @@ fn leave_oldest(own: Own)
       say_to(own, Ask.drop, whole(which))
 
 fn is_kept(own: Own, which: int) -> bool
+  let waiting = own.prepared
+  if waiting and which == waiting.number
+    return true
   for one in own.stops
     if one.number == which
       return true
@@ -717,6 +738,7 @@ fn open_own(web: Web, window: noice.Window, page: Page, own: Own, wanted: text)
   end_page_load(web, own)
   if is_web(address)
     own.load = begin_page(web, own, address)
+    prepare_service(web, window, page, own)
     own.since = clock()
     # A list can be against what a frame goes on to.
     page.loading = own.load > 0 or own.depth == 0
@@ -764,6 +786,8 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
       lose(page, own, "")
     own.site = site
   end_parts(web, own, false)
+  if length(own.services) > 0
+    end_ways(web, own)
   begin_side(web, window, page, own)
   if web.apart and not own.link
     return
@@ -780,7 +804,12 @@ fn come_in(web: Web, window: noice.Window, page: Page, own: Own, address: text, 
       say_to(own, Ask.size, far_size(own))
     else
       say_to(own, Ask.size, far(web.last_width) + far(web.last_height) + fine(web.last_scale))
-  own.last += 1
+  let waiting = own.prepared
+  if waiting and waiting.address == address and answer.problem == ""
+    own.prepared = none
+  else
+    drop_prepared(web, own)
+    own.last += 1
   own.picks = 0
   page.picks = none
   forget_full(page, own)
@@ -977,6 +1006,22 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
     own.done = which
     own.told_at = clock()
     return true
+  if kind == int(Tell.served)
+    hear_service(web, own, which, t)
+    return not t.bad
+  let waiting = own.prepared
+  if waiting and waiting.number == which
+    if kind == int(Tell.loads)
+      begin_trip(web, own, waiting, t, false)
+      return not t.bad
+    if kind == int(Tell.unloads)
+      end_trip(web, own, which, next_whole(t))
+      return not t.bad
+    if kind == int(Tell.hop)
+      hear_hop(web, own, t)
+      return not t.bad
+    if kind != int(Tell.base) and kind != int(Tell.base_part)
+      return true
   if kind == int(Tell.pictures)
     get_pictures(web, own, which, t, false)
     return not t.bad
@@ -1041,6 +1086,7 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
         if leave == 1 and is_other(whose(stop), address)
           asks.cookies = "none"
         id = begin_part_with(web, own, stop, address, k_sheet, asks)
+        offer_service(web, own, which, id, sheets.ticket, "style")
       else if may_open(stop.address, address) and ends_with(lower(local_file(address)), ".css")
         what = got(address) else ""
       push(sheets.ids, id)
@@ -1273,6 +1319,9 @@ fn hear_page(web: Web, window: noice.Window, fonts: Fonts, page: Page, own: Own,
 
 # The place of the page with this number, if somebody can still go back to it. Pages that the other side doesn't have are 0.
 fn stop_of_page(own: Own, number: int) -> Stop?
+  let waiting = own.prepared
+  if waiting and waiting.number == number
+    return waiting
   for stop in own.stops
     if number > 0 and stop.number == number
       return stop

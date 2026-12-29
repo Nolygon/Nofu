@@ -11,6 +11,7 @@ use inside
 use films
 use frames
 use pictures
+use services
 use talk
 
 # How long scripts run before the page looks at what else there is, in thousandths of a second: less when the person did something.
@@ -36,7 +37,7 @@ const most_line = 2000
 const most_word = 160
 
 # Makes the engine for a page from what `open` brings.
-fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
+fn new_page(inside: Inside, which: int, t: Talk, prepares: bool) -> Leaf
   let address = next_words(t)
   let leaf = Leaf(aims=next_yes(t), begun=clock())
   let document = nonion.begin_reading(next_words(t))
@@ -57,26 +58,52 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
       around.policies = take document.policies
       document.policies = []
   give_shelf(inside, document)
+  let chance: [int] = []
+  for i in 0..next_count(t)
+    push(chance, clamp(next_whole(t), 0, 255))
+  let zone = next_words(t)
+  let kinds = next_list(t)
+  if not prepares and which == inside.preparing
+    inside.preparing = 0
+    inside.navigation = ""
+    let waiting = inside.leaves[which]
+    let ready = waiting.engine
+    if ready and script.service_page_ready(ready) and waiting.address == address
+      if script.finish_service_page(ready, copy(document))
+        waiting.aims = leaf.aims
+        waiting.begun = clock()
+        waiting.more = true
+        # The network may have set cookies while the worker was running.
+        browser_for(inside, ready, t)
+        return remove(inside.leaves, which)
   let engine = script.new_engine()
   engine.most_time = most_time
   engine.takes_frames = true
   engine.keeps_bases = true
+  engine.serves = true
   if inside.can_wait
     engine.asks_now = address_of(answer_now)
     engine.asks_with = asks_with(inside.waits_at, which)
   engine.plays_films = platform() == "windows"
-  let chance: [int] = []
-  for i in 0..next_count(t)
-    push(chance, clamp(next_whole(t), 0, 255))
-  engine.zone_name = next_words(t)
-  engine.film_kinds = next_list(t)
+  engine.zone_name = zone
+  engine.film_kinds = kinds
   let looks = nonion.new_looks(max(inside.width, 1.0), max(inside.height, 1.0))
   looks.dots = inside.scale
-  if leaf.is_framed
+  script.give_chance(engine, from_bytes(chance))
+  if prepares
+    if not leaf.is_framed
+      around.may_full = true
+    script.begin_service_page(engine, address, looks, around)
+  else if leaf.is_framed
     script.begin_page_in_frame(engine, document, looks, around)
   else
     script.begin_page(engine, document, looks)
-  script.give_chance(engine, from_bytes(chance))
+  browser_for(inside, engine, t)
+  leaf.engine = engine
+  leaf.address = address
+  return leaf
+
+fn browser_for(inside: Inside, engine: script.Engine, t: Talk)
   let p = engine.pages[0]
   p.agent = next_words(t)
   p.languages = next_list(t)
@@ -91,9 +118,6 @@ fn new_page(inside: Inside, which: int, t: Talk) -> Leaf
   let first = nonion.make_plan(p.documents[0], p.looks[0])
   nonion.lay_out(p.documents[0], p.looks[0], first)
   p.plans = [take first]
-  leaf.engine = engine
-  leaf.address = address
-  return leaf
 
 # Lets scripts go on for a moment, and asks for what they want.
 fn run_leaf(inside: Inside, leaf: Leaf, most: int)
@@ -218,6 +242,19 @@ fn is_near(p: script.Page, which: int, w: number, h: number) -> bool
 
 # How many thousandths of a second the page has nothing to do, or -1 when only a message can change that.
 fn time_to_rest(inside: Inside) -> int
+  let rest = rest_of_leaf(inside)
+  if inside.preparing > 0
+    let leaf = inside.leaves[inside.preparing]
+    let e = leaf.engine
+    if leaf.more
+      return 0
+    if e
+      let timer = script.next_time(e)
+      if timer >= 0.0
+        return sooner(rest, int(min(timer, 1000000.0)) * 1000)
+  return rest
+
+fn rest_of_leaf(inside: Inside) -> int
   if inside.waits or inside.width <= 0.0 or not contains(inside.leaves, inside.at)
     return -1
   let leaf = inside.leaves[inside.at]
@@ -282,6 +319,9 @@ fn has_body(document: nonion.Document) -> bool
 
 # What scripts want, as messages.
 fn hear_scripts(inside: Inside, leaf: Leaf, e: script.Engine)
+  if length(e.service_done) > 0
+    for reply in script.service_answers(e)
+      send_service(inside, reply)
   settle_panes(inside, leaf, e)
   for i in 0..length(e.pages)
     if script.has_page(e, i) and contains(leaf.panes, i)

@@ -8,6 +8,7 @@ use internet
 use own
 use safe
 use script
+use services
 use talk
 use trips
 
@@ -87,6 +88,9 @@ fn hear_hop(web: Web, own: Own, t: Talk)
     return
   if good
     fetch.lead_on(net, id)
+    if contains(own.services, id) and own.services[id].number == 0
+      let one = remove(own.services, id)
+      offer_service(web, own, one.page, id, one.key, one.destination)
   else
     fetch.end_with(net, id, "the page doesn't allow where it leads")
 

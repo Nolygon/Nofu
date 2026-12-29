@@ -11,6 +11,7 @@ use slow
 use pictures
 use running
 use webfonts
+use services
 use talk
 use frames
 use hiding
@@ -24,6 +25,7 @@ record Leaf
   # `engine.pages` has the page, and those of the same website that are inside of it. `panes` has what this side knows of each, by the
   # same number.
   engine:script.Engine
+  service_asks:[int]
   panes:{int: Pane}
   # Loads for frames: the frame, which of its loads that is, and the address, by the number that the window has for it.
   frame_loads:{int: FrameLoad}
@@ -134,6 +136,8 @@ record FrameLoad frame=0 turn=0 page=0 address="" want:script.Want
 record FarFrame key=0 turn=0 is_there=false w=-1.0 h=-1.0 want:script.Want
 
 record Inside
+  preparing=0
+  navigation=""
   # Drawings of which there were several with the same `<svg>`, the newest last.
   redrawn:[Redrawn]
   # The drawing that the window has, of the page `at`.
@@ -219,7 +223,7 @@ record Inside
 
 fn tell(inside: Inside, kind: Tell, what: text)
   let all = what
-  if not contains([Tell.dots, Tell.small, Tell.font, Tell.film, Tell.base, Tell.base_part, Tell.stores, Tell.loads, Tell.sends, Tell.line_says, Tell.frozen, Tell.passes], kind)
+  if not contains([Tell.served, Tell.dots, Tell.small, Tell.font, Tell.film, Tell.base, Tell.base_part, Tell.stores, Tell.loads, Tell.sends, Tell.line_says, Tell.frozen, Tell.passes], kind)
     # The window takes only whole letters, and scripts can also make halves of some. What these others have in them can be any bytes.
     all = whole_ones(what)
   push(inside.out, whole(int(kind)) + whole(inside.at) + all)
@@ -237,6 +241,7 @@ fn take_in(inside: Inside, messages: [text]) -> [text]
   while length(inside.later) > 0 and not inside.waits
     let next = remove(inside.later, 0)
     hear_one(inside, next)
+  run_prepared(inside)
   if contains(inside.leaves, inside.at)
     let most = one_turn
     if length(messages) > 0
@@ -257,13 +262,22 @@ fn take_in(inside: Inside, messages: [text]) -> [text]
 fn hear_one(inside: Inside, message: text)
   let t = Talk(what=message)
   let kind = next_whole(t)
-  if kind == int(Ask.open)
+  if kind == int(Ask.prepare)
+    inside.preparing = next_whole(t)
+    inside.leaves[inside.preparing] = new_page(inside, inside.preparing, t, true)
+  else if kind == int(Ask.service) or kind == int(Ask.cancel_service)
+    take_service(inside, t, kind == int(Ask.cancel_service))
+  else if kind == int(Ask.open)
     open_leaf(inside, t)
   else if kind == int(Ask.show)
     show_leaf(inside, t)
   else if kind == int(Ask.drop)
     let which = next_whole(t)
+    if which == inside.preparing
+      inside.preparing = 0
+      inside.navigation = ""
     if contains(inside.leaves, which) and which != inside.at
+      end_leaf_services(inside.leaves[which])
       remove(inside.leaves, which)
   else if kind == int(Ask.size)
     inside.width = next_far(t)
@@ -426,6 +440,7 @@ fn come_to(inside: Inside, which: int)
     let old = inside.leaves[inside.at]
     let e = old.engine
     if e
+      end_leaf_services(old)
       script.leave_page(e)
       hear_scripts(inside, old, e)
   inside.at = which
@@ -449,7 +464,7 @@ fn come_to(inside: Inside, which: int)
 
 fn open_leaf(inside: Inside, t: Talk)
   come_to(inside, next_whole(t))
-  let leaf = new_page(inside, inside.at, t)
+  let leaf = new_page(inside, inside.at, t, false)
   let e = leaf.engine
   if e
     nonion.aim(e.pages[0].documents[0], after_sign(e.pages[0].documents[0].address))

@@ -115,6 +115,9 @@ fn hear_base(web: Web, own: Own, which: int, t: Talk)
       fetch.add_kept(k, who, site, name, with_zeros(body), by)
     else
       fetch.put_kept(k, who, site, name, with_zeros(body), by)
+      let stop = stop_of_page(own, which)
+      if stop and body != "" and script.has_service_file(origin_of_page(stop.address), [name])
+        own.serving = true
   else if what == int(script.Wants.base_hold)
     fetch.hold_kept(k, who, site, name, by, number)
   else if what == int(script.Wants.base_tell)
