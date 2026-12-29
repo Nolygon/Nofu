@@ -1,8 +1,9 @@
 # Counts what the process of a page keeps, for whoever wants to make it less. When the app has `NOFU_WEIGH=1` in its environment, it goes to the console
-# of the page each time the process gives memory back. The sizes are close and not exact: lists have some room at their end, and what
-# dictionaries add isn't in them.
+# of the page each time the process gives memory back. The sizes are estimates. Lists can have spare room, dictionary sizes are rough,
+# and two references to the same text can count its length twice.
 
 use apart
+use canvas
 use canvases
 use films
 use inside
@@ -31,10 +32,19 @@ fn weigh(inside: Inside)
       for p in e.pages
         if p.in_use
           pages += 1
-          weigh_page(scale, p)
+        weigh_page(scale, p)
       for i, pane in leaf.panes
         for plan in pane.plans
-          weigh_plan(scale, plan)
+          weigh_plan(scale, plan, "pending ")
+        lay(scale, "pane indexes", length(pane.loads) + length(pane.faces) + length(pane.hidden), 8)
+        for sheet in pane.sheets
+          lay(scale, "pending sheet names", 1, 24 + length(sheet))
+        for id, address in pane.waited
+          lay(scale, "pending picture names", 1, 72 + length(address))
+        for name, hides in pane.hides_names
+          lay(scale, "hidden element names", 1, 72 + length(name))
+        for name, hides in pane.hides_classes
+          lay(scale, "hidden element names", 1, 72 + length(name))
   for which, one in inside.files
     lay(scale, "picture files", length(one.data), 1)
   for address, one in inside.fonts
@@ -42,12 +52,64 @@ fn weigh(inside: Inside)
   for one in inside.letters
     lay(scale, "canvas fonts", length(one.data), 1)
   lay(scale, "cut fonts", inside.cut_size, 1)
+  for one in inside.tried
+    lay(scale, "cut font tables", length(one.starts) + length(one.widths) + length(one.places), 8)
+    let smooth = one.smooth
+    if smooth
+      lay(scale, "cut font tables", 8 * (length(smooth.pair_parts) + length(smooth.quick)) + 4 * (length(smooth.close) + length(smooth.strides)), 1)
+      lay(scale, "cut font tables", length(smooth.known_signs) + length(smooth.pairs) + length(smooth.known), 48)
+    for word, wide in one.wides
+      lay(scale, "cut font widths", 1, 72 + length(word))
+    for word, rows in one.rows
+      lay(scale, "cut font rows", 1, 72 + length(word))
+      for row in rows.rows
+        lay(scale, "cut font rows", 1, 24 + length(row))
   for word, wide in inside.widths
     lay(scale, "word widths", 1, length(word) + 72)
   for one in inside.later
     lay(scale, "messages", length(one), 1)
   for one in inside.out
     lay(scale, "messages", length(one), 1)
+  lay(scale, "IPC read buffer", one_go + 1, 1)
+  lay(scale, "last drawing message", length(inside.told_drawn), 1)
+  for address, which in inside.pictures
+    lay(scale, "picture names", 1, 72 + length(address))
+  lay(scale, "picture indexes", length(inside.wide) + length(inside.high) + length(inside.fits) + length(inside.shapes) + length(inside.blurs) + length(inside.handed) + length(inside.lettered) + length(inside.askers), 48)
+  for which, part in inside.drawn_parts
+    lay(scale, "picture variants", 1, 72 + length(part))
+  for which, tones in inside.tones
+    lay(scale, "picture variants", 1, 72 + 8 * length(tones))
+  for one in inside.redrawn
+    lay(scale, "SVG redraw keys", 1, 96 + length(one.key))
+    let sketch = one.sketch
+    if sketch
+      let painting = sketch.painting
+      if painting
+        lay(scale, "SVG redraw pixels", length(painting.dots), 1)
+      let drawing = sketch.drawing
+      if drawing
+        for area in drawing.parts
+          lay(scale, "SVG redraw geometry", 1, 56 + 4 * length(area.lines))
+        for cut in drawing.cuts
+          for area in cut.parts
+            lay(scale, "SVG redraw geometry", 1, 56 + 4 * length(area.lines))
+        for image in drawing.images
+          lay(scale, "SVG redraw embedded pixels", length(image.dots), 1)
+  for one in inside.faces
+    lay(scale, "font faces", 1, 96 + length(one.families))
+  for name, which in inside.face_at
+    lay(scale, "font face names", 1, 72 + length(name))
+  for name, which in inside.cuts
+    lay(scale, "cut font names", 1, 72 + length(name))
+  for ticket, request in inside.asked_files
+    for name in request.names
+      lay(scale, "pending sheet names", 1, 24 + length(name))
+    for address in request.places
+      lay(scale, "pending sheet names", 1, 24 + length(address))
+  for one in inside.parts
+    lay(scale, "pending part names", 1, 72 + length(one.address) + length(one.name))
+  for one in inside.asked_words
+    lay(scale, "pending word names", 1, 24 + length(one))
   let left: [text] = []
   let total = 0
   for name, size in scale.parts
@@ -82,41 +144,289 @@ fn weigh_scripts(scale: Scale, e: script.Engine)
   lay(scale, "script lines", length(e.lines) + length(e.handlers), 4)
   lay(scale, "script functions", length(e.codes), 80)
   lay(scale, "script marks", length(e.marking) + length(e.atoms) + length(e.marks) + length(e.back) + length(e.runs), 8)
+  lay(scale, "script extra caches", length(e.more_caches), 8)
+  lay(scale, "script deferred scopes", length(e.held), 32)
+  lay(scale, "script deferred scope indexes", length(e.held_names) * 8 + length(e.held_about) * 4, 1)
+  lay(scale, "script heap side lists", length(e.fresh) + length(e.weak) + length(e.waiting) + length(e.held_places), 8)
   for one in e.sources
     lay(scale, "script sources", length(one.letters), 1)
+    lay(scale, "script source names", 1, 40 + length(one.name))
   for one in e.scopes
     lay(scale, "script scopes", 1, 136 + (length(one.keys) + length(one.kinds) + length(one.places)) * 8)
+  lay(scale, "wasm scratch", length(e.wasm_bits) + 8 * (length(e.wasm_stack) + length(e.wasm_frames)), 1)
+  for one in e.wasm_modules
+    lay(scale, "wasm module files", length(one.bytes), 1)
+    lay(scale, "wasm module code", 8 * length(one.steps) + 4 * (length(one.begins) + length(one.functions) + length(one.from) + length(one.to)), 1)
+  for one in e.programs
+    lay(scale, "regular expression programs", 1, 72 + 8 * (length(one.steps) + length(one.sets) + length(one.names) + length(one.numbers)))
+  for database in e.bases
+    for id, table in database.tables
+      for block in table.blocks
+        for name in block.names
+          lay(scale, "database row keys", 1, 24 + length(name))
+        for value in block.values
+          lay(scale, "database row values", 1, 24 + length(value))
+  for site in e.cache_sites
+    for store in site.stores
+      for pair in store.pairs
+        lay(scale, "cache storage bodies", length(pair.body), 1)
+  for job in e.cache_jobs
+    for pair in job.pairs
+      lay(scale, "cache job bodies", length(pair.body), 1)
+    for file in job.files
+      lay(scale, "cache job files", length(file.body), 1)
 
 fn weigh_page(scale: Scale, p: script.Page)
   for d in p.documents
-    lay(scale, "page source", length(d.source), 1)
-    lay(scale, "page made", length(d.made), 1)
-    lay(scale, "nodes", length(d.nodes), 48)
-    lay(scale, "attributes", length(d.attributes), 20)
+    weigh_document(scale, d)
   for l in p.looks
-    for name, sheet in l.files
-      lay(scale, "sheets", length(sheet), 1)
-    lay(scale, "sheets joined", length(l.source) + length(l.made), 1)
-    lay(scale, "sheet cuts", length(l.cuts), 24)
-    lay(scale, "sheet rules", length(l.rules), 24)
-    lay(scale, "sheet declarations", length(l.declared), 40)
-    lay(scale, "sheet selectors", length(l.selectors), 24)
-    lay(scale, "sheet parts", length(l.parts), 28)
-    for one in l.styles
-      lay(scale, "styles", 1, 64 + length(one.values) * 24)
-    lay(scale, "style lists", length(l.style_of) + length(l.classes) + length(l.class_from) + length(l.class_count) + length(l.id_of) + length(l.nth) + length(l.nth_last) + length(l.type_nth) + length(l.type_last) + length(l.members), 4)
+    weigh_looks(scale, l, "")
+  for l in p.finder_looks
+    weigh_looks(scale, l, "finder ")
+  for finder in p.finder
+    for name, at in finder.known
+      lay(scale, "finder keys", 1, 72 + length(name))
   for one in p.plans
-    weigh_plan(scale, one)
+    weigh_plan(scale, one, "")
+  for id, sheet in p.sheet_words
+    lay(scale, "CSSOM sheet texts", 1, 72 + length(sheet))
+  for name, source in p.module_words
+    lay(scale, "module source cache", 1, 72 + length(name) + length(source))
+  for name, one in p.imported
+    lay(scale, "worker imports", 1, 96 + length(name) + length(one.raw) + length(one.words))
+  for name, one in p.service_imports
+    lay(scale, "service worker imports", 1, 96 + length(name) + length(one.raw) + length(one.words))
+  lay(scale, "worker main source", length(p.first_words) + length(p.service_bytes), 1)
+  for one in p.queue
+    lay(scale, "queued script sources", 1, 72 + length(one.words) + length(one.address))
+  for one in p.blocking
+    lay(scale, "queued script sources", 1, 72 + length(one.words) + length(one.address))
+  for one in p.wants
+    lay(scale, "page request bodies", length(one.body), 1)
+  for one in p.arrivals
+    lay(scale, "page response bodies", length(one.body), 1)
+  for one in p.hearings
+    lay(scale, "event stream text", length(one.rest) + length(one.data), 1)
+  for one in p.film_orders
+    lay(scale, "queued film payloads", length(one.data), 1)
+  for feed in p.feeds
+    lay(scale, "media source pending append", length(feed.data), 1)
+    for stock in feed.stocks
+      lay(scale, "media source samples", stock.size, 1)
+      lay(scale, "media source sample index", 64 * length(stock.samples) + 8 * length(stock.ranges), 1)
+      for track in stock.setups
+        lay(scale, "media source track setups", 1, 128 + length(track.codec) + length(track.setup))
+    for reader in feed.readers
+      lay(scale, "media reader buffer", length(reader.held), 1)
+      lay(scale, "media reader sample index", length(reader.promised), 56)
+      for sample in reader.samples
+        lay(scale, "media reader pending samples", 1, 64 + length(sample.data))
+      for sample in reader.waiting
+        lay(scale, "media reader pending samples", 1, 64 + length(sample.data))
+  lay(scale, "DOM wrapper lists", length(p.objects) + length(p.loose) + length(p.found) + length(p.dead), 8)
+  lay(scale, "DOM wrapper indexes", length(p.owners) + length(p.hosts) + length(p.shadows) + length(p.names) + length(p.tag_texts) + length(p.alive), 48)
+  for id, one in p.bitmaps
+    lay(scale, "image bitmaps", length(one.dots), 1)
+  for id, path in p.paths
+    lay(scale, "canvas paths", 1, 64 + 4 * (length(path.kinds) + length(path.places)))
+  for id, paint in p.paints
+    weigh_canvas_paint(scale, paint)
 
-fn weigh_plan(scale: Scale, plan: nonion.Plan)
-  lay(scale, "boxes", length(plan.boxes), 280)
+fn weigh_document(scale: Scale, d: nonion.Document)
+  lay(scale, "page source", length(d.source), 1)
+  lay(scale, "page made", length(d.made), 1)
+  lay(scale, "nodes", length(d.nodes), 48)
+  lay(scale, "attributes", length(d.attributes), 20)
+  lay(scale, "DOM text pieces", length(d.pieces), 12)
+  lay(scale, "DOM edits and free nodes", length(d.changed) * 32 + 8 * (length(d.spare_nodes) + length(d.resting)), 1)
+  for name in d.names
+    lay(scale, "DOM names", 1, 24 + length(name))
+  for name, id in d.ids
+    lay(scale, "DOM name index", 1, 72 + length(name))
+  for name, node in d.places
+    lay(scale, "DOM id index", 1, 72 + length(name))
+  for name, count in d.same_id
+    lay(scale, "DOM id index", 1, 72 + length(name))
+  lay(scale, "DOM state indexes", length(d.doubled) + length(d.ticks) + length(d.picks) + length(d.aside) + length(d.down) + length(d.kept) + length(d.kept_mark) + length(d.chosen) + length(d.group_at) + length(d.shadows) + length(d.hosts) + length(d.slot_of) + length(d.slot_place) + length(d.assigned), 48)
+  for node, group in d.slotted
+    lay(scale, "shadow slot children", 1, 72 + 8 * length(group.nodes))
+  for group in d.groups
+    lay(scale, "form choice groups", 1, 40 + 8 * length(group.nodes))
+  for node, one in d.typed
+    lay(scale, "form text", 1, 72 + length(one))
+  for one in d.steps
+    lay(scale, "form undo text", 1, 72 + length(one.old) + length(one.new))
+  for one in d.undone
+    lay(scale, "form undo text", 1, 72 + length(one.old) + length(one.new))
+  lay(scale, "sheet signature text", length(d.sheet_words), 1)
+  for node, sheet in d.sheets
+    lay(scale, "document sheet overrides", 1, 72 + length(sheet))
+  for node, sheet in d.good_sheets
+    lay(scale, "policy sheet texts", 1, 72 + length(sheet))
+  lay(scale, "policy sheet texts", length(d.good_looks), 48)
+  for name, sizes in d.letter_sizes
+    lay(scale, "document font measurements", 1, 72 + length(name) + 4 * length(sizes))
+  for reader in d.readers
+    lay(scale, "HTML parser source", length(reader.source), 1)
+  let desk = d.desk
+  if desk
+    let reader = desk.parser
+    if reader
+      lay(scale, "HTML parser source", length(reader.source), 1)
+    let document = desk.page
+    if document
+      weigh_document(scale, document)
+  let measured = d.known
+  if measured
+    for one in measured.scales
+      for word, wide in one.widths
+        lay(scale, "remembered word widths", 1, 72 + length(word))
+    for address, wide in measured.wide
+      lay(scale, "remembered picture sizes", 1, 72 + length(address))
+    for address, high in measured.high
+      lay(scale, "remembered picture sizes", 1, 72 + length(address))
+  let looks = d.now_looks
+  if looks
+    weigh_looks(scale, looks, "script-time ")
+  let plan = d.now_plan
+  if plan
+    weigh_plan(scale, plan, "script-time ")
+  lay(scale, "script-time box indexes", 16 * length(d.now_places) + 8 * length(d.now_boxes), 1)
+  for name, one in d.drawables
+    let dots = one.dots
+    if dots
+      lay(scale, "canvas drawable pixels", length(dots.dots), 1)
+    lay(scale, "canvas drawable names", 1, 72 + length(name))
+  for node, surface in d.surfaces
+    lay(scale, "canvas surface pixels", length(surface.dots), 1)
+    let path = surface.path
+    if path
+      lay(scale, "canvas paths", 1, 64 + 4 * (length(path.kinds) + length(path.places)))
+    let state = surface.now
+    if state
+      weigh_canvas_state(scale, state)
+    for saved in surface.saved
+      weigh_canvas_state(scale, saved)
+  let shelf = d.shelf
+  if shelf
+    for font in shelf.fonts
+      lay(scale, "canvas shelf font files", 1, 128 + length(font.family) + length(font.data))
+      for glyph, path in font.lines
+        lay(scale, "canvas shelf glyph paths", 1, 96 + 4 * (length(path.kinds) + length(path.places)))
+
+fn weigh_canvas_state(scale: Scale, state: canvas.State)
+  lay(scale, "canvas states", 1, 160 + 4 * (length(state.matrix) + length(state.dash)))
+  for name in state.families
+    lay(scale, "canvas states", 1, 24 + length(name))
+  let clip = state.clip
+  if clip
+    lay(scale, "canvas clip masks", length(clip.strength), 1)
+  let fill = state.fill
+  if fill
+    weigh_canvas_paint(scale, fill)
+  let stroke = state.stroke
+  if stroke
+    weigh_canvas_paint(scale, stroke)
+
+fn weigh_canvas_paint(scale: Scale, paint: canvas.Paint)
+  lay(scale, "canvas paints", 1, 80 + 4 * (length(paint.places) + length(paint.matrix)) + 16 * length(paint.stops))
+  let dots = paint.dots
+  if dots
+    lay(scale, "canvas pattern pixels", length(dots.dots), 1)
+
+fn weigh_looks(scale: Scale, l: nonion.Looks, prefix: text)
+  for name, sheet in l.files
+    lay(scale, prefix + "sheets", length(sheet), 1)
+    lay(scale, prefix + "sheet names", 1, 72 + length(name))
+  lay(scale, prefix + "sheets joined", length(l.source) + length(l.made), 1)
+  lay(scale, prefix + "sheet cuts", length(l.cuts), 40)
+  lay(scale, prefix + "sheet rules", length(l.rules), 24)
+  lay(scale, prefix + "sheet declarations", length(l.declared), 40)
+  lay(scale, prefix + "sheet selectors", length(l.selectors), 24)
+  lay(scale, prefix + "sheet parts", length(l.parts), 28)
+  for one in l.styles
+    lay(scale, prefix + "styles", 1, 64 + length(one.values) * 24)
+    lay(scale, prefix + "style rule keys", length(one.keys), 8)
+  lay(scale, prefix + "style list headers", length(l.styles) * 2, 24)
+  lay(scale, prefix + "style lists", length(l.style_of) + length(l.classes) + length(l.class_from) + length(l.class_count) + length(l.id_of) + length(l.nth) + length(l.nth_last) + length(l.type_nth) + length(l.type_last) + length(l.members), 4)
+  lay(scale, prefix + "selector indexes", 4 * (length(l.by_name) + length(l.by_class) + length(l.by_id) + length(l.used)) + 16 * (length(l.sets) + length(l.spots)), 1)
+  lay(scale, prefix + "style change lists", 24 * length(l.formers) + 4 * length(l.touched) + 8 * (length(l.mark_ranks) + length(l.hint_ranks) + length(l.back_ranks) + length(l.state)), 1)
+  lay(scale, prefix + "style indexes", length(l.shared) + length(l.before) + length(l.behind) + length(l.mark_of) + length(l.hint_of) + length(l.back_of) + length(l.were) + length(l.again) + length(l.base_of) + length(l.node_trees) + length(l.tree_of) + length(l.counted) + length(l.reach) + length(l.in_has), 48)
+  for key, targets in l.targets
+    lay(scale, prefix + "selector dependencies", 1, 72 + 48 * length(targets))
+  for one in l.customs
+    lay(scale, prefix + "custom property maps", 1, 32 + 56 * length(one.items))
+  for name, id in l.words
+    lay(scale, prefix + "CSS word index", 1, 72 + length(name))
+  for name in l.word_names
+    lay(scale, prefix + "CSS words", 1, 24 + length(name))
+  for one in l.texts
+    lay(scale, prefix + "CSS texts", 1, 24 + length(one))
+  for one in l.line_texts
+    lay(scale, prefix + "CSS texts", 1, 24 + length(one))
+  for one in l.homes
+    lay(scale, prefix + "CSS source locations", 1, 32 + length(one.address))
+  for name, blocks in l.keyframes
+    lay(scale, prefix + "CSS keyframes", 1, 72 + length(name))
+    for one in blocks
+      lay(scale, prefix + "CSS keyframes", 1, 48 + 8 * length(one.at) + length(one.words))
+  for one in l.lists
+    for item in one.items
+      lay(scale, prefix + "CSS value lists", 1, 24 + length(item))
+  for one in l.tracks
+    lay(scale, prefix + "CSS grid lists", 1, 80 + 24 * length(one.sizes) + 8 * (length(one.lines) + length(one.names) + length(one.inner_lines) + length(one.inner_names)))
+  for one in l.areas
+    lay(scale, prefix + "CSS grid lists", 1, 40 + 8 * length(one.cells))
+  for one in l.rows
+    lay(scale, prefix + "CSS layer lists", 1, 40 + 8 * (length(one.from) + length(one.to)))
+  lay(scale, prefix + "CSS resolved lengths", length(l.bends), 48)
+  lay(scale, prefix + "CSS contents and grid edges", 8 * length(l.contents) + 24 * length(l.edges), 1)
+  for face in l.web_fonts
+    lay(scale, prefix + "CSS web fonts", 1, 96 + length(face.address) + 8 * length(face.ranges))
+    for name in face.locals
+      lay(scale, prefix + "CSS web fonts", 1, 24 + length(name))
+
+fn weigh_plan(scale: Scale, plan: nonion.Plan, prefix: text)
+  lay(scale, prefix + "boxes", length(plan.boxes), 280)
   for one in plan.words
-    lay(scale, "words", 1, 48 + length(one.what))
-  lay(scale, "placed words", length(plan.pieces), 40)
-  lay(scale, "spans", length(plan.spans), 48)
-  lay(scale, "bits and marks", length(plan.bits) + length(plan.marks) + length(plan.inks), 32)
-  lay(scale, "drawings", length(plan.drawings), 128)
-  lay(scale, "targets", length(plan.targets) + length(plan.frames), 56)
+    lay(scale, prefix + "words", 1, 48 + length(one.what))
+  lay(scale, prefix + "placed words", length(plan.pieces), 40)
+  lay(scale, prefix + "spans", length(plan.spans), 48)
+  lay(scale, prefix + "bits and marks", length(plan.bits) + length(plan.marks) + length(plan.inks), 32)
+  lay(scale, prefix + "drawings", length(plan.drawings), 128)
+  lay(scale, prefix + "targets", length(plan.targets) + length(plan.frames) + length(plan.rings) + length(plan.choices), 56)
+  for one in plan.drawings
+    lay(scale, prefix + "drawing lists", length(one.corners) + length(one.part), 4)
+  lay(scale, prefix + "late drawings", length(plan.late), 128)
+  for one in plan.late
+    lay(scale, prefix + "drawing lists", length(one.corners) + length(one.part), 4)
+  for one in plan.cut_rounds
+    lay(scale, prefix + "drawing lists", 1, 24 + 4 * length(one))
+  for one in plan.texts
+    lay(scale, prefix + "drawing texts", 1, 24 + length(one))
+  for one in plan.pictures
+    lay(scale, prefix + "plan pictures", 1, 88 + length(one.address) + 4 * length(one.tones))
+  for name, which in plan.picture_at
+    lay(scale, prefix + "plan picture index", 1, 72 + length(name))
+  for one in plan.faces
+    lay(scale, prefix + "plan fonts", 1, 96 + length(one.families))
+  for name, which in plan.face_at
+    lay(scale, prefix + "plan fonts", 1, 72 + length(name))
+  for shelf in plan.shelves
+    for word, at in shelf.places
+      lay(scale, prefix + "plan word indexes", 1, 72 + length(word))
+  lay(scale, prefix + "plan lookup lists", 4 * (length(plan.text_at) + length(plan.text_to) + length(plan.style_faces)) + 8 * length(plan.joined_cells), 1)
+  lay(scale, prefix + "plan lookup maps", length(plan.owed) + length(plan.filled) + length(plan.counters) + length(plan.pin_of), 56)
+  for box, pieces in plan.dots
+    lay(scale, prefix + "plan ellipses", 1, 72 + 40 * length(pieces))
+  for box, pieces in plan.lit
+    lay(scale, prefix + "plan highlights", 1, 72 + 4 * length(pieces))
+  for node, pieces in plan.found
+    lay(scale, prefix + "plan highlights", 1, 72 + 4 * length(pieces))
+  lay(scale, prefix + "plan pins", length(plan.pins), 24)
+  lay(scale, prefix + "plan flex and math", 96 * (length(plan.items) + length(plan.formulas)) + 8 * length(plan.waiting), 1)
+  for one in plan.controls
+    lay(scale, prefix + "plan controls", 1, 96 + 8 * length(one.words))
 
 # The same for the side with the window: what it keeps for one page, with how much memory the system counts for the processes. Pictures lie on
 # the graphics card, which is in the memory of this process where a computer has none.
