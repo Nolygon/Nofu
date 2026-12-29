@@ -780,10 +780,12 @@ fn live(words_of: [text])
   # Since when it has given no memory back, and whether it did anything after that.
   let tidied = clock()
   let worked = true
+  # Loading leaves the most behind, so the first times come sooner.
+  let tidies = 0
   while not link.broken and not inside.is_over
     let rest = time_to_rest(inside)
     # A page that moves never rests, so there it happens now and then.
-    if worked and (rest < 0 or rest >= 500 or clock() - tidied >= tidy_after * 5)
+    if worked and (rest < 0 or rest >= 500 or tidies < 2 or clock() - tidied >= tidy_after * 5)
       if clock() - tidied >= tidy_after
         # Reading a page and its scripts takes a lot of memory that nobody needs afterwards.
         tidy_pages(inside, rest < 0 or rest >= 500)
@@ -796,6 +798,7 @@ fn live(words_of: [text])
             send_to(link, one)
           push_out(link)
         tidied = clock()
+        tidies += 1
         worked = false
       else if rest < 0 or rest > 1000
         rest = 1000
