@@ -164,6 +164,9 @@ record Inside
   fits:{int: bool}
   # What some do to their colors, as `nonion.tone_dots` takes it.
   tones:{int: [number]}
+  # The number of the last picture, and how many drawings of the page itself came since `forget_drawings`.
+  last_picture=0
+  new_drawings=0
   # How far some are blurred, as `nonion.blurred_dots` takes it.
   blurs:{int: number}
   # The part of a file with many drawings that a picture is.

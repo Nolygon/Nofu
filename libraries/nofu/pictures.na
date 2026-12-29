@@ -39,10 +39,90 @@ fn picture_number(inside: Inside, address: text, shape: bool) -> int
   if shape
     key = "shape " + address
   if not contains(inside.pictures, key)
-    inside.pictures[key] = length(inside.pictures) + 1
+    inside.last_picture += 1
+    inside.pictures[key] = inside.last_picture
+    if drawing_in_page(key) >= 0
+      inside.new_drawings += 1
     if shape
       inside.shapes[inside.pictures[key]] = true
   return inside.pictures[key]
+
+# Where the address of a drawing that stands in the page itself begins in a key of `pictures`, or -1.
+fn drawing_in_page(key: text) -> int
+  let head = slice(key, 0, min(length(key), 400))
+  let at = find(head, "data:image/svg+xml,<svg width=\"")
+  if at >= 0 and contains(head, "\" color=\"rgba(")
+    return at
+  return -1
+
+# How many new drawings of pages it takes until old ones are looked for, and how many of the newest stay in any case.
+const many_drawings = 60
+const drawings_kept = 40
+
+# Each change of a drawing in the page makes a picture of its own, so one that moves makes many of them in a second. Those that no page has
+# any more go here and in the window.
+fn forget_drawings(inside: Inside, now: nonion.Plan)
+  if inside.new_drawings < many_drawings
+    return
+  inside.new_drawings = 0
+  let used: {text: bool} = {}
+  for picture in now.pictures
+    used[picture.address] = true
+  for number, leaf in inside.leaves
+    let e = leaf.engine
+    if e
+      for page in e.pages
+        for plan in page.plans
+          for picture in plan.pictures
+            used[picture.address] = true
+      for i, pane in leaf.panes
+        for plan in pane.plans
+          for picture in plan.pictures
+            used[picture.address] = true
+        for which, address in pane.waited
+          used[address] = true
+  let old: [text] = []
+  for key, which in inside.pictures
+    let at = drawing_in_page(key)
+    if at >= 0 and which <= inside.last_picture - drawings_kept
+      if not contains(used, slice(key, at, length(key)))
+        push(old, key)
+  if length(old) == 0
+    return
+  let out = ""
+  for key in old
+    let which = inside.pictures[key]
+    remove(inside.pictures, key)
+    forget_drawing(inside, which)
+    out += whole(which)
+  tell(inside, Tell.stale, whole(length(old)) + out)
+
+fn forget_drawing(inside: Inside, which: int)
+  if contains(inside.wide, which)
+    remove(inside.wide, which)
+  if contains(inside.high, which)
+    remove(inside.high, which)
+  if contains(inside.fits, which)
+    remove(inside.fits, which)
+  if contains(inside.shapes, which)
+    remove(inside.shapes, which)
+  if contains(inside.blurs, which)
+    remove(inside.blurs, which)
+  if contains(inside.tones, which)
+    remove(inside.tones, which)
+  if contains(inside.lettered, which)
+    remove(inside.lettered, which)
+  if contains(inside.askers, which)
+    remove(inside.askers, which)
+
+# The same in the window.
+fn drop_old(own: Own, t: Talk)
+  for i in 0..next_count(t)
+    let which = next_whole(t)
+    if contains(own.pictures, which)
+      drop_picture(own, which)
+    if contains(own.far_off, which)
+      remove(own.far_off, which)
 
 # The same, where a picture with other colors is one of its own.
 fn number_of(inside: Inside, address: text, picture: nonion.Picture) -> int
@@ -92,6 +172,7 @@ fn size_pictures(inside: Inside, document: nonion.Document, plan: nonion.Plan, p
     picture.w = inside.wide[which]
     picture.h = inside.high[which]
     picture.fits = contains(inside.fits, which)
+  forget_drawings(inside, plan)
 
 # Whether a page lets a "picture" or a "font" be in an address with `data:`. The console hears of it once.
 fn lets_data(inside: Inside, page: int, kind: text) -> bool
@@ -519,6 +600,8 @@ fn let_pictures_go(own: Own)
 # dots on. Small ones aren't worth reading them again.
 const keeps_unused = 20000000
 const worth_dropping = 40000
+# With more unused dots than this, the ones that nobody used for the longest time go at once.
+const most_unused_dots = 8388608
 
 # Lets go of large pictures further up or down the page. Their files stay in its process.
 fn drop_unused(web: Web, own: Own)
@@ -532,6 +615,8 @@ fn drop_unused(web: Web, own: Own)
   for show in own.films
     used[show.shown_in] = true
   let old: [int] = []
+  let large: [int] = []
+  let unused = 0
   for which, shot in own.pictures
     let painting = shot.painting
     if contains(used, which) or not painting
@@ -540,6 +625,18 @@ fn drop_unused(web: Web, own: Own)
       shot.unused_at = clock()
     else if clock() - shot.unused_at > keeps_unused and painting.w * painting.h >= worth_dropping
       push(old, which)
+    else if painting.w * painting.h >= worth_dropping
+      unused += painting.w * painting.h
+      push(large, which)
+  # New pictures have the higher numbers.
+  sort(large)
+  for which in large
+    if unused <= most_unused_dots
+      break
+    push(old, which)
+    let painting = own.pictures[which].painting
+    if painting
+      unused -= painting.w * painting.h
   for which in old
     if length(own.far_off) < most_away
       own.far_off[which] = true
