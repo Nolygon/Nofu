@@ -13,8 +13,8 @@ fn main()
   nofu.open_page(web, "https://example.com/")
   until_there(window, ui, web, "Example Domain", "https://example.com/")
   # It sends everybody on to https.
-  nofu.go(web.pages[0], "http://github.com/kynthesis/Nofu")
-  until_there(window, ui, web, "Nofu", "https://github.com/kynthesis/Nofu")
+  nofu.go(web.pages[0], "http://github.com/Nolygon/Nofu")
+  until_there(window, ui, web, "Nofu", "https://github.com/Nolygon/Nofu")
   nofu.go_back(web.pages[0])
   until_there(window, ui, web, "Example Domain", "https://example.com/")
   # Nobody has these.
@@ -29,7 +29,7 @@ fn main()
     give_up("a certificate that is over makes no problem")
   print("ok: " + web.pages[0].problem)
   # A file, which goes into the folder for downloads while the page stays.
-  nofu.go(web.pages[0], "https://github.com/kynthesis/Nofu/archive/refs/heads/main.zip")
+  nofu.go(web.pages[0], "https://github.com/Nolygon/Nofu/archive/refs/heads/main.zip")
   let begun = clock()
   while length(web.downloads) == 0 or web.downloads[0].state == nofu.Loads.going
     if clock() - begun > 90000000
