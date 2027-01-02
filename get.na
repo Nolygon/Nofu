@@ -31,7 +31,7 @@ fn get(name: text, folder: text, own: text, version: text) or mistake
   if from == ""
     from = "build/" + name
     if not exists(from)
-      try must_run("git", ["clone", "-q", "https://github.com/kynthesis/" + name, from])
+      try must_run("git", ["clone", "-q", "https://github.com/Nolygon/" + name, from])
     try must_run("git", ["-C", from, "fetch", "-q"])
     try must_run("git", ["-C", from, "checkout", "-q", version])
   if platform() == "windows"

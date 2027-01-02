@@ -32,12 +32,22 @@ jobs:
         with:
           path: build/noira.exe
           key: noira-${{ env.NOIRA_COMMIT }}
+      - name: Get Noira
+        if: steps.noira.outputs.cache-hit != 'true'
+        env:
+          # gh wants a token, also for what anyone can read.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build
+          git clone -q https://github.com/Nolygon/Noira build/Noira
+          git -C build/Noira checkout -q "$NOIRA_COMMIT"
+          version=$(sed -n 's/^version=//p' build/Noira/stage0 | tr -d '\r')
+          mkdir -p build/Noira/build/stage0
+          gh release download "compiler-v$version" --repo Nolygon/Noira --pattern noira.exe --output "build/Noira/build/stage0/noira-$version.exe"
+      # bootstrap.bat checks the SHA-256 of that old release before it runs it.
       - name: Build Noira
         if: steps.noira.outputs.cache-hit != 'true'
         run: |
-          mkdir -p build
-          git clone -q https://github.com/kynthesis/Noira build/Noira
-          git -C build/Noira checkout -q "$NOIRA_COMMIT"
           build/Noira/bootstrap.bat
           cp build/Noira/build/bootstrap/stage2.exe build/noira.exe
       - run: build/noira.exe run get.na
@@ -60,14 +70,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Get Noira
+        env:
+          # gh wants a token, also for what anyone can read.
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download compiler-v0.3.59 --repo Nolygon/Noira --pattern noira --output build/old
+          git clone -q https://github.com/Nolygon/Noira build/Noira
       - name: Build Noira
         run: |
-          mkdir -p build
-          curl -fsSL -o build/old "https://github.com/kynthesis/Noira/releases/download/compiler-v0.3.59/noira"
+          git -C build/Noira checkout -q "$NOIRA_COMMIT"
           echo "4e0c61e9bb57ca4bacdbac9c8c99243171f86ccc863938be114f39517ddcc2ce  build/old" | sha256sum -c -
           chmod +x build/old
-          git clone -q https://github.com/kynthesis/Noira build/Noira
-          git -C build/Noira checkout -q "$NOIRA_COMMIT"
           build/old build build/Noira/compiler/first.na --out build/first
           build/first build build/Noira/compiler/main.na --out build/noira
       - run: build/noira run get.na
